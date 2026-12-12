@@ -57,6 +57,10 @@ static NSString *const kTouchCometKey   = @"AccentColorAll_TouchComet";
 static NSString *const kTouchFillKey    = @"AccentColorAll_TouchFill";
 static NSString *const kTouchBorderKey  = @"AccentColorAll_TouchBorder";
 static NSString *const kTouchUseImgKey  = @"AccentColorAll_TouchUseImage";
+static NSString *const kTouchUseEmojiKey = @"AccentColorAll_TouchUseEmoji";
+static NSString *const kTouchEmojiKey   = @"AccentColorAll_TouchEmoji";
+static NSString *const kTouchUseTextKey = @"AccentColorAll_TouchUseText";
+static NSString *const kTouchTextKey    = @"AccentColorAll_TouchText";
 static NSString *const kFontFolderTipKey = @"AccentColorAll_FontFolderTip";
 static NSString *const kFontFamKey   = @"AccentColorAll_FontFamily";       // tên họ khi dùng "tất cả kiểu"
 static NSString *const kFontFacesKey = @"AccentColorAll_FontFamilyFaces";  // [{ps, file, rank}]
@@ -644,6 +648,22 @@ static NSDictionary *AACLangEnglish(void) {
         @"Mỗi kiểu chữ sẽ dùng kiểu tương ứng trong họ này. Đóng hẳn và mở lại ứng dụng để áp dụng.": @"Each text style will use the matching style of this family. Fully close and reopen the app to apply.",
         @"Đang nhập phông chữ…": @"Importing fonts…",
         @"Mới": @"New",
+        @"Dịch mọi ngôn ngữ": @"Translate all languages",
+        @"Dịch cả tiếng Anh, Pháp, Tây Ban Nha… sang tiếng Việt, không chỉ chữ Hán, Nhật, Hàn.": @"Also translates English, French, Spanish… into Vietnamese, not just Chinese, Japanese and Korean.",
+        @"Tự dịch mọi ngôn ngữ sang tiếng Việt (Google/Yandex/Bing). Tắt “Dịch mọi ngôn ngữ” để chỉ dịch chữ Hán, Nhật, Hàn, Nga, Thái… Không dịch chữ dạng ảnh, SwiftUI/Metal. Tắt cần mở lại ứng dụng.": @"Automatically translates every language into Vietnamese (Google/Yandex/Bing). Turn off “Translate all languages” to translate only Chinese, Japanese, Korean, Russian, Thai… Text in images, SwiftUI/Metal isn't translated. Turning off requires reopening the app.",
+        @"Chọn emoji": @"Choose emoji",
+        @"Emoji khác": @"Other emoji",
+        @"Phổ biến": @"Popular",
+        @"Chạm để nhập emoji bất kỳ": @"Tap to type any emoji",
+        @"Emoji & văn bản": @"Emoji & text",
+        @"Dùng emoji": @"Use emoji",
+        @"Hiển thị emoji thay cho điểm chạm": @"Shows an emoji instead of the touch",
+        @"Dùng văn bản": @"Use text",
+        @"Hiển thị chữ bạn nhập thay cho điểm chạm. Màu chữ theo Màu cảm ứng": @"Shows your text instead of the touch. Text uses the Touch color",
+        @"Nhập văn bản": @"Enter text",
+        @"Chưa có": @"None",
+        @"Chữ hiện tại vị trí chạm (tối đa 24 ký tự).": @"Text shown where you touch (up to 24 characters).",
+        @"Ví dụ: Chạm": @"e.g. Tap",
         @"Chọn cả thư mục": @"Add a whole folder",
         @"Ứng dụng này được ký lại với mã khác nên iOS không trả về thư mục đã chọn. Cách thêm cả thư mục: mở thư mục font → bấm Chọn → Chọn tất cả → Mở. Mọi kiểu trong thư mục được gộp thành một họ.": @"This app was re-signed with a different ID, so iOS won't return the chosen folder. To add a whole folder: open the font folder → tap Select → Select All → Open. All styles in the folder are grouped into one family.",
         @"Tiếp tục": @"Continue",
@@ -1572,6 +1592,7 @@ static void AACInstallForceSuggest(void) {
 // ============================================================================
 
 static NSString *const kExtOnKey    = @"AccentColorAll_ExtTransOn";
+static NSString *const kExtAllKey   = @"AccentColorAll_ExtAllLang";
 static NSString *const kExtDylibKey = @"AccentColorAll_ExtTransDylib";
 static NSString *const kExtDylibsKey = @"AccentColorAll_ExtTransDylibs";
 static NSString *const kExtEngineKey = @"AccentColorAll_ExtEngine";
@@ -1735,6 +1756,8 @@ static BOOL AACExtLatinPhrase(NSString *s) {
 }
 
 static volatile BOOL gExtLatinOn;
+static volatile BOOL gExtAllLang = YES;   // dịch mọi ngôn ngữ (cả chữ Latin: Anh, Pháp, Tây Ban Nha…) trong toàn ứng dụng
+static volatile BOOL gAACPanelOpen;       // bảng Accent đang mở: không dịch chữ Latin của chính bảng
 
 static void AACExtEnsureScan(void);
 static void AACExtAutoSoon(void);
@@ -1743,6 +1766,7 @@ static void AACExtAutoSoon(void);
 static BOOL AACExtNeeds(NSString *s) {
     if (![s isKindOfClass:NSString.class] || !s.length) return NO;
     if (AACExtHasForeign(s)) return YES;
+    if (gExtAllLang && !gAACPanelOpen && AACExtLatinPhrase(s)) return YES;
     if (!gExtLatinOn || s.length > 600) return NO;
     @synchronized (AACExtLock()) {
         if (gExtUser[s]) return YES;
@@ -3931,6 +3955,7 @@ static void AACExtInit(void) {
     gExtDylibKeys = uniq.count ? [keySet copy] : nil;
     AACExtRebuildSub();
     gExtOn = [d boolForKey:kExtOnKey];
+    gExtAllLang = [d objectForKey:kExtAllKey] ? [d boolForKey:kExtAllKey] : YES;
     if (gExtOn) AACExtInstallHooks();
     NSInteger eg = [d integerForKey:kExtEngineKey];
     gExtEngine = (eg >= 0 && eg <= 2) ? eg : 0;
@@ -5465,6 +5490,7 @@ static BOOL gPanelPending;
 
 static void ClosePanelWindow(void) {
     gPanelShown = NO;
+    gAACPanelOpen = NO;
     gPanelPending = NO;
 }
 
@@ -5550,23 +5576,102 @@ static UIUserInterfaceStyle AACThemeStyle(void) {
     return t == 1 ? UIUserInterfaceStyleLight : (t == 2 ? UIUserInterfaceStyleDark : UIUserInterfaceStyleUnspecified);
 }
 
+// Nút tròn kiểu "liquid glass" — giống nhau ở mọi ứng dụng (iOS 26 dùng kính hệ thống, bản cũ hơn dùng vật liệu mờ).
+@interface AACGlassButton : UIButton
+@property (nonatomic, strong) UIView *aacDisc;
+@property (nonatomic, strong) CALayer *aacRim;
+@end
+
+@implementation AACGlassButton
+- (void)aacUpdateColors {
+    UITraitCollection *tc = self.traitCollection;
+    BOOL dark = tc.userInterfaceStyle == UIUserInterfaceStyleDark;
+    self.layer.borderColor = (dark ? [UIColor colorWithWhite:1 alpha:0.16] : [UIColor colorWithWhite:0 alpha:0.10]).CGColor;
+    self.aacRim.borderColor = (dark ? [UIColor colorWithWhite:1 alpha:0.10] : [UIColor colorWithWhite:1 alpha:0.95]).CGColor;
+    self.layer.shadowOpacity = dark ? 0.35 : 0.10;
+}
+- (void)traitCollectionDidChange:(UITraitCollection *)prev {
+    [super traitCollectionDidChange:prev];
+    [self aacUpdateColors];
+}
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    self.aacRim.frame = CGRectInset(self.bounds, 0.75, 0.75);
+    if (self.imageView) [self bringSubviewToFront:self.imageView];
+}
+- (void)setHighlighted:(BOOL)h {
+    [super setHighlighted:h];
+    [UIView animateWithDuration:0.35 delay:0 usingSpringWithDamping:0.6 initialSpringVelocity:0.6
+                        options:(UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionBeginFromCurrentState)
+                     animations:^{ self.transform = h ? CGAffineTransformMakeScale(0.9, 0.9) : CGAffineTransformIdentity; } completion:nil];
+}
+@end
+
 static UIButton *AACCircleButton(NSString *symbol, id target, SEL action) {
-    UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
-    b.frame = CGRectMake(0, 0, 36, 36);
-    b.backgroundColor = AACChipColor();
-    b.layer.cornerRadius = 18;
-    b.tintColor = UIColor.labelColor;
-    UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:15 weight:UIImageSymbolWeightSemibold];
-    [b setImage:[UIImage systemImageNamed:symbol withConfiguration:cfg] forState:UIControlStateNormal];
+    const CGFloat d = 44;
+    AACGlassButton *b = [AACGlassButton buttonWithType:UIButtonTypeCustom];
+    b.frame = CGRectMake(0, 0, d, d);
+    b.layer.cornerRadius = d / 2;
+    b.layer.borderWidth = 0.75;
+    b.layer.shadowColor = UIColor.blackColor.CGColor;
+    b.layer.shadowRadius = 7;
+    b.layer.shadowOffset = CGSizeMake(0, 2);
+    b.layer.shadowPath = [UIBezierPath bezierPathWithOvalInRect:b.bounds].CGPath;
+    // Lớp kính
+    UIVisualEffect *eff = nil;
+    Class gc = NSClassFromString(@"UIGlassEffect");
+    SEL gs = NSSelectorFromString(@"effectWithStyle:");
+    if (gc && [gc respondsToSelector:gs]) eff = ((id (*)(Class, SEL, NSInteger))objc_msgSend)(gc, gs, 0);
+    if (!eff) eff = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterial];
+    UIVisualEffectView *ev = [[UIVisualEffectView alloc] initWithEffect:eff];
+    ev.frame = b.bounds;
+    ev.userInteractionEnabled = NO;
+    ev.layer.cornerRadius = d / 2;
+    ev.clipsToBounds = YES;
+    UIView *tint = [[UIView alloc] initWithFrame:ev.bounds];
+    tint.backgroundColor = AACDyn([UIColor colorWithWhite:1 alpha:0.62], [UIColor colorWithWhite:1 alpha:0.06]);
+    tint.userInteractionEnabled = NO;
+    [ev.contentView addSubview:tint];
+    [b insertSubview:ev atIndex:0];
+    // Đĩa bên trong (lõm nhẹ) và viền sáng phía trong
+    UIView *disc = [[UIView alloc] initWithFrame:CGRectInset(b.bounds, 5, 5)];
+    disc.backgroundColor = AACDyn([UIColor colorWithRed:0.90 green:0.90 blue:0.92 alpha:0.92], [UIColor colorWithWhite:0.20 alpha:0.85]);
+    disc.layer.cornerRadius = (d - 10) / 2;
+    disc.userInteractionEnabled = NO;
+    [b insertSubview:disc aboveSubview:ev];
+    b.aacDisc = disc;
+    CALayer *rim = [CALayer layer];
+    rim.cornerRadius = d / 2 - 0.75;
+    rim.borderWidth = 1;
+    [b.layer addSublayer:rim];
+    b.aacRim = rim;
+    [b aacUpdateColors];
+    UIColor *ic = ColorFromHex(CurHex()) ?: UIColor.labelColor;
+    UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:17 weight:UIImageSymbolWeightSemibold];
+    [b setImage:[[UIImage systemImageNamed:symbol withConfiguration:cfg] imageWithTintColor:ic renderingMode:UIImageRenderingModeAlwaysOriginal] forState:UIControlStateNormal];
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    b.adjustsImageWhenHighlighted = NO;
+#pragma clang diagnostic pop
     [b addTarget:target action:action forControlEvents:UIControlEventTouchUpInside];
-    [b.widthAnchor constraintEqualToConstant:36].active = YES;
-    [b.heightAnchor constraintEqualToConstant:36].active = YES;
+    [b.widthAnchor constraintEqualToConstant:d].active = YES;
+    [b.heightAnchor constraintEqualToConstant:d].active = YES;
     return b;
+}
+
+// Nút trên thanh điều hướng: tắt nền kính chung của iOS 26 để không bị lồng hai lớp kính.
+static UIBarButtonItem *AACGlassItem(UIView *v) {
+    UIBarButtonItem *it = [[UIBarButtonItem alloc] initWithCustomView:v];
+    SEL s = NSSelectorFromString(@"setHidesSharedBackground:");
+    if ([it respondsToSelector:s]) ((void (*)(id, SEL, BOOL))objc_msgSend)(it, s, YES);
+    return it;
 }
 
 static UIColor *AACLavender(void) { return [UIColor colorWithRed:0.725 green:0.647 blue:0.969 alpha:1]; }
 
+// Phông của bảng Accent: luôn là SF Rounded của hệ thống (không bị phông tuỳ chỉnh / cỡ chữ của ứng dụng thay đổi).
 static UIFont *AACRoundedFont(CGFloat size, UIFontWeight w) {
+    AAC_FONT_INNER_SCOPE;
     UIFont *f = [UIFont systemFontOfSize:size weight:w];
     UIFontDescriptor *d = [f.fontDescriptor fontDescriptorWithDesign:UIFontDescriptorSystemDesignRounded];
     return d ? [UIFont fontWithDescriptor:d size:size] : f;
@@ -5954,7 +6059,7 @@ static UIView *AACCardBG(UIColor *c, BOOL top, BOOL bot) {
     UINavigationController *nav = self.navigationController;
     if (nav && nav.viewControllers.firstObject != self && !self.navigationItem.leftBarButtonItem) {
         self.navigationItem.hidesBackButton = YES;
-        self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:AACCircleButton(@"chevron.left", self, @selector(aacBack))];
+        self.navigationItem.leftBarButtonItem = AACGlassItem(AACCircleButton(@"chevron.left", self, @selector(aacBack)));
     }
 }
 
@@ -6628,7 +6733,7 @@ static UIView *AACCardBG(UIColor *c, BOOL top, BOOL bot) {
     lb.translatesAutoresizingMaskIntoConstraints = NO;
     lb.text = AACL(@"Đang nhập phông chữ…");
     lb.textColor = UIColor.labelColor;
-    lb.font = [UIFont systemFontOfSize:15];
+    lb.font = AACRoundedFont(15, UIFontWeightBold);
     UIView *box = [UIView new];
     box.translatesAutoresizingMaskIntoConstraints = NO;
     box.backgroundColor = UIColor.secondarySystemGroupedBackgroundColor;
@@ -6739,6 +6844,8 @@ static CGFloat gTouchSize = 40, gTouchBorderW = 3, gTouchCorner = 20, gTouchDur 
 static BOOL gTouchMorph, gTouchComet;
 static UIColor *gTouchFill, *gTouchBorder;
 static UIImage *gTouchImage;
+static NSInteger gTouchMode;      // 0 chấm · 1 ảnh · 2 emoji · 3 văn bản
+static NSString *gTouchStr;
 static NSMapTable *gTouchViews;
 static NSUInteger gTouchTrail;
 
@@ -6777,6 +6884,11 @@ static void AACTouchReload(void) {
     gTouchFill = AACTouchColorGet(kTouchFillKey, AACTouchDefFill());
     gTouchBorder = AACTouchColorGet(kTouchBorderKey, AACTouchDefBorder());
     gTouchImage = [d boolForKey:kTouchUseImgKey] ? [UIImage imageWithContentsOfFile:AACTouchImagePath()] : nil;
+    gTouchMode = 0;
+    gTouchStr = nil;
+    if (gTouchImage) gTouchMode = 1;
+    else if ([d boolForKey:kTouchUseEmojiKey]) { NSString *e = [d stringForKey:kTouchEmojiKey]; gTouchStr = e.length ? e : @"👆"; gTouchMode = 2; }
+    else if ([d boolForKey:kTouchUseTextKey]) { NSString *t = [d stringForKey:kTouchTextKey]; if (t.length) { gTouchStr = t; gTouchMode = 3; } }
 }
 
 @interface AACTouchDot : UIView
@@ -6793,7 +6905,25 @@ static AACTouchDot *AACTouchMakeDot(void) {
     AACTouchDot *v = [[AACTouchDot alloc] initWithFrame:CGRectMake(0, 0, s, s)];
     v.userInteractionEnabled = NO;
     v.layer.zPosition = 100000;
-    if (gTouchImage) {
+    if (gTouchMode >= 2) {
+        UILabel *lb = [UILabel new];
+        lb.text = gTouchStr;
+        lb.textAlignment = NSTextAlignmentCenter;
+        if (gTouchMode == 2) {
+            lb.font = [UIFont systemFontOfSize:s * 0.82];
+        } else {
+            lb.font = AACRoundedFont(MAX(12, s * 0.42), UIFontWeightHeavy);
+            lb.textColor = [gTouchFill colorWithAlphaComponent:1];
+            lb.shadowColor = [gTouchBorder colorWithAlphaComponent:0.55];
+            lb.shadowOffset = CGSizeMake(0, 1);
+        }
+        [lb sizeToFit];
+        CGSize ls = lb.bounds.size;
+        v.bounds = CGRectMake(0, 0, MAX(s, ls.width + 8), MAX(s, ls.height));
+        lb.frame = v.bounds;
+        lb.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        [v addSubview:lb];
+    } else if (gTouchImage) {
         UIImageView *iv = [[UIImageView alloc] initWithFrame:v.bounds];
         iv.image = gTouchImage;
         iv.contentMode = UIViewContentModeScaleAspectFit;
@@ -6829,12 +6959,21 @@ static void AACTouchTrail(AACTouchDot *v, CGPoint p) {
     UIView *sup = v.superview;
     if (!sup) return;
     CGFloat ts = s * 0.62;
-    UIView *dot = [[UIView alloc] initWithFrame:CGRectMake(0, 0, ts, ts)];
+    UIView *dot = nil;
+    if (gTouchMode >= 1) {
+        // Ảnh / emoji / chữ: vệt là bản sao thu nhỏ của chính điểm chạm.
+        dot = [v snapshotViewAfterScreenUpdates:NO];
+        if (!dot) return;
+        dot.transform = CGAffineTransformMakeScale(0.62, 0.62);
+        dot.alpha = 0.7;
+    } else {
+        dot = [[UIView alloc] initWithFrame:CGRectMake(0, 0, ts, ts)];
+        dot.layer.cornerRadius = MIN(gTouchCorner * 0.62, ts / 2);
+        dot.backgroundColor = gTouchFill;
+    }
     dot.userInteractionEnabled = NO;
     dot.center = p;
     dot.layer.zPosition = 99999;
-    dot.layer.cornerRadius = MIN(gTouchCorner * 0.62, ts / 2);
-    dot.backgroundColor = gTouchImage ? [UIColor colorWithWhite:1 alpha:0.5] : gTouchFill;
     [sup insertSubview:dot belowSubview:v];
     gTouchTrail++;
     [UIView animateWithDuration:0.42 delay:0 options:UIViewAnimationOptionCurveEaseOut animations:^{
@@ -6901,7 +7040,7 @@ static void AACTouchHandle(UIWindow *win, UIEvent *ev) {
                 v.center = p;
                 [CATransaction commit];
                 if (gTouchComet) AACTouchTrail(v, p);
-                if (gTouchMorph && !gTouchImage) AACTouchMorph(v, p, now);
+                if (gTouchMorph && gTouchMode == 0) AACTouchMorph(v, p, now);
                 v.lastPt = p; v.lastTime = now;
                 break;
             }
@@ -6916,6 +7055,135 @@ static void AACTouchHandle(UIWindow *win, UIEvent *ev) {
         }
     }
 }
+
+// Ô nhập luôn mở bàn phím emoji.
+@interface AACEmojiField : UITextField
+@end
+@implementation AACEmojiField
+- (UITextInputMode *)textInputMode {
+    for (UITextInputMode *m in UITextInputMode.activeInputModes)
+        if ([m.primaryLanguage isEqualToString:@"emoji"]) return m;
+    return [super textInputMode];
+}
+@end
+
+// Trang chọn emoji cho điểm chạm.
+@interface AACEmojiVC : AACBaseTableVC <UITextFieldDelegate>
+@end
+
+@implementation AACEmojiVC
+
+- (instancetype)init { return [super initWithStyle:UITableViewStyleInsetGrouped]; }
+
++ (NSArray<NSString *> *)aacEmojis {
+    return @[@"👆", @"☝️", @"👉", @"👇", @"✋", @"🖐️", @"👋", @"👌", @"✌️", @"🤞", @"👍", @"👏",
+             @"❤️", @"🧡", @"💛", @"💚", @"💙", @"💜", @"🖤", @"🤍", @"💖", @"✨", @"⭐️", @"🌟",
+             @"💫", @"🔥", @"💥", @"💧", @"🌸", @"🌼", @"🍀", @"🌈", @"☀️", @"🌙", @"⚡️", @"❄️",
+             @"🎯", @"🎵", @"🎶", @"🎮", @"🐱", @"🐶", @"🦋", @"🐾", @"😀", @"😎", @"🥰", @"👀"];
+}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title = AACL(@"Chọn emoji");
+    self.tableView.rowHeight = UITableViewAutomaticDimension;
+    self.tableView.estimatedRowHeight = 60;
+}
+
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return 2; }
+- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s { return 1; }
+- (NSString *)tableView:(UITableView *)tv titleForHeaderInSection:(NSInteger)s { return s == 0 ? AACL(@"Emoji khác") : AACL(@"Phổ biến"); }
+
+- (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
+    UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+    c.tag = 9001;
+    c.selectionStyle = UITableViewCellSelectionStyleNone;
+    UIView *cv = c.contentView;
+    NSString *cur = [NSUserDefaults.standardUserDefaults stringForKey:kTouchEmojiKey] ?: @"👆";
+    if (ip.section == 0) {
+        AACEmojiField *f = [AACEmojiField new];
+        f.translatesAutoresizingMaskIntoConstraints = NO;
+        f.placeholder = AACL(@"Chạm để nhập emoji bất kỳ");
+        f.font = AACRoundedFont(17, UIFontWeightBold);
+        f.returnKeyType = UIReturnKeyDone;
+        f.delegate = self;
+        UILabel *now = [UILabel new];
+        now.translatesAutoresizingMaskIntoConstraints = NO;
+        now.text = cur;
+        now.font = [UIFont systemFontOfSize:30];
+        [cv addSubview:f];
+        [cv addSubview:now];
+        UILayoutGuide *g = cv.layoutMarginsGuide;
+        [NSLayoutConstraint activateConstraints:@[
+            [f.leadingAnchor constraintEqualToAnchor:g.leadingAnchor],
+            [f.topAnchor constraintEqualToAnchor:cv.topAnchor constant:10],
+            [f.bottomAnchor constraintEqualToAnchor:cv.bottomAnchor constant:-10],
+            [f.heightAnchor constraintEqualToConstant:36],
+            [now.leadingAnchor constraintEqualToAnchor:f.trailingAnchor constant:8],
+            [now.trailingAnchor constraintEqualToAnchor:g.trailingAnchor],
+            [now.centerYAnchor constraintEqualToAnchor:f.centerYAnchor],
+        ]];
+        return c;
+    }
+    NSArray *em = [AACEmojiVC aacEmojis];
+    UIStackView *col = [UIStackView new];
+    col.axis = UILayoutConstraintAxisVertical;
+    col.spacing = 6;
+    col.distribution = UIStackViewDistributionFillEqually;
+    col.translatesAutoresizingMaskIntoConstraints = NO;
+    const NSUInteger per = 6;
+    for (NSUInteger i = 0; i < em.count; i += per) {
+        UIStackView *row = [UIStackView new];
+        row.axis = UILayoutConstraintAxisHorizontal;
+        row.distribution = UIStackViewDistributionFillEqually;
+        row.spacing = 6;
+        for (NSUInteger k = i; k < MIN(i + per, em.count); k++) {
+            UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
+            [b setTitle:em[k] forState:UIControlStateNormal];
+            b.titleLabel.font = [UIFont systemFontOfSize:30];
+            b.layer.cornerRadius = 12;
+            b.backgroundColor = [em[k] isEqualToString:cur] ? [AACLavender() colorWithAlphaComponent:0.35] : AACChipColor();
+            [b addTarget:self action:@selector(aacPick:) forControlEvents:UIControlEventTouchUpInside];
+            [b.heightAnchor constraintEqualToConstant:50].active = YES;
+            [row addArrangedSubview:b];
+        }
+        [col addArrangedSubview:row];
+    }
+    [cv addSubview:col];
+    UILayoutGuide *g = cv.layoutMarginsGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [col.leadingAnchor constraintEqualToAnchor:g.leadingAnchor],
+        [col.trailingAnchor constraintEqualToAnchor:g.trailingAnchor],
+        [col.topAnchor constraintEqualToAnchor:cv.topAnchor constant:12],
+        [col.bottomAnchor constraintEqualToAnchor:cv.bottomAnchor constant:-12],
+    ]];
+    return c;
+}
+
+- (void)aacSave:(NSString *)e {
+    if (!e.length) return;
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    [d setObject:e forKey:kTouchEmojiKey];
+    [d setBool:YES forKey:kTouchUseEmojiKey];
+    [d setBool:NO forKey:kTouchUseImgKey];
+    [d setBool:NO forKey:kTouchUseTextKey];
+    AACTouchReload();
+    [self.navigationController popViewControllerAnimated:YES];
+}
+
+- (void)aacPick:(UIButton *)b { [self aacSave:[b titleForState:UIControlStateNormal]]; }
+
+- (BOOL)textFieldShouldReturn:(UITextField *)tf {
+    NSString *t = [tf.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (t.length) {
+        // Lấy ký tự (cụm grapheme) đầu tiên — một emoji có thể gồm nhiều mã.
+        NSRange r = [t rangeOfComposedCharacterSequenceAtIndex:0];
+        [self aacSave:[t substringWithRange:r]];
+    }
+    [tf resignFirstResponder];
+    return YES;
+}
+
+@end
 
 // ==== Trang "Hiển thị chạm" — bố cục theo ShowMyTouches (không có phần "Mở cài đặt": Accent đã có cách mở riêng).
 // Vòng màu cầu vồng có chấm màu hiện tại ở giữa (giống ô chọn màu của hệ thống).
@@ -6972,18 +7240,24 @@ static UIImage *AACRowIcon(NSString *sym, UIColor *tint) {
     self.tableView.estimatedRowHeight = 56;
 }
 
-// 0 bật/ghi màn hình · 1 hiệu ứng · 2 màu · 3 hình ảnh · 4–7 thanh trượt · 8 khôi phục
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return 9; }
-- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s { return (s <= 3) ? 2 : 1; }
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    [self.tableView reloadData];
+}
+
+// 0 bật/ghi màn hình · 1 hiệu ứng · 2 màu · 3 hình ảnh · 4 emoji & văn bản · 5–8 thanh trượt · 9 khôi phục
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return 10; }
+- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s { return (s <= 3) ? 2 : (s == 4 ? 4 : 1); }
 
 - (NSString *)tableView:(UITableView *)tv titleForHeaderInSection:(NSInteger)s {
     switch (s) {
         case 1: return AACL(@"Hiệu ứng");
         case 3: return AACL(@"Hình ảnh");
-        case 4: return AACL(@"Thời gian hoạt ảnh");
-        case 5: return AACL(@"Kích thước cảm ứng");
-        case 6: return AACL(@"Bán kính góc");
-        case 7: return AACL(@"Độ rộng viền");
+        case 4: return AACL(@"Emoji & văn bản");
+        case 5: return AACL(@"Thời gian hoạt ảnh");
+        case 6: return AACL(@"Kích thước cảm ứng");
+        case 7: return AACL(@"Bán kính góc");
+        case 8: return AACL(@"Độ rộng viền");
         default: return nil;
     }
 }
@@ -7018,7 +7292,7 @@ static UIImage *AACRowIcon(NSString *sym, UIColor *tint) {
     sl.minimumTrackTintColor = AACLavender();
     UILabel *val = [UILabel new];
     val.translatesAutoresizingMaskIntoConstraints = NO;
-    val.font = [UIFont monospacedDigitSystemFontOfSize:15 weight:UIFontWeightMedium];
+    val.font = AACRoundedFont(15, UIFontWeightSemibold);
     val.textColor = UIColor.secondaryLabelColor;
     val.textAlignment = NSTextAlignmentRight;
     val.text = [NSString stringWithFormat:fmt, cur];
@@ -7056,15 +7330,30 @@ static UIImage *AACRowIcon(NSString *sym, UIColor *tint) {
     if (s == 3 && r == 0) {
         return [self aacSwitchCell:AACL(@"Dùng hình ảnh") sub:AACL(@"Hiển thị hình ảnh của bạn thay cho điểm chạm. Biến hình không áp dụng cho hình ảnh") icon:@"photo" key:kTouchUseImgKey];
     }
-    if (s == 4) return [self aacSliderCell:kTouchDurKey min:0.1 max:1.0 def:0.30 fmt:@"%.2f"];
-    if (s == 5) return [self aacSliderCell:kTouchSizeKey min:20 max:100 def:40 fmt:@"%.0f"];
-    if (s == 6) return [self aacSliderCell:kTouchCornerKey min:0 max:50 def:20 fmt:@"%.0f"];
-    if (s == 7) return [self aacSliderCell:kTouchBorderWKey min:0 max:10 def:3 fmt:@"%.0f"];
+    if (s == 4 && r == 0) return [self aacSwitchCell:AACL(@"Dùng emoji") sub:AACL(@"Hiển thị emoji thay cho điểm chạm") icon:@"face.smiling" key:kTouchUseEmojiKey];
+    if (s == 4 && r == 2) return [self aacSwitchCell:AACL(@"Dùng văn bản") sub:AACL(@"Hiển thị chữ bạn nhập thay cho điểm chạm. Màu chữ theo Màu cảm ứng") icon:@"textformat" key:kTouchUseTextKey];
+    if (s == 5) return [self aacSliderCell:kTouchDurKey min:0.1 max:1.0 def:0.30 fmt:@"%.2f"];
+    if (s == 6) return [self aacSliderCell:kTouchSizeKey min:20 max:100 def:40 fmt:@"%.0f"];
+    if (s == 7) return [self aacSliderCell:kTouchCornerKey min:0 max:50 def:20 fmt:@"%.0f"];
+    if (s == 8) return [self aacSliderCell:kTouchBorderWKey min:0 max:10 def:3 fmt:@"%.0f"];
     UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
     if (s == 2) {
         c.imageView.image = AACRowIcon(r == 0 ? @"hand.point.up.left" : @"circle", AACLavender());
         c.textLabel.text = r == 0 ? AACL(@"Màu cảm ứng") : AACL(@"Màu viền");
         c.accessoryView = AACColorWell(r == 0 ? AACTouchColorGet(kTouchFillKey, AACTouchDefFill()) : AACTouchColorGet(kTouchBorderKey, AACTouchDefBorder()));
+    } else if (s == 4) {
+        NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+        if (r == 1) {
+            c.imageView.image = AACRowIcon(@"square.grid.2x2", AACLavender());
+            c.textLabel.text = AACL(@"Chọn emoji");
+            NSString *e = [d stringForKey:kTouchEmojiKey];
+            c.accessoryView = AACChevronAccessory(e.length ? e : @"👆");
+        } else {
+            c.imageView.image = AACRowIcon(@"character.cursor.ibeam", AACLavender());
+            c.textLabel.text = AACL(@"Nhập văn bản");
+            NSString *t = [d stringForKey:kTouchTextKey];
+            c.accessoryView = AACChevronAccessory(t.length ? t : AACL(@"Chưa có"));
+        }
     } else if (s == 3) {
         c.imageView.image = AACRowIcon(@"photo.on.rectangle", AACLavender());
         c.textLabel.text = AACL(@"Chọn hình ảnh");
@@ -7103,14 +7392,19 @@ static UIImage *AACRowIcon(NSString *sym, UIColor *tint) {
         p.sourceType = UIImagePickerControllerSourceTypePhotoLibrary;
         p.delegate = self;
         [self presentViewController:p animated:YES completion:nil];
-    } else if (s == 8) {
+    } else if (s == 4 && r == 1) {
+        [self.navigationController pushViewController:[AACEmojiVC new] animated:YES];
+    } else if (s == 4 && r == 3) {
+        [self aacAskText];
+    } else if (s == 9) {
         UIAlertController *ac = [UIAlertController alertControllerWithTitle:AACL(@"Khôi phục cài đặt về mặc định") message:nil preferredStyle:UIAlertControllerStyleAlert];
         __weak typeof(self) ws = self;
         [ac addAction:[UIAlertAction actionWithTitle:AACL(@"Huỷ") style:UIAlertActionStyleCancel handler:nil]];
         [ac addAction:[UIAlertAction actionWithTitle:AACL(@"Khôi phục") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) {
             NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
             for (NSString *k in @[kTouchRecKey, kTouchMorphKey, kTouchCometKey, kTouchUseImgKey, kTouchDurKey, kTouchSizeKey,
-                                  kTouchCornerKey, kTouchBorderWKey, kTouchFillKey, kTouchBorderKey]) [d removeObjectForKey:k];
+                                  kTouchCornerKey, kTouchBorderWKey, kTouchFillKey, kTouchBorderKey,
+                                  kTouchUseEmojiKey, kTouchEmojiKey, kTouchUseTextKey, kTouchTextKey]) [d removeObjectForKey:k];
             [NSFileManager.defaultManager removeItemAtPath:AACTouchImagePath() error:nil];
             AACTouchReload();
             [ws.tableView reloadData];
@@ -7119,10 +7413,57 @@ static UIImage *AACRowIcon(NSString *sym, UIColor *tint) {
     }
 }
 
+// Ảnh / emoji / văn bản: chỉ một kiểu được bật cùng lúc.
+- (void)aacExclusive:(NSString *)key {
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    for (NSString *k in @[kTouchUseImgKey, kTouchUseEmojiKey, kTouchUseTextKey])
+        if (![k isEqualToString:key]) [d setBool:NO forKey:k];
+    __weak typeof(self) ws = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [ws.tableView reloadSections:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(3, 2)] withRowAnimation:UITableViewRowAnimationNone];
+    });
+}
+
+- (void)aacAskText {
+    UIAlertController *ac = [UIAlertController alertControllerWithTitle:AACL(@"Nhập văn bản")
+        message:AACL(@"Chữ hiện tại vị trí chạm (tối đa 24 ký tự).") preferredStyle:UIAlertControllerStyleAlert];
+    [ac addTextFieldWithConfigurationHandler:^(UITextField *tf) {
+        tf.text = [NSUserDefaults.standardUserDefaults stringForKey:kTouchTextKey];
+        tf.placeholder = AACL(@"Ví dụ: Chạm");
+        tf.clearButtonMode = UITextFieldViewModeWhileEditing;
+    }];
+    __weak typeof(self) ws = self;
+    __weak UIAlertController *wac = ac;
+    [ac addAction:[UIAlertAction actionWithTitle:AACL(@"Huỷ") style:UIAlertActionStyleCancel handler:^(UIAlertAction *a) { [ws.tableView reloadData]; }]];
+    [ac addAction:[UIAlertAction actionWithTitle:AACL(@"Lưu") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        NSString *t = [wac.textFields.firstObject.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+        if (t.length > 24) t = [t substringWithRange:[t rangeOfComposedCharacterSequencesForRange:NSMakeRange(0, 24)]];
+        if (t.length) {
+            [d setObject:t forKey:kTouchTextKey];
+            [d setBool:YES forKey:kTouchUseTextKey];
+            [d setBool:NO forKey:kTouchUseImgKey];
+            [d setBool:NO forKey:kTouchUseEmojiKey];
+        } else {
+            [d removeObjectForKey:kTouchTextKey];
+            [d setBool:NO forKey:kTouchUseTextKey];
+        }
+        AACTouchReload();
+        [ws.tableView reloadData];
+    }]];
+    [self presentViewController:ac animated:YES completion:nil];
+}
+
 - (void)aacSwitched:(UISwitch *)sw {
     NSString *key = objc_getAssociatedObject(sw, kAACSlKey);
     if (!key.length) return;
     [NSUserDefaults.standardUserDefaults setBool:sw.isOn forKey:key];
+    if (sw.isOn && ([key isEqualToString:kTouchUseImgKey] || [key isEqualToString:kTouchUseEmojiKey] || [key isEqualToString:kTouchUseTextKey])) [self aacExclusive:key];
+    if ([key isEqualToString:kTouchUseTextKey] && sw.isOn && ![NSUserDefaults.standardUserDefaults stringForKey:kTouchTextKey].length) {
+        AACTouchReload();
+        [self aacAskText];
+        return;
+    }
     AACTouchReload();
     if ([key isEqualToString:kTouchOnKey] && !sw.isOn) AACTouchClearAll();
     // "Dùng hình ảnh" khi chưa có ảnh: mở thư viện ảnh luôn.
@@ -7218,16 +7559,16 @@ static UIImage *AACRowIcon(NSString *sym, UIColor *tint) {
 - (void)aacRefreshNavItems {
     if (self.aacPage > 0) {
         self.navigationItem.hidesBackButton = YES;
-        self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:AACCircleButton(@"chevron.left", self, @selector(aacBack))];
+        self.navigationItem.leftBarButtonItem = AACGlassItem(AACCircleButton(@"chevron.left", self, @selector(aacBack)));
         self.navigationItem.rightBarButtonItem = nil;
         return;
     }
     BOOL dark = (self.navigationController ? self.navigationController.traitCollection : self.traitCollection).userInterfaceStyle == UIUserInterfaceStyleDark;
     UIButton *t = AACCircleButton(dark ? @"sun.max.fill" : @"moon.fill", self, @selector(aacToggleTheme));
     t.accessibilityLabel = AACL(@"Chế độ tối");
-    self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:t];
+    self.navigationItem.leftBarButtonItem = AACGlassItem(t);
     UIButton *x = AACCircleButton(@"checkmark", self, @selector(close));
-    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:x];
+    self.navigationItem.rightBarButtonItem = AACGlassItem(x);
 }
 
 - (void)aacToggleTheme {
@@ -7294,7 +7635,7 @@ static const NSInteger kAACHomeSecs[6] = {0, 1, 2, 3, 8, 5};
     NSInteger s = [self aacRealSec:sec];
     if (s == 6) return 6;
     if (s == 7) return 1;
-    if (s == 5) return 7;
+    if (s == 5) return 8;
     if (s == 1) return 7;
     if (s == 2) return 3;
     if (s == 4) return 1;
@@ -7303,7 +7644,7 @@ static const NSInteger kAACHomeSecs[6] = {0, 1, 2, 3, 8, 5};
 }
 - (NSString *)tableView:(UITableView *)tv titleForFooterInSection:(NSInteger)sec {
     NSInteger s = [self aacRealSec:sec];
-    if (s == 5) return AACL(@"Tự dịch sang tiếng Việt (Google/Yandex/Bing). Chữ Latin chỉ dịch khi chọn dylib. Không dịch chữ dạng ảnh, SwiftUI/Metal. Tắt cần mở lại ứng dụng.");
+    if (s == 5) return AACL(@"Tự dịch mọi ngôn ngữ sang tiếng Việt (Google/Yandex/Bing). Tắt “Dịch mọi ngôn ngữ” để chỉ dịch chữ Hán, Nhật, Hàn, Nga, Thái… Không dịch chữ dạng ảnh, SwiftUI/Metal. Tắt cần mở lại ứng dụng.");
     if (s == 3) return [NSString stringWithFormat:@"%@\n%@",
         AACL(@"Phông riêng cho từng ứng dụng, áp dụng sau khi mở lại."),
         AACL(@"Cỡ chữ: kéo thanh để chỉnh, áp dụng sau khi mở lại ứng dụng.")];
@@ -7486,7 +7827,9 @@ static const NSInteger kAACHomeSecs[6] = {0, 1, 2, 3, 8, 5};
     UILabel *title = [UILabel new];
     title.translatesAutoresizingMaskIntoConstraints = NO;
     title.text = AACL(@"Cỡ chữ");
+    title.font = AACRoundedFont(17, UIFontWeightBold);
     UILabel *val = [UILabel new];
+    val.font = AACRoundedFont(15, UIFontWeightSemibold);
     val.translatesAutoresizingMaskIntoConstraints = NO;
     val.tag = 7312;
     val.textColor = UIColor.secondaryLabelColor;
@@ -7494,6 +7837,7 @@ static const NSInteger kAACHomeSecs[6] = {0, 1, 2, 3, 8, 5};
     UIButton *rb = [UIButton buttonWithType:UIButtonTypeSystem];
     rb.translatesAutoresizingMaskIntoConstraints = NO;
     [rb setTitle:AACL(@"Đặt lại") forState:UIControlStateNormal];
+    rb.titleLabel.font = AACRoundedFont(15, UIFontWeightSemibold);
     [rb addTarget:self action:@selector(aacFontScaleReset:) forControlEvents:UIControlEventTouchUpInside];
     AACScaleSlider *sl = [AACScaleSlider new];
     sl.translatesAutoresizingMaskIntoConstraints = NO;
@@ -7616,6 +7960,18 @@ static const NSInteger kAACHomeSecs[6] = {0, 1, 2, 3, 8, 5};
     UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
     c.detailTextLabel.numberOfLines = 0;
     c.detailTextLabel.textColor = UIColor.secondaryLabelColor;
+    if (row == 1) {
+        c.tag = 9002;
+        c.textLabel.text = AACL(@"Dịch mọi ngôn ngữ");
+        c.detailTextLabel.text = AACL(@"Dịch cả tiếng Anh, Pháp, Tây Ban Nha… sang tiếng Việt, không chỉ chữ Hán, Nhật, Hàn.");
+        c.selectionStyle = UITableViewCellSelectionStyleNone;
+        UISwitch *sw = [UISwitch new];
+        sw.on = gExtAllLang;
+        [sw addTarget:self action:@selector(extAllChanged:) forControlEvents:UIControlEventValueChanged];
+        c.accessoryView = sw;
+        return c;
+    }
+    if (row > 1) row -= 1;
     if (row == 0) {
         c.tag = 9002;
         c.textLabel.text = AACL(@"Dịch dylib ngoài");
@@ -7653,6 +8009,8 @@ static const NSInteger kAACHomeSecs[6] = {0, 1, 2, 3, 8, 5};
 }
 
 - (void)extSelectRow:(NSInteger)row {
+    if (row == 1) return;
+    if (row > 1) row -= 1;
     if (row == 1) {
         [self.navigationController pushViewController:[AACExtPickVC new] animated:YES];
     } else if (row == 2) {
@@ -7726,6 +8084,12 @@ static const NSInteger kAACHomeSecs[6] = {0, 1, 2, 3, 8, 5};
 
 - (void)extOnChanged:(UISwitch *)sw {
     AACExtSetEnabled(sw.isOn);
+}
+
+- (void)extAllChanged:(UISwitch *)sw {
+    [NSUserDefaults.standardUserDefaults setBool:sw.isOn forKey:kExtAllKey];
+    gExtAllLang = sw.isOn;
+    if (sw.isOn && gExtOn) AACExtAutoSoon();
 }
 
 - (void)extPickEngine {
@@ -8008,6 +8372,7 @@ static void ShowPanel(int attempt) {
         AACStyleNavBar(nav);
         nav.presentationController.delegate = [AACHelper shared];
         gPanelShown = YES;
+        gAACPanelOpen = YES;
         gPanelPending = NO;
         Crumb("ShowPanel:present");
         [top presentViewController:nav animated:YES completion:^{ Crumb("ShowPanel:presented"); }];
