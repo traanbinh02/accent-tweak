@@ -679,6 +679,11 @@ static NSDictionary *AACLangEnglish(void) {
         @"Mỗi kiểu chữ sẽ dùng kiểu tương ứng trong họ này. Đóng hẳn và mở lại ứng dụng để áp dụng.": @"Each text style will use the matching style of this family. Fully close and reopen the app to apply.",
         @"Đang nhập phông chữ…": @"Importing fonts…",
         @"Mới": @"New",
+        @"Đã xoá ✓": @"Cleared ✓",
+        @"Sửa": @"Edit",
+        @"%d giây trước": @"%d sec ago",
+        @"Ứng dụng": @"App",
+        @"Muốn cảm ơn?": @"Want to say thanks?",
         @"Giữ ứng dụng hoạt động khi chạy nền, kể cả khi khoá hoặc tắt màn hình.": @"Keeps the app running in the background, even when the screen is locked or off.",
         @"Hiển thị lời cảm ơn": @"Show a thank-you",
         @"Bạn thích Accent chứ?": @"Enjoying Accent?",
@@ -6075,6 +6080,16 @@ static NSString *AACThumbLabel(NSInteger kind, NSInteger st) {
     [self aacSelect:k animated:YES];
 }
 
+- (void)aacClearTap:(UIButton *)b {
+    ClipClear((int)b.tag);
+    [[UINotificationFeedbackGenerator new] notificationOccurred:UINotificationFeedbackTypeSuccess];
+    [b setTitle:AACL(@"Đã xoá ✓") forState:UIControlStateNormal];
+    [b setTitleColor:UIColor.systemGreenColor forState:UIControlStateNormal];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [self dismissViewControllerAnimated:YES completion:nil];
+    });
+}
+
 // Ngược lại: bật/tắt công tắc ngoài bảng thì tooltip đổi theo.
 - (void)aacControlChanged:(UIControl *)c {
     [self aacSelect:[self aacCurrent] animated:YES];
@@ -6085,7 +6100,46 @@ static NSString *AACThumbLabel(NSInteger kind, NSInteger st) {
     self.view.backgroundColor = UIColor.clearColor;
     UIView *content = nil;
     CGSize size;
-    if (self.preview >= 1 && self.preview <= 9) {
+    if (self.preview == 10) {
+        // Tooltip của Kayoko / CopyLog: xoá lịch sử bảng tạm
+        UIStackView *st = [UIStackView new];
+        st.axis = UILayoutConstraintAxisVertical;
+        st.spacing = 10;
+        st.translatesAutoresizingMaskIntoConstraints = NO;
+        UILabel *t = [UILabel new];
+        t.text = AACL(@"Xoá lịch sử bảng tạm");
+        t.font = AACRoundedFont(17, UIFontWeightBold);
+        t.textColor = UIColor.labelColor;
+        UILabel *m = [UILabel new];
+        m.text = AACL(@"Lịch sử chỉ lưu trong ứng dụng này.");
+        m.font = [UIFont systemFontOfSize:14];
+        m.textColor = UIColor.secondaryLabelColor;
+        m.numberOfLines = 0;
+        [st addArrangedSubview:t];
+        [st addArrangedSubview:m];
+        [st setCustomSpacing:14 afterView:m];
+        NSArray *titles = @[AACL(@"Xoá lịch sử (giữ yêu thích)"), AACL(@"Xoá tất cả (kể cả yêu thích)")];
+        for (NSUInteger i = 0; i < titles.count; i++) {
+            UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
+            b.tag = (NSInteger)i;
+            [b setTitle:titles[i] forState:UIControlStateNormal];
+            [b setTitleColor:UIColor.systemRedColor forState:UIControlStateNormal];
+            b.titleLabel.font = AACRoundedFont(15.5, UIFontWeightSemibold);
+            b.titleLabel.adjustsFontSizeToFitWidth = YES;
+            b.titleLabel.minimumScaleFactor = 0.8;
+            b.backgroundColor = UIColor.tertiarySystemFillColor;
+            b.layer.cornerRadius = 22;
+            b.layer.cornerCurve = kCACornerCurveContinuous;
+            [b.heightAnchor constraintEqualToConstant:44].active = YES;
+            [b addTarget:self action:@selector(aacClearTap:) forControlEvents:UIControlEventTouchUpInside];
+            [st addArrangedSubview:b];
+        }
+        [st.widthAnchor constraintEqualToConstant:252].active = YES;
+        content = st;
+        CGSize fs = [st systemLayoutSizeFittingSize:CGSizeMake(252, UILayoutFittingCompressedSize.height)
+                      withHorizontalFittingPriority:UILayoutPriorityRequired verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
+        size = CGSizeMake(252 + 36, fs.height + 34);
+    } else if (self.preview >= 1 && self.preview <= 9) {
         UIStackView *row = [UIStackView new];
         row.axis = UILayoutConstraintAxisHorizontal;
         row.spacing = 14;
@@ -8102,7 +8156,7 @@ static UITableViewCell *AACLinkCell(NSString *sym, UIColor *col, NSString *title
     self.tableView.estimatedRowHeight = 60;
 }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return 2; }
-- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s { return s == 0 ? 1 : 4; }
+- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s { return s == 0 ? 1 : 5; }
 - (NSString *)tableView:(UITableView *)tv titleForHeaderInSection:(NSInteger)s { return s == 1 ? AACL(@"Mạng xã hội") : nil; }
 - (NSString *)tableView:(UITableView *)tv titleForFooterInSection:(NSInteger)s { return s == 1 ? AACL(@"Góp ý, báo lỗi hay cần hỗ trợ? Nhắn mình qua bất kỳ kênh nào ở trên.") : nil; }
 
@@ -8114,6 +8168,7 @@ static UITableViewCell *AACLinkCell(NSString *sym, UIColor *col, NSString *title
         case 0: return AACLinkCell(@"person.2.fill", [UIColor colorWithRed:0.09 green:0.47 blue:0.95 alpha:1], @"Facebook", @"Trần Bình", @"arrow.up.right");
         case 1: return AACLinkCell(@"paperplane.fill", [UIColor colorWithRed:0.16 green:0.66 blue:0.92 alpha:1], @"Telegram", @"Trần Bình · @tranbinh02", @"arrow.up.right");
         case 2: return AACLinkCell(@"at", [UIColor colorWithWhite:0.10 alpha:1], @"X", @"Trần Bình · @tranbinhh02", @"arrow.up.right");
+        case 3: return AACLinkCell(@"camera.fill", [UIColor colorWithRed:0.86 green:0.20 blue:0.55 alpha:1], @"Instagram", @"Trần Bình · @page.n0t.found404", @"arrow.up.right");
         default: return AACLinkCell(@"phone.fill", [UIColor colorWithRed:0.20 green:0.78 blue:0.35 alpha:1], AACL(@"Điện thoại · Zalo"), @"Trần Bình · 0865.250.222", @"ellipsis");
     }
 }
@@ -8124,6 +8179,7 @@ static UITableViewCell *AACLinkCell(NSString *sym, UIColor *col, NSString *title
     if (ip.row == 0) { AACOpenURL(@"https://www.facebook.com/baoobinh02/"); return; }
     if (ip.row == 1) { AACOpenURL(@"https://t.me/tranbinh02"); return; }
     if (ip.row == 2) { AACOpenURL(@"https://x.com/tranbinhh02?s=11"); return; }
+    if (ip.row == 3) { AACOpenURL(@"https://www.instagram.com/page.n0t.found404"); return; }
     UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"Trần Bình" message:@"0865.250.222" preferredStyle:UIAlertControllerStyleActionSheet];
     __weak typeof(self) ws = self;
     [ac addAction:[UIAlertAction actionWithTitle:AACL(@"Gọi điện") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { AACOpenURL(@"tel:0865250222"); }]];
@@ -8765,6 +8821,12 @@ static NSString *AACDebugHeader(void) {
 @end
 
 // ==== Lời cảm ơn: popup ngẫu nhiên một món (mỳ tôm, cà phê, phở, buffet) — bấm "Mời mình…" mở trang Donate đã chọn sẵn món đó.
+// Giao diện theo popup "Ủng hộ" của Chroma: thẻ kính tối nằm sát đáy màn hình, chữ SF hệ thống.
+static UIFont *AACSysFont(CGFloat size, UIFontWeight w) {
+    AAC_FONT_INNER_SCOPE;   // không bị phông tuỳ chỉnh / cỡ chữ của ứng dụng thay đổi
+    return [UIFont systemFontOfSize:size weight:w];
+}
+
 @interface AACThanksVC : UIViewController
 @property (nonatomic) NSInteger item;
 @property (nonatomic, copy) void (^onDonate)(NSInteger item);
@@ -8785,155 +8847,200 @@ static NSString *AACDebugHeader(void) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor = UIColor.clearColor;
-    UIColor *salmon = [UIColor colorWithRed:0.93 green:0.45 blue:0.42 alpha:1];
-    UIColor *deep = [UIColor colorWithRed:0.84 green:0.30 blue:0.30 alpha:1];
+    UIColor *salmon = [UIColor colorWithRed:0.88 green:0.43 blue:0.41 alpha:1];
+    UIColor *white = UIColor.whiteColor;
 
     UIView *dim = [[UIView alloc] initWithFrame:self.view.bounds];
     dim.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    dim.backgroundColor = [UIColor colorWithWhite:0 alpha:0.45];
+    dim.backgroundColor = [UIColor colorWithWhite:0 alpha:0.3];
     dim.alpha = 0;
     [dim addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(aacLater)]];
     [self.view addSubview:dim];
     self.dim = dim;
 
+    // Thẻ kính tối, bo góc theo góc màn hình, viền sáng mảnh
     UIView *card = [UIView new];
     card.translatesAutoresizingMaskIntoConstraints = NO;
-    card.layer.cornerRadius = 34;
+    card.layer.cornerRadius = 44;
+    card.layer.cornerCurve = kCACornerCurveContinuous;
+    card.layer.borderWidth = 1;
+    card.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.10].CGColor;
     card.clipsToBounds = YES;
-    UIVisualEffectView *bg = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThickMaterialDark]];
+    UIVisualEffectView *bg = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterialDark]];
     bg.translatesAutoresizingMaskIntoConstraints = NO;
     [card addSubview:bg];
-    // Ánh sáng hồng toả từ biểu tượng
+    UIView *shade = [UIView new];
+    shade.translatesAutoresizingMaskIntoConstraints = NO;
+    shade.backgroundColor = [UIColor colorWithWhite:0.10 alpha:0.55];
+    [bg.contentView addSubview:shade];
+    // Ánh hồng toả ra từ biểu tượng
     CAGradientLayer *glow = [CAGradientLayer layer];
     glow.type = kCAGradientLayerRadial;
-    glow.colors = @[(id)[salmon colorWithAlphaComponent:0.55].CGColor, (id)[salmon colorWithAlphaComponent:0.0].CGColor];
-    glow.startPoint = CGPointMake(0.5, 0.12);
-    glow.endPoint = CGPointMake(1.15, 0.85);
-    glow.frame = CGRectMake(0, 0, 420, 420);
+    glow.colors = @[(id)[salmon colorWithAlphaComponent:0.50].CGColor, (id)[salmon colorWithAlphaComponent:0.16].CGColor, (id)[salmon colorWithAlphaComponent:0].CGColor];
+    glow.locations = @[@0, @0.45, @1];
+    glow.startPoint = CGPointMake(0.5, 0.5);
+    glow.endPoint = CGPointMake(1, 1);
+    glow.frame = CGRectMake(0, 0, 440, 440);
     [bg.contentView.layer addSublayer:glow];
 
-    // Biểu tượng tròn + huy hiệu trái tim
+    // Biểu tượng tròn 76pt + huy hiệu trái tim
     UIView *wrap = [UIView new];
     wrap.translatesAutoresizingMaskIntoConstraints = NO;
-    UIView *circle = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 96, 96)];
-    circle.layer.cornerRadius = 48;
+    UIView *circle = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 76, 76)];
+    circle.layer.cornerRadius = 38;
     circle.clipsToBounds = YES;
     CAGradientLayer *cg = [CAGradientLayer layer];
     cg.frame = circle.bounds;
-    cg.colors = @[(id)[UIColor colorWithRed:0.95 green:0.56 blue:0.48 alpha:1].CGColor, (id)deep.CGColor];
-    cg.startPoint = CGPointMake(0.2, 0.0);
-    cg.endPoint = CGPointMake(0.8, 1.0);
+    cg.colors = @[(id)[UIColor colorWithRed:0.94 green:0.56 blue:0.49 alpha:1].CGColor, (id)[UIColor colorWithRed:0.84 green:0.33 blue:0.33 alpha:1].CGColor];
+    cg.startPoint = CGPointMake(0.25, 0.0);
+    cg.endPoint = CGPointMake(0.75, 1.0);
     [circle.layer addSublayer:cg];
-    UIImageView *gl = [[UIImageView alloc] initWithImage:AACFoodGlyph(self.item, 46)];
-    gl.tintColor = UIColor.whiteColor;
-    gl.frame = CGRectMake(25, 25, 46, 46);
+    // Biểu tượng món luôn màu trắng (vẽ sẵn màu, không bị màu nhấn tô lại)
+    UIImageView *gl = [[UIImageView alloc] initWithImage:[AACFoodGlyph(self.item, 40) imageWithTintColor:white renderingMode:UIImageRenderingModeAlwaysOriginal]];
+    gl.frame = CGRectMake(18, 18, 40, 40);
     gl.contentMode = UIViewContentModeScaleAspectFit;
     [circle addSubview:gl];
     [wrap addSubview:circle];
-    UIView *badge = [[UIView alloc] initWithFrame:CGRectMake(68, 66, 34, 34)];
-    badge.backgroundColor = UIColor.whiteColor;
-    badge.layer.cornerRadius = 17;
-    UIImageView *hv = [[UIImageView alloc] initWithImage:[[UIImage systemImageNamed:@"heart.fill" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:15 weight:UIImageSymbolWeightBold]]
-                                                          imageWithTintColor:salmon renderingMode:UIImageRenderingModeAlwaysOriginal]];
+    UIView *badge = [[UIView alloc] initWithFrame:CGRectMake(53, 52, 26, 26)];
+    badge.backgroundColor = white;
+    badge.layer.cornerRadius = 13;
+    UIImageView *hv = [[UIImageView alloc] initWithImage:[[UIImage systemImageNamed:@"heart.fill" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:12 weight:UIImageSymbolWeightBold]]
+                                                          imageWithTintColor:[UIColor colorWithRed:0.90 green:0.30 blue:0.30 alpha:1] renderingMode:UIImageRenderingModeAlwaysOriginal]];
     hv.frame = badge.bounds;
     hv.contentMode = UIViewContentModeCenter;
     [badge addSubview:hv];
     [wrap addSubview:badge];
     wrap.layer.shadowColor = salmon.CGColor;
-    wrap.layer.shadowOpacity = 0.55;
-    wrap.layer.shadowRadius = 22;
+    wrap.layer.shadowOpacity = 0.5;
+    wrap.layer.shadowRadius = 20;
     wrap.layer.shadowOffset = CGSizeZero;
     self.iconWrap = wrap;
 
     UILabel *title = [UILabel new];
     title.text = AACL(@"Bạn thích Accent chứ?");
-    title.font = AACRoundedFont(26, UIFontWeightBold);
-    title.textColor = UIColor.whiteColor;
+    title.font = AACSysFont(28, UIFontWeightBold);
+    title.textColor = white;
     title.textAlignment = NSTextAlignmentCenter;
     title.numberOfLines = 0;
+    title.adjustsFontSizeToFitWidth = YES;
+    title.minimumScaleFactor = 0.75;
     UILabel *body = [UILabel new];
     body.text = [NSString stringWithFormat:AACL(@"Mình làm Accent trong thời gian rảnh. Nếu nó giúp trải nghiệm của bạn tốt hơn, %@ sẽ giúp mình tiếp tục."), [AACThanksVC aacPhrase:self.item]];
-    body.font = [UIFont systemFontOfSize:16];
-    body.textColor = [UIColor colorWithWhite:1 alpha:0.68];
+    body.font = AACSysFont(17, UIFontWeightRegular);
+    body.textColor = [UIColor colorWithWhite:1 alpha:0.62];
     body.textAlignment = NSTextAlignmentCenter;
     body.numberOfLines = 0;
 
-    UIButton *go = [UIButton buttonWithType:UIButtonTypeSystem];
-    go.backgroundColor = [salmon colorWithAlphaComponent:0.92];
-    go.layer.cornerRadius = 29;
+    // Nút viên thuốc màu hồng cam, viền sáng trên, ánh toả
+    UIButton *go = [UIButton buttonWithType:UIButtonTypeCustom];
+    go.backgroundColor = salmon;
+    go.layer.cornerRadius = 24;
+    go.layer.cornerCurve = kCACornerCurveContinuous;
     go.layer.borderWidth = 1;
-    go.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.28].CGColor;
+    go.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.30].CGColor;
     go.layer.shadowColor = salmon.CGColor;
-    go.layer.shadowOpacity = 0.6;
-    go.layer.shadowRadius = 16;
+    go.layer.shadowOpacity = 0.55;
+    go.layer.shadowRadius = 14;
     go.layer.shadowOffset = CGSizeZero;
-    go.tintColor = UIColor.whiteColor;
-    [go setImage:AACFoodGlyph(self.item, 24) forState:UIControlStateNormal];
-    [go setTitle:[@"  " stringByAppendingString:[NSString stringWithFormat:AACL(@"Mời mình %@"), [AACThanksVC aacPhrase:self.item]]] forState:UIControlStateNormal];
-    [go setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
-    go.titleLabel.font = AACRoundedFont(18, UIFontWeightBold);
+    [go setImage:[AACFoodGlyph(self.item, 24) imageWithTintColor:white renderingMode:UIImageRenderingModeAlwaysOriginal] forState:UIControlStateNormal];
+    [go setTitle:[NSString stringWithFormat:AACL(@"Mời mình %@"), [AACThanksVC aacPhrase:self.item]] forState:UIControlStateNormal];
+    [go setTitleColor:white forState:UIControlStateNormal];
+    go.titleLabel.font = AACSysFont(20, UIFontWeightSemibold);
     go.titleLabel.adjustsFontSizeToFitWidth = YES;
     go.titleLabel.minimumScaleFactor = 0.7;
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    go.titleEdgeInsets = UIEdgeInsetsMake(0, 12, 0, -12);
+    go.imageEdgeInsets = UIEdgeInsetsMake(0, -6, 0, 6);
+    go.adjustsImageWhenHighlighted = NO;
+#pragma clang diagnostic pop
     [go addTarget:self action:@selector(aacGo) forControlEvents:UIControlEventTouchUpInside];
     [go addTarget:self action:@selector(aacPress:) forControlEvents:UIControlEventTouchDown | UIControlEventTouchDragEnter];
     [go addTarget:self action:@selector(aacRelease:) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel | UIControlEventTouchDragExit];
 
-    UIButton *later = [UIButton buttonWithType:UIButtonTypeSystem];
+    UIButton *later = [UIButton buttonWithType:UIButtonTypeCustom];
     [later setTitle:AACL(@"Để sau") forState:UIControlStateNormal];
-    [later setTitleColor:[UIColor colorWithWhite:1 alpha:0.6] forState:UIControlStateNormal];
-    later.titleLabel.font = AACRoundedFont(17, UIFontWeightSemibold);
+    [later setTitleColor:[UIColor colorWithWhite:1 alpha:0.55] forState:UIControlStateNormal];
+    [later setTitleColor:[UIColor colorWithWhite:1 alpha:0.3] forState:UIControlStateHighlighted];
+    later.titleLabel.font = AACSysFont(18, UIFontWeightSemibold);
     [later addTarget:self action:@selector(aacLater) forControlEvents:UIControlEventTouchUpInside];
 
     for (UIView *v in @[wrap, title, body, go, later]) { v.translatesAutoresizingMaskIntoConstraints = NO; [card addSubview:v]; }
     [self.view addSubview:card];
     self.card = card;
-    UILayoutGuide *sa = self.view.safeAreaLayoutGuide;
-    NSLayoutConstraint *w = [card.widthAnchor constraintEqualToConstant:360];
-    w.priority = UILayoutPriorityDefaultHigh;
+    NSLayoutConstraint *maxW = [card.widthAnchor constraintLessThanOrEqualToConstant:460];
+    NSLayoutConstraint *fillW = [card.widthAnchor constraintEqualToAnchor:self.view.widthAnchor constant:-20];
+    fillW.priority = UILayoutPriorityDefaultHigh;
     [NSLayoutConstraint activateConstraints:@[
+        [card.leadingAnchor constraintGreaterThanOrEqualToAnchor:self.view.leadingAnchor constant:10],
+        [card.trailingAnchor constraintLessThanOrEqualToAnchor:self.view.trailingAnchor constant:-10],
         [card.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
-        [card.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor],
-        w,
-        [card.leadingAnchor constraintGreaterThanOrEqualToAnchor:sa.leadingAnchor constant:20],
-        [card.trailingAnchor constraintLessThanOrEqualToAnchor:sa.trailingAnchor constant:-20],
+        [card.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor constant:-10],
+        maxW, fillW,
         [bg.topAnchor constraintEqualToAnchor:card.topAnchor],
         [bg.bottomAnchor constraintEqualToAnchor:card.bottomAnchor],
         [bg.leadingAnchor constraintEqualToAnchor:card.leadingAnchor],
         [bg.trailingAnchor constraintEqualToAnchor:card.trailingAnchor],
-        [wrap.topAnchor constraintEqualToAnchor:card.topAnchor constant:40],
+        [shade.topAnchor constraintEqualToAnchor:bg.contentView.topAnchor],
+        [shade.bottomAnchor constraintEqualToAnchor:bg.contentView.bottomAnchor],
+        [shade.leadingAnchor constraintEqualToAnchor:bg.contentView.leadingAnchor],
+        [shade.trailingAnchor constraintEqualToAnchor:bg.contentView.trailingAnchor],
+        [wrap.topAnchor constraintEqualToAnchor:card.topAnchor constant:32],
         [wrap.centerXAnchor constraintEqualToAnchor:card.centerXAnchor],
-        [wrap.widthAnchor constraintEqualToConstant:100],
-        [wrap.heightAnchor constraintEqualToConstant:100],
-        [title.topAnchor constraintEqualToAnchor:wrap.bottomAnchor constant:24],
-        [title.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:24],
-        [title.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-24],
-        [body.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:12],
+        [wrap.widthAnchor constraintEqualToConstant:80],
+        [wrap.heightAnchor constraintEqualToConstant:80],
+        [title.topAnchor constraintEqualToAnchor:wrap.bottomAnchor constant:18],
+        [title.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:22],
+        [title.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-22],
+        [body.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:8],
         [body.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:26],
         [body.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-26],
-        [go.topAnchor constraintEqualToAnchor:body.bottomAnchor constant:28],
-        [go.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:22],
-        [go.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-22],
-        [go.heightAnchor constraintEqualToConstant:58],
-        [later.topAnchor constraintEqualToAnchor:go.bottomAnchor constant:10],
+        [go.topAnchor constraintEqualToAnchor:body.bottomAnchor constant:26],
+        [go.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:23],
+        [go.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-23],
+        [go.heightAnchor constraintEqualToConstant:48],
+        [later.topAnchor constraintEqualToAnchor:go.bottomAnchor constant:8],
         [later.centerXAnchor constraintEqualToAnchor:card.centerXAnchor],
         [later.heightAnchor constraintEqualToConstant:44],
-        [later.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-18],
+        [later.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-22],
     ]];
-    card.alpha = 0;
-    card.transform = CGAffineTransformMakeScale(0.86, 0.86);
-    wrap.transform = CGAffineTransformMakeScale(0.4, 0.4);
+}
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    // Ánh hồng: tâm ở giữa biểu tượng, phủ nửa trên thẻ
+    UIVisualEffectView *bg = nil;
+    for (UIView *v in self.card.subviews) if ([v isKindOfClass:UIVisualEffectView.class]) { bg = (UIVisualEffectView *)v; break; }
+    for (CALayer *l in bg.contentView.layer.sublayers) {
+        if (![l isKindOfClass:CAGradientLayer.class]) continue;
+        CGFloat w = self.card.bounds.size.width;
+        CGFloat cy = CGRectGetMidY(self.iconWrap.frame);
+        CGFloat r = MAX(w * 0.75, 260);
+        l.anchorPoint = CGPointMake(0.5, 0.5);
+        l.bounds = CGRectMake(0, 0, r * 2, r * 2);
+        l.position = CGPointMake(w / 2, cy);
+    }
 }
 
 - (void)viewDidAppear:(BOOL)animated {
     [super viewDidAppear:animated];
+    [self.view layoutIfNeeded];
+    CGFloat h = self.card.bounds.size.height + 40;
+    self.card.transform = CGAffineTransformMakeTranslation(0, h);
+    self.card.alpha = 1;
     [UIView animateWithDuration:0.25 animations:^{ self.dim.alpha = 1; }];
-    [UIView animateWithDuration:0.55 delay:0 usingSpringWithDamping:0.72 initialSpringVelocity:0.6 options:0 animations:^{
-        self.card.alpha = 1;
+    [UIView animateWithDuration:0.55 delay:0 usingSpringWithDamping:0.82 initialSpringVelocity:0.4 options:0 animations:^{
         self.card.transform = CGAffineTransformIdentity;
     } completion:nil];
-    [UIView animateWithDuration:0.7 delay:0.12 usingSpringWithDamping:0.5 initialSpringVelocity:0.9 options:0 animations:^{
+    self.iconWrap.transform = CGAffineTransformMakeScale(0.5, 0.5);
+    [UIView animateWithDuration:0.7 delay:0.15 usingSpringWithDamping:0.5 initialSpringVelocity:0.9 options:0 animations:^{
         self.iconWrap.transform = CGAffineTransformIdentity;
     } completion:nil];
+}
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    self.card.alpha = 0;
 }
 
 - (void)aacPress:(UIButton *)b { [UIView animateWithDuration:0.18 animations:^{ b.transform = CGAffineTransformMakeScale(0.96, 0.96); }]; }
@@ -8942,10 +9049,10 @@ static NSString *AACDebugHeader(void) {
 }
 
 - (void)aacClose:(void (^)(void))done {
-    [UIView animateWithDuration:0.22 animations:^{
+    CGFloat h = self.card.bounds.size.height + 40;
+    [UIView animateWithDuration:0.28 delay:0 options:UIViewAnimationOptionCurveEaseIn animations:^{
         self.dim.alpha = 0;
-        self.card.alpha = 0;
-        self.card.transform = CGAffineTransformMakeScale(0.9, 0.9);
+        self.card.transform = CGAffineTransformMakeTranslation(0, h);
     } completion:^(BOOL f) {
         [self dismissViewControllerAnimated:NO completion:done];
     }];
@@ -9107,7 +9214,7 @@ static const NSInteger kAACHomeSecs[7] = {0, 1, 2, 9, 3, 8, 5};
     if (s == 11) return 1;
     if (s == 7) return 1;
     if (s == 5) return 8;
-    if (s == 1) return 7;
+    if (s == 1) return 6;
     if (s == 2) return 3;
     if (s == 4) return 1;
     if (s == 3) return 4;
@@ -9129,7 +9236,7 @@ static const NSInteger kAACHomeSecs[7] = {0, 1, 2, 9, 3, 8, 5};
     NSString *title = nil, *sym = nil, *badge = nil, *val = nil;
     UIColor *col = nil;
     if ([self aacRealSec:ip.section] == 11) {
-        title = AACL(@"Hiển thị lời cảm ơn"); sym = @"gift.fill"; col = [UIColor colorWithRed:0.93 green:0.45 blue:0.42 alpha:1];
+        title = AACL(@"Muốn cảm ơn?"); sym = @"gift.fill"; col = [UIColor colorWithRed:0.93 green:0.45 blue:0.42 alpha:1];
     } else if ([self aacRealSec:ip.section] == 8 && ip.row == 2) {
         title = AACL(@"Khác"); sym = @"ladybug.fill"; col = [UIColor colorWithWhite:0.45 alpha:1]; val = AACL(@"Gỡ lỗi");
     } else if ([self aacRealSec:ip.section] == 8) {
@@ -9232,12 +9339,6 @@ static const NSInteger kAACHomeSecs[7] = {0, 1, 2, 9, 3, 8, 5};
     }
     if (sec == 1) {
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
-        if (ip.row == 6) {
-            cell.textLabel.text = AACL(@"Xoá lịch sử bảng tạm…");
-            cell.textLabel.textColor = UIColor.systemRedColor;
-            cell.selectionStyle = UITableViewCellSelectionStyleDefault;
-            return cell;
-        }
         UISwitch *ks = [UISwitch new];
         NSString *key = kKbBarKey;
         SEL act = @selector(kbBarChanged:);
@@ -9251,7 +9352,8 @@ static const NSInteger kAACHomeSecs[7] = {0, 1, 2, 9, 3, 8, 5};
         }
         ks.on = [d boolForKey:key];
         [ks addTarget:self action:act forControlEvents:UIControlEventValueChanged];
-        cell.accessoryView = ks;
+        // Kayoko / CopyLog: nút (i) mở tooltip xoá lịch sử bảng tạm
+        cell.accessoryView = (ip.row == 2 || ip.row == 3) ? [self aacAccessoryInfo:AACL(@"Lịch sử chỉ lưu trong ứng dụng này.") preview:10 control:ks] : ks;
         return cell;
     }
     if (ip.row == 0) {
@@ -9298,7 +9400,6 @@ static const NSInteger kAACHomeSecs[7] = {0, 1, 2, 9, 3, 8, 5};
     }
     if (sec == 11) { [self aacShowThanks]; return; }
     if (sec == 5) { [self extSelectRow:ip.row]; return; }
-    if (sec == 1 && ip.row == 6) { [self confirmClipClear]; return; }
     if (sec == 4) {
         [self.navigationController pushViewController:[AACLanguageVC new] animated:YES];
         return;
@@ -11902,7 +12003,7 @@ static NSString *ClipTimeShort(double ts) {
     return [fY stringFromDate:d];
 }
 
-static NSString *ClipTitle(NSDictionary *it) {
+__attribute__((unused)) static NSString *ClipTitle(NSDictionary *it) {
     NSString *t = it[@"t"];
     if (![t isKindOfClass:NSString.class]) return AACL(@"Hình ảnh");
     NSString *s = [t stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
@@ -12451,6 +12552,71 @@ static void ClipUse(NSMutableDictionary *it, BOOL paste) {
 }
 @end
 
+// ---- Thông tin ứng dụng chủ cho đầu thẻ CopyLog: tên, biểu tượng, màu chủ đạo của biểu tượng.
+static NSString *AACHostAppName(void) {
+    NSDictionary *inf = NSBundle.mainBundle.infoDictionary;
+    NSString *n = inf[@"CFBundleDisplayName"];
+    if (![n isKindOfClass:NSString.class] || !n.length) n = inf[@"CFBundleName"];
+    return [n isKindOfClass:NSString.class] && n.length ? n : AACL(@"Ứng dụng");
+}
+
+static UIImage *AACHostAppIcon(void) {
+    static UIImage *icon;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSDictionary *inf = NSBundle.mainBundle.infoDictionary;
+        NSMutableArray<NSString *> *names = [NSMutableArray array];
+        for (NSString *k in @[@"CFBundleIcons", @"CFBundleIcons~ipad"]) {
+            NSDictionary *p = inf[k][@"CFBundlePrimaryIcon"];
+            if (![p isKindOfClass:NSDictionary.class]) continue;
+            NSArray *files = p[@"CFBundleIconFiles"];
+            if ([files isKindOfClass:NSArray.class]) for (id f in files.reverseObjectEnumerator) if ([f isKindOfClass:NSString.class]) [names addObject:f];
+            if ([p[@"CFBundleIconName"] isKindOfClass:NSString.class]) [names addObject:p[@"CFBundleIconName"]];
+        }
+        if ([inf[@"CFBundleIconFile"] isKindOfClass:NSString.class]) [names addObject:inf[@"CFBundleIconFile"]];
+        for (NSString *n in names) { UIImage *i = [UIImage imageNamed:n]; if (i) { icon = i; break; } }
+    });
+    return icon;
+}
+
+static UIColor *AACHostAppColor(void) {
+    static UIColor *col;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        UIImage *ic = AACHostAppIcon();
+        CGImageRef cg = ic.CGImage;
+        if (cg) {
+            uint8_t px[4] = {0};
+            CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+            CGContextRef ctx = CGBitmapContextCreate(px, 1, 1, 8, 4, cs, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+            CGColorSpaceRelease(cs);
+            if (ctx) {
+                CGContextSetInterpolationQuality(ctx, kCGInterpolationMedium);
+                CGContextDrawImage(ctx, CGRectMake(0, 0, 1, 1), cg);
+                CGContextRelease(ctx);
+                UIColor *avg = [UIColor colorWithRed:px[0] / 255.0 green:px[1] / 255.0 blue:px[2] / 255.0 alpha:1];
+                CGFloat h = 0, s = 0, b = 0, a = 1;
+                if ([avg getHue:&h saturation:&s brightness:&b alpha:&a]) {
+                    // Màu đầu thẻ đủ đậm để chữ trắng dễ đọc, giữ sắc độ của biểu tượng.
+                    col = [UIColor colorWithHue:h saturation:MIN(1, s * 1.25 + 0.1) brightness:MIN(MAX(b, 0.35), 0.72) alpha:1];
+                }
+            }
+        }
+        if (!col) col = [UIColor colorWithRed:0.55 green:0.12 blue:0.33 alpha:1];
+    });
+    return col;
+}
+
+static NSString *AACClipAgoCaps(double ts) {
+    if (ts <= 0) return @"";
+    double d = [NSDate date].timeIntervalSince1970 - ts;
+    NSString *s;
+    if (d < 60) s = [NSString stringWithFormat:AACL(@"%d giây trước"), MAX(1, (int)d)];
+    else s = ClipAgo(ts);
+    return [s uppercaseStringWithLocale:[NSLocale localeWithLocaleIdentifier:@"vi_VN"]];
+}
+
+// ---- Thẻ CopyLog: đầu thẻ màu của ứng dụng (tên + thời gian + biểu tượng lớn bị cắt ở góc phải), thân thẻ trắng.
 @interface AACCopyLogCell : UICollectionViewCell
 @property (nonatomic, strong) UIView *head;
 @property (nonatomic, strong) UIView *body;
@@ -12459,37 +12625,48 @@ static void ClipUse(NSMutableDictionary *it, BOOL paste) {
 @property (nonatomic, strong) UILabel *textL;
 @property (nonatomic, strong) UIImageView *imgV;
 @property (nonatomic, strong) UIImageView *favV;
+@property (nonatomic, strong) UIImageView *appV;
+@property (nonatomic, strong) CAGradientLayer *sheen;
 @end
 
 @implementation AACCopyLogCell
 - (instancetype)initWithFrame:(CGRect)f {
     if ((self = [super initWithFrame:f])) {
-        self.contentView.layer.cornerRadius = 14;
+        self.contentView.layer.cornerRadius = 12;
         self.contentView.layer.cornerCurve = kCACornerCurveContinuous;
         self.contentView.clipsToBounds = YES;
         _head = [UIView new];
-        _head.backgroundColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
-            return [UIColor colorWithWhite:(tc.userInterfaceStyle == UIUserInterfaceStyleDark ? 0.24 : 0.17) alpha:0.96];
-        }];
+        _head.backgroundColor = AACHostAppColor();
+        _head.clipsToBounds = YES;
+        _sheen = [CAGradientLayer layer];
+        _sheen.colors = @[(id)[UIColor colorWithWhite:1 alpha:0.0].CGColor, (id)[UIColor colorWithWhite:1 alpha:0.10].CGColor];
+        _sheen.startPoint = CGPointMake(0, 0.5);
+        _sheen.endPoint = CGPointMake(1, 0.5);
+        [_head.layer addSublayer:_sheen];
+        _appV = [[UIImageView alloc] initWithImage:AACHostAppIcon()];
+        _appV.contentMode = UIViewContentModeScaleAspectFill;
+        _appV.clipsToBounds = YES;
+        _appV.layer.cornerCurve = kCACornerCurveContinuous;
         _body = [UIView new];
-        _body.backgroundColor = UIColor.tertiarySystemBackgroundColor;
+        _body.backgroundColor = [UIColor colorWithRed:0.985 green:0.97 blue:0.985 alpha:1];
         _body.clipsToBounds = YES;
         _titleL = [UILabel new];
-        _titleL.font = [UIFont systemFontOfSize:22 weight:UIFontWeightRegular];
-        _titleL.textColor = [UIColor colorWithWhite:1 alpha:0.96];
+        _titleL.font = AACSysFont(20, UIFontWeightRegular);
+        _titleL.textColor = UIColor.whiteColor;
         _timeL = [UILabel new];
-        _timeL.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
-        _timeL.textColor = [UIColor colorWithWhite:1 alpha:0.5];
+        _timeL.font = AACSysFont(11.5, UIFontWeightSemibold);
+        _timeL.textColor = [UIColor colorWithWhite:1 alpha:0.72];
         _favV = [UIImageView new];
         _favV.contentMode = UIViewContentModeScaleAspectFit;
-        _favV.image = AACGlyph(@"star.fill", 15, UIImageSymbolWeightRegular, UIColor.systemYellowColor);
+        _favV.image = AACGlyph(@"star.fill", 12, UIImageSymbolWeightRegular, [UIColor colorWithWhite:1 alpha:0.9]);
         _textL = [UILabel new];
-        _textL.font = [UIFont systemFontOfSize:14];
-        _textL.textColor = UIColor.labelColor;
+        _textL.font = AACSysFont(14, UIFontWeightRegular);
+        _textL.textColor = [UIColor colorWithWhite:0.25 alpha:1];
         _textL.numberOfLines = 0;
         _imgV = [UIImageView new];
         _imgV.contentMode = UIViewContentModeScaleAspectFill;
         _imgV.clipsToBounds = YES;
+        [_head addSubview:_appV];
         [_head addSubview:_titleL];
         [_head addSubview:_timeL];
         [_head addSubview:_favV];
@@ -12503,22 +12680,27 @@ static void ClipUse(NSMutableDictionary *it, BOOL paste) {
 - (void)layoutSubviews {
     [super layoutSubviews];
     CGSize s = self.contentView.bounds.size;
-    CGFloat hh = MIN(74.0, MAX(56.0, s.height * 0.3));
+    CGFloat hh = MIN(80.0, MAX(58.0, s.height * 0.32));
     self.head.frame = CGRectMake(0, 0, s.width, hh);
-    self.titleL.frame = CGRectMake(16, (hh - 46) / 2.0, MAX(0, s.width - 52), 27);
-    self.timeL.frame = CGRectMake(16, CGRectGetMaxY(self.titleL.frame) + 1, MAX(0, s.width - 32), 18);
-    self.favV.frame = CGRectMake(s.width - 30, 12, 16, 16);
+    self.sheen.frame = self.head.bounds;
+    CGFloat is = hh * 1.05;
+    self.appV.frame = CGRectMake(s.width - is * 0.82, (hh - is) / 2.0 + 2, is, is);
+    self.appV.layer.cornerRadius = is * 0.225;
+    self.titleL.frame = CGRectMake(18, hh / 2.0 - 22, MAX(0, s.width - is * 0.82 - 26), 26);
+    self.timeL.frame = CGRectMake(18, CGRectGetMaxY(self.titleL.frame), MAX(0, s.width - is - 26), 16);
+    CGSize tsz = [self.timeL sizeThatFits:CGSizeMake(200, 16)];
+    self.favV.frame = CGRectMake(18 + MIN(tsz.width, s.width * 0.5) + 6, CGRectGetMinY(self.timeL.frame) + 2, 12, 12);
     self.body.frame = CGRectMake(0, hh, s.width, MAX(0, s.height - hh));
     self.imgV.frame = self.body.bounds;
-    CGFloat maxH = MAX(0, self.body.bounds.size.height - 24);
-    CGSize fit = [self.textL sizeThatFits:CGSizeMake(MAX(0, s.width - 28), maxH)];
-    self.textL.frame = CGRectMake(14, 12, MAX(0, s.width - 28), MIN(fit.height, maxH));
+    CGFloat maxH = MAX(0, self.body.bounds.size.height - 32);
+    CGSize fit = [self.textL sizeThatFits:CGSizeMake(MAX(0, s.width - 40), maxH)];
+    self.textL.frame = CGRectMake(20, 18, MAX(0, s.width - 40), MIN(fit.height, maxH));
 }
 - (void)setHighlighted:(BOOL)h {
     [super setHighlighted:h];
-    [UIView animateWithDuration:0.15 animations:^{
+    [UIView animateWithDuration:0.2 delay:0 usingSpringWithDamping:0.7 initialSpringVelocity:0.4 options:UIViewAnimationOptionAllowUserInteraction animations:^{
         self.contentView.transform = h ? CGAffineTransformMakeScale(0.97, 0.97) : CGAffineTransformIdentity;
-    }];
+    } completion:nil];
 }
 @end
 
@@ -12526,25 +12708,62 @@ static void ClipUse(NSMutableDictionary *it, BOOL paste) {
 @property (nonatomic, strong) UIView *head;
 @property (nonatomic, strong) UILabel *titleL;
 @property (nonatomic, strong) UIButton *starBtn;
+@property (nonatomic, strong) UIButton *shareBtn;
 @property (nonatomic, strong) UICollectionViewFlowLayout *flow;
 @property (nonatomic, strong) UICollectionView *collection;
 @property (nonatomic, strong) UILabel *empty;
+@property (nonatomic, strong) UIView *editView;
+@property (nonatomic, strong) UIButton *favBtn;
+@property (nonatomic, strong) UIButton *cancelBtn;
+@property (nonatomic, strong) NSMutableDictionary *editItem;
 @property (nonatomic, assign) BOOL favMode;
 @end
 
 @implementation AACCopyLogVC
 
+static UIButton *AACEditAction(NSString *sym, NSString *title, id target, SEL sel) {
+    UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
+    UIImageView *iv = [[UIImageView alloc] initWithImage:AACGlyph(sym, 30, UIImageSymbolWeightRegular, UIColor.whiteColor)];
+    iv.contentMode = UIViewContentModeCenter;
+    iv.tag = 1;
+    UILabel *l = [UILabel new];
+    l.text = title;
+    l.tag = 2;
+    l.font = AACSysFont(19, UIFontWeightRegular);
+    l.textColor = UIColor.whiteColor;
+    l.textAlignment = NSTextAlignmentCenter;
+    for (UIView *v in @[iv, l]) { v.translatesAutoresizingMaskIntoConstraints = NO; v.userInteractionEnabled = NO; [b addSubview:v]; }
+    [NSLayoutConstraint activateConstraints:@[
+        [iv.centerXAnchor constraintEqualToAnchor:b.centerXAnchor],
+        [iv.topAnchor constraintEqualToAnchor:b.topAnchor],
+        [iv.heightAnchor constraintEqualToConstant:40],
+        [l.topAnchor constraintEqualToAnchor:iv.bottomAnchor constant:8],
+        [l.centerXAnchor constraintEqualToAnchor:b.centerXAnchor],
+        [l.bottomAnchor constraintEqualToAnchor:b.bottomAnchor],
+    ]];
+    [b addTarget:target action:sel forControlEvents:UIControlEventTouchUpInside];
+    return b;
+}
+
 - (void)viewDidLoad {
     [super viewDidLoad];
+    // Giao diện CopyLog luôn tối: kính mờ tối, chữ trắng.
+    self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    self.panel.effect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThinMaterialDark];
     UIView *cv = self.panel.contentView;
+    UIView *tint = [[UIView alloc] initWithFrame:cv.bounds];
+    tint.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    tint.backgroundColor = [UIColor colorWithWhite:0 alpha:0.22];
+    tint.userInteractionEnabled = NO;
+    [cv addSubview:tint];
 
     self.head = [UIView new];
     [cv addSubview:self.head];
     [self addCloseSwipeTo:self.head];
 
     self.titleL = [UILabel new];
-    self.titleL.font = [UIFont systemFontOfSize:28 weight:UIFontWeightBold];
-    self.titleL.textColor = UIColor.labelColor;
+    self.titleL.font = AACSysFont(30, UIFontWeightBold);
+    self.titleL.textColor = UIColor.whiteColor;
     self.titleL.adjustsFontSizeToFitWidth = YES;
     self.titleL.minimumScaleFactor = 0.7;
     [self.head addSubview:self.titleL];
@@ -12554,9 +12773,16 @@ static void ClipUse(NSMutableDictionary *it, BOOL paste) {
     [self.starBtn addTarget:self action:@selector(onStar) forControlEvents:UIControlEventTouchUpInside];
     [self.head addSubview:self.starBtn];
 
+    self.shareBtn = [UIButton buttonWithType:UIButtonTypeCustom];
+    [self.shareBtn setImage:AACGlyph(@"square.and.arrow.up", 21, UIImageSymbolWeightRegular, [UIColor colorWithWhite:1 alpha:0.85]) forState:UIControlStateNormal];
+    [self.shareBtn addTarget:self action:@selector(onShare) forControlEvents:UIControlEventTouchUpInside];
+    self.shareBtn.alpha = 0;
+    self.shareBtn.hidden = YES;
+    [self.head addSubview:self.shareBtn];
+
     self.flow = [UICollectionViewFlowLayout new];
     self.flow.scrollDirection = UICollectionViewScrollDirectionHorizontal;
-    self.flow.minimumLineSpacing = 12;
+    self.flow.minimumLineSpacing = 10;
     self.flow.minimumInteritemSpacing = 0;
     self.collection = [[UICollectionView alloc] initWithFrame:CGRectZero collectionViewLayout:self.flow];
     self.collection.backgroundColor = UIColor.clearColor;
@@ -12566,69 +12792,174 @@ static void ClipUse(NSMutableDictionary *it, BOOL paste) {
     self.collection.dataSource = self;
     self.collection.delegate = self;
     [self.collection registerClass:AACCopyLogCell.class forCellWithReuseIdentifier:@"c"];
-    [self.collection addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(onLong:)]];
+    UILongPressGestureRecognizer *lp = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(onLong:)];
+    lp.minimumPressDuration = 0.4;
+    [self.collection addGestureRecognizer:lp];
     [cv addSubview:self.collection];
 
     self.empty = [UILabel new];
     self.empty.numberOfLines = 0;
     self.empty.textAlignment = NSTextAlignmentCenter;
-    self.empty.font = [UIFont systemFontOfSize:15];
-    self.empty.textColor = UIColor.secondaryLabelColor;
+    self.empty.font = AACSysFont(15, UIFontWeightRegular);
+    self.empty.textColor = [UIColor colorWithWhite:1 alpha:0.6];
     self.empty.userInteractionEnabled = NO;
     [cv addSubview:self.empty];
+
+    // Chế độ Sửa: thẻ tối với Xoá / Yêu thích, Huỷ ở dưới (như CopyLog)
+    UIVisualEffectView *ev = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark]];
+    ev.layer.cornerRadius = 18;
+    ev.layer.cornerCurve = kCACornerCurveContinuous;
+    ev.clipsToBounds = YES;
+    ev.contentView.backgroundColor = [UIColor colorWithRed:0.10 green:0.11 blue:0.16 alpha:0.75];
+    UIButton *rm = AACEditAction(@"trash", AACL(@"Xoá"), self, @selector(onEditRemove));
+    self.favBtn = AACEditAction(@"star", AACL(@"Yêu thích"), self, @selector(onEditFav));
+    UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[rm, self.favBtn]];
+    row.axis = UILayoutConstraintAxisHorizontal;
+    row.distribution = UIStackViewDistributionFillEqually;
+    row.translatesAutoresizingMaskIntoConstraints = NO;
+    [ev.contentView addSubview:row];
+    [NSLayoutConstraint activateConstraints:@[
+        [row.centerYAnchor constraintEqualToAnchor:ev.contentView.centerYAnchor constant:-6],
+        [row.leadingAnchor constraintEqualToAnchor:ev.contentView.leadingAnchor constant:12],
+        [row.trailingAnchor constraintEqualToAnchor:ev.contentView.trailingAnchor constant:-12],
+    ]];
+    ev.alpha = 0;
+    ev.hidden = YES;
+    [cv addSubview:ev];
+    self.editView = ev;
+    self.cancelBtn = [UIButton buttonWithType:UIButtonTypeCustom];
+    [self.cancelBtn setTitle:AACL(@"Huỷ") forState:UIControlStateNormal];
+    [self.cancelBtn setTitleColor:[UIColor colorWithWhite:1 alpha:0.75] forState:UIControlStateNormal];
+    self.cancelBtn.titleLabel.font = AACSysFont(16, UIFontWeightRegular);
+    [self.cancelBtn addTarget:self action:@selector(onEditCancel) forControlEvents:UIControlEventTouchUpInside];
+    self.cancelBtn.alpha = 0;
+    self.cancelBtn.hidden = YES;
+    [cv addSubview:self.cancelBtn];
 
     [self reload];
 }
 
 - (void)refreshGlyphs {
-    UIColor *c = [UIColor.secondaryLabelColor resolvedColorWithTraitCollection:self.traitCollection];
-    UIImage *st = self.favMode ? AACGlyph(@"star.fill", 22, UIImageSymbolWeightRegular, UIColor.systemYellowColor)
-                               : AACGlyph(@"star", 22, UIImageSymbolWeightRegular, c);
+    UIImage *st = AACGlyph(self.favMode ? @"star.fill" : @"star", 21, UIImageSymbolWeightRegular, [UIColor colorWithWhite:1 alpha:0.85]);
     [self.starBtn setImage:st forState:UIControlStateNormal];
 }
 
 - (void)layoutContent:(CGSize)s {
-    CGFloat W = s.width, hh = 62;
+    CGFloat W = s.width, hh = 64;
     self.head.frame = CGRectMake(0, 0, W, hh);
-    self.titleL.frame = CGRectMake(22, 12, MAX(0, W - 90), 40);
-    self.starBtn.frame = CGRectMake(W - 60, 10, 44, 44);
+    self.titleL.frame = CGRectMake(22, 14, MAX(0, W - 90), 40);
+    self.starBtn.frame = CGRectMake(W - 60, 12, 44, 44);
+    self.shareBtn.frame = self.starBtn.frame;
     CGFloat bottom = [self bottomInset];
     CGFloat ch = MAX(0, s.height - hh - bottom);
     self.collection.frame = CGRectMake(0, hh, W, ch);
-    CGFloat cw = MIN(W * 0.82, 380.0);
+    CGFloat cw = MIN(W * 0.8, 360.0);
     CGSize item = CGSizeMake(cw, MAX(1.0, ch));
-    UIEdgeInsets ins = UIEdgeInsetsMake(0, (W - cw) / 2.0, 0, (W - cw) / 2.0);
+    UIEdgeInsets ins = UIEdgeInsetsMake(0, 22, 0, W - cw - 22);
     if (!CGSizeEqualToSize(self.flow.itemSize, item) || !UIEdgeInsetsEqualToEdgeInsets(self.flow.sectionInset, ins)) {
         self.flow.itemSize = item;
         self.flow.sectionInset = ins;
         [self.flow invalidateLayout];
     }
     self.empty.frame = CGRectInset(self.collection.frame, 24, 0);
+    CGFloat ew = MIN(W - 44, 400.0), eh = MAX(80, ch - 40);
+    self.editView.frame = CGRectMake((W - ew) / 2.0 + 30, hh, ew - 30, eh);
+    self.cancelBtn.frame = CGRectMake((W - 120) / 2.0, hh + eh + 2, 120, 34);
 }
 
 - (void)reload {
+    if (self.editItem) return;
     self.rows = [self filteredRows:self.favMode];
-    self.titleL.text = [NSString stringWithFormat:@"%lu %@", (unsigned long)self.rows.count, self.favMode ? AACL(@"mục yêu thích") : AACL(@"mục đã chép")];
+    NSUInteger n = self.rows.count;
+    self.titleL.text = self.favMode ? [NSString stringWithFormat:@"%lu %@", (unsigned long)n, AACL(@"mục yêu thích")]
+                                    : [NSString stringWithFormat:@"%lu %@", (unsigned long)n, AACL(@"mục đã chép")];
     [self refreshGlyphs];
     [self.collection reloadData];
-    self.empty.hidden = self.rows.count > 0;
+    self.empty.hidden = n > 0;
     self.empty.text = self.favMode ? AACL(@"Chưa có mục yêu thích\nGiữ một thẻ rồi chọn Yêu thích để thêm")
                                    : AACL(@"Chưa có nội dung nào được sao chép");
 }
 
 - (void)onStar {
+    if (self.editItem) return;
     self.favMode = !self.favMode;
     [[UISelectionFeedbackGenerator new] selectionChanged];
-    [self reload];
+    [UIView transitionWithView:self.collection duration:0.25 options:UIViewAnimationOptionTransitionCrossDissolve animations:^{
+        [self reload];
+    } completion:nil];
     [self.collection setContentOffset:CGPointZero animated:NO];
 }
 
+- (void)aacSetEditing:(NSMutableDictionary *)it {
+    BOOL on = it != nil;
+    self.editItem = it;
+    if (on) {
+        BOOL fav = [it[@"fav"] boolValue];
+        UIImageView *iv = [self.favBtn viewWithTag:1];
+        UILabel *l = [self.favBtn viewWithTag:2];
+        iv.image = AACGlyph(fav ? @"star.fill" : @"star", 30, UIImageSymbolWeightRegular, UIColor.whiteColor);
+        l.text = fav ? AACL(@"Bỏ yêu thích") : AACL(@"Yêu thích");
+        self.titleL.text = AACL(@"Sửa");
+    }
+    self.editView.hidden = NO;
+    self.cancelBtn.hidden = NO;
+    self.shareBtn.hidden = NO;
+    self.editView.transform = on ? CGAffineTransformMakeScale(0.92, 0.92) : CGAffineTransformIdentity;
+    [UIView animateWithDuration:0.38 delay:0 usingSpringWithDamping:0.82 initialSpringVelocity:0.4 options:UIViewAnimationOptionAllowUserInteraction animations:^{
+        self.editView.alpha = on ? 1 : 0;
+        self.editView.transform = on ? CGAffineTransformIdentity : CGAffineTransformMakeScale(0.92, 0.92);
+        self.cancelBtn.alpha = on ? 1 : 0;
+        self.shareBtn.alpha = on ? 1 : 0;
+        self.starBtn.alpha = on ? 0 : 1;
+        self.collection.alpha = on ? 0.0 : 1;
+        self.collection.transform = on ? CGAffineTransformMakeScale(0.95, 0.95) : CGAffineTransformIdentity;
+    } completion:^(BOOL f) {
+        if (self.editItem) return;
+        self.editView.hidden = YES;
+        self.cancelBtn.hidden = YES;
+        self.shareBtn.hidden = YES;
+    }];
+    if (!on) [self reload];
+}
+
 - (void)onLong:(UILongPressGestureRecognizer *)g {
-    if (g.state != UIGestureRecognizerStateBegan) return;
+    if (g.state != UIGestureRecognizerStateBegan || self.editItem) return;
     NSIndexPath *ip = [self.collection indexPathForItemAtPoint:[g locationInView:self.collection]];
     if (!ip || ip.item >= (NSInteger)self.rows.count) return;
     [[UIImpactFeedbackGenerator new] impactOccurred];
-    [self showActionsFor:self.rows[ip.item]];
+    [self aacSetEditing:self.rows[ip.item]];
+}
+
+- (void)onEditCancel { [self aacSetEditing:nil]; }
+
+- (void)onEditRemove {
+    NSMutableDictionary *it = self.editItem;
+    if (!it) return;
+    [[UINotificationFeedbackGenerator new] notificationOccurred:UINotificationFeedbackTypeSuccess];
+    self.editItem = nil;
+    ClipRemove(it);
+    [self aacSetEditing:nil];
+}
+
+- (void)onEditFav {
+    NSMutableDictionary *it = self.editItem;
+    if (!it) return;
+    [[UISelectionFeedbackGenerator new] selectionChanged];
+    self.editItem = nil;
+    ClipToggleFav(it);
+    [self aacSetEditing:nil];
+}
+
+- (void)onShare {
+    NSDictionary *it = self.editItem;
+    if (!it) return;
+    id obj = [it[@"t"] isKindOfClass:NSString.class] ? it[@"t"] : ClipDisplayImage(it);
+    if (!obj) return;
+    UIActivityViewController *a = [[UIActivityViewController alloc] initWithActivityItems:@[obj] applicationActivities:nil];
+    a.popoverPresentationController.sourceView = self.shareBtn;
+    a.popoverPresentationController.sourceRect = self.shareBtn.bounds;
+    UIViewController *host = self.parentViewController ? self : TopVC();
+    [host presentViewController:a animated:YES completion:nil];
 }
 
 - (NSInteger)collectionView:(UICollectionView *)cv numberOfItemsInSection:(NSInteger)s { return (NSInteger)self.rows.count; }
@@ -12636,8 +12967,8 @@ static void ClipUse(NSMutableDictionary *it, BOOL paste) {
 - (UICollectionViewCell *)collectionView:(UICollectionView *)cv cellForItemAtIndexPath:(NSIndexPath *)ip {
     AACCopyLogCell *c = [cv dequeueReusableCellWithReuseIdentifier:@"c" forIndexPath:ip];
     NSDictionary *it = ip.item < (NSInteger)self.rows.count ? self.rows[ip.item] : nil;
-    c.titleL.text = ClipTitle(it);
-    c.timeL.text = [ClipAgo([it[@"ts"] doubleValue]) uppercaseStringWithLocale:[NSLocale localeWithLocaleIdentifier:@"vi_VN"]];
+    c.titleL.text = AACHostAppName();
+    c.timeL.text = AACClipAgoCaps([it[@"ts"] doubleValue]);
     c.favV.hidden = ![it[@"fav"] boolValue];
     NSString *t = it[@"t"];
     if ([t isKindOfClass:NSString.class]) {
@@ -12656,7 +12987,7 @@ static void ClipUse(NSMutableDictionary *it, BOOL paste) {
 }
 
 - (void)collectionView:(UICollectionView *)cv didSelectItemAtIndexPath:(NSIndexPath *)ip {
-    if (ip.item >= (NSInteger)self.rows.count) return;
+    if (self.editItem || ip.item >= (NSInteger)self.rows.count) return;
     ClipUse(self.rows[ip.item], gClipAutoPaste);
 }
 
