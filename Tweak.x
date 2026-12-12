@@ -679,6 +679,11 @@ static NSDictionary *AACLangEnglish(void) {
         @"Mỗi kiểu chữ sẽ dùng kiểu tương ứng trong họ này. Đóng hẳn và mở lại ứng dụng để áp dụng.": @"Each text style will use the matching style of this family. Fully close and reopen the app to apply.",
         @"Đang nhập phông chữ…": @"Importing fonts…",
         @"Mới": @"New",
+        @"Dịch ứng dụng": @"Translate app",
+        @"Dịch toàn bộ chữ của ứng dụng (ngôn ngữ hiện tại) sang tiếng Việt.": @"Translate all of this app's text (current language) into Vietnamese.",
+        @"Dịch chữ của chính ứng dụng này, kể cả tiếng Anh. Chuỗi giao diện được dịch trước ở nền.": @"Translates this app's own text, English included. Interface strings are pre-translated in the background.",
+        @"Muốn iOS không hỏi khi dán từ ứng dụng khác: Cài đặt › ứng dụng này › Dán từ ứng dụng khác › Cho phép.": @"To stop iOS asking when pasting from other apps: Settings › this app › Paste from Other Apps › Allow.",
+        @"Mở Cài đặt": @"Open Settings",
         @"Đã xoá ✓": @"Cleared ✓",
         @"Sửa": @"Edit",
         @"%d giây trước": @"%d sec ago",
@@ -1732,6 +1737,7 @@ static NSString *const kExtAllKey   = @"AccentColorAll_ExtAllLang";
 static NSString *const kExtDylibKey = @"AccentColorAll_ExtTransDylib";
 static NSString *const kExtDylibsKey = @"AccentColorAll_ExtTransDylibs";
 static NSString *const kExtEngineKey = @"AccentColorAll_ExtEngine";
+static NSString *const kExtAppKey    = @"AccentColorAll_ExtTransApp";   // dịch chữ của chính ứng dụng sang tiếng Việt
 
 #if __LP64__
 typedef struct mach_header_64 AACExtMH;
@@ -1739,7 +1745,8 @@ typedef struct mach_header_64 AACExtMH;
 typedef struct mach_header AACExtMH;
 #endif
 
-static BOOL gExtOn;
+static BOOL gExtOn;                          // bộ dịch đang chạy (= Dịch dylib ngoài hoặc Dịch ứng dụng)
+static BOOL gExtApp;                         // Dịch ứng dụng: dịch mọi chữ của ứng dụng (ngôn ngữ hiện tại) sang tiếng Việt
 static NSInteger gExtEngine;                 // 0 = Google Translate, 1 = Yandex Translate, 2 = Bing (Microsoft) Translator
 static BOOL gExtPatchSrc;                    // vá thẳng chuỗi hằng CFString (đi cùng công tắc “Dịch dylib ngoài”)
 static BOOL gExtPatchTrail;
@@ -1903,7 +1910,7 @@ static BOOL AACExtNeeds(NSString *s) {
     if (![s isKindOfClass:NSString.class] || !s.length) return NO;
     if (AACExtHasForeign(s)) return YES;
     if (gAACPanelOpen) return NO;     // bảng Accent đang mở: giữ nguyên chữ Latin của bảng (Telegram, Facebook…)
-    if (gExtAllLang && AACExtLatinPhrase(s)) return YES;
+    if ((gExtAllLang || gExtApp) && AACExtLatinPhrase(s)) return YES;
     if (!gExtLatinOn || s.length > 600) return NO;
     @synchronized (AACExtLock()) {
         if (gExtUser[s]) return YES;
@@ -2712,7 +2719,7 @@ static NSString *AACExtResolve(NSString *s) {
         if (memo) return memo;
         if ([gExtMiss containsObject:s]) return nil;
         AACExtEnsureScan();
-        BOOL dm = gExtDylibs.count > 0;
+        BOOL dm = gExtDylibs.count > 0 && !gExtApp;   // Dịch ứng dụng: dịch mọi chuỗi, không chỉ chuỗi của dylib đã chọn
         NSString *r = nil;
         if (dm) {
             if ([gExtSet containsObject:s] || [gExtLearn containsObject:s]) {
@@ -3255,7 +3262,7 @@ static id new_ext_tsInitStr(id self, SEL _cmd, id a, id b) {
 // Nhãn tự vẽ bằng drawInRect / drawAtPoint (không đi qua UILabel) cũng được dịch, và đo kích thước theo chữ đã dịch
 // để không bị cắt chữ. Chỉ chạy khi không chọn dylib riêng nào.
 
-static inline BOOL AACExtAllMode(void) { return gExtOn && gExtDylibKeys.count == 0; }
+static inline BOOL AACExtAllMode(void) { return gExtOn && (gExtDylibKeys.count == 0 || gExtApp); }
 
 static inline NSString *AACExtDrawStr(id self) {
     if (!AACExtAllMode() || ![self isKindOfClass:NSString.class]) return self;
@@ -3801,9 +3808,11 @@ static void AACExtReload(void) {
     }
 }
 
+static void AACExtAppPrefetch(void);
+
 static void AACExtSetEnabled(BOOL on) {
     [NSUserDefaults.standardUserDefaults setBool:on forKey:kExtOnKey];
-    gExtOn = on;
+    gExtOn = on || gExtApp;
     gExtPatchSrc = on;
     if (on) {
         AACExtInstallHooks();
@@ -3811,6 +3820,78 @@ static void AACExtSetEnabled(BOOL on) {
         AACExtScheduleRefresh();
         AACExtPatchAllSoon();
         AACExtAutoSoon();
+    }
+}
+
+// Gom chuỗi giao diện của ứng dụng theo ngôn ngữ đang dùng (.lproj/*.strings, *.loctable)
+// rồi dịch trước ở nền, để mở màn hình nào cũng có sẵn tiếng Việt.
+static NSUInteger AACExtAppCollect(NSMutableArray<NSString *> *out) {
+    NSBundle *b = NSBundle.mainBundle;
+    NSString *loc = b.preferredLocalizations.firstObject ?: b.developmentLocalization ?: @"en";
+    if ([loc.lowercaseString hasPrefix:@"vi"]) return 0;   // ứng dụng đã hiển thị tiếng Việt
+    NSMutableSet *seen = [NSMutableSet set];
+    void (^add)(id) = ^(id v) {
+        if (out.count >= 6000 || ![v isKindOfClass:NSString.class]) return;
+        NSString *t = (NSString *)v;
+        if (t.length < 2 || t.length > 600 || [t containsString:@"%"] || [seen containsObject:t]) return;
+        if (!(AACExtHasForeign(t) || AACExtLatinPhrase(t)) || AACExtOwnText(t)) return;
+        [seen addObject:t];
+        [out addObject:t];
+    };
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSMutableArray<NSString *> *dirs = [NSMutableArray array];
+    NSString *lp = [b pathForResource:loc ofType:@"lproj"];
+    if (lp) [dirs addObject:lp];
+    NSString *bp = [b pathForResource:@"Base" ofType:@"lproj"];
+    if (bp && [b.developmentLocalization.lowercaseString hasPrefix:loc.lowercaseString]) [dirs addObject:bp];
+    for (NSString *dir in dirs) {
+        for (NSString *f in [fm contentsOfDirectoryAtPath:dir error:nil]) {
+            if (![f.pathExtension isEqualToString:@"strings"]) continue;
+            NSDictionary *d = [NSDictionary dictionaryWithContentsOfFile:[dir stringByAppendingPathComponent:f]];
+            if (![d isKindOfClass:NSDictionary.class]) continue;
+            for (id v in d.allValues) add(v);
+        }
+    }
+    // Xcode 15+: bảng chuỗi gộp nhiều ngôn ngữ (*.loctable) ở gốc gói
+    for (NSString *f in [fm contentsOfDirectoryAtPath:b.bundlePath error:nil]) {
+        if (![f.pathExtension isEqualToString:@"loctable"]) continue;
+        NSDictionary *all = [NSDictionary dictionaryWithContentsOfFile:[b.bundlePath stringByAppendingPathComponent:f]];
+        if (![all isKindOfClass:NSDictionary.class]) continue;
+        NSDictionary *d = all[loc];
+        if (![d isKindOfClass:NSDictionary.class]) {
+            NSString *base = [loc componentsSeparatedByString:@"-"].firstObject;
+            d = base ? all[base] : nil;
+        }
+        if (![d isKindOfClass:NSDictionary.class]) continue;
+        for (id v in d.allValues) add(v);
+    }
+    return out.count;
+}
+
+static void AACExtAppPrefetch(void) {
+    if (!gExtApp) return;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        @autoreleasepool {
+            NSMutableArray<NSString *> *arr = [NSMutableArray array];
+            @try { AACExtAppCollect(arr); } @catch (__unused id x) {}
+            for (NSString *t in arr) AACExtEnqueueLow(t);
+        }
+    });
+}
+
+static void AACExtSetApp(BOOL on) {
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    [d setBool:on forKey:kExtAppKey];
+    gExtApp = on;
+    gExtOn = on || [d boolForKey:kExtOnKey];
+    @synchronized (AACExtLock()) {
+        [gExtMemo removeAllObjects];
+        [gExtMiss removeAllObjects];
+    }
+    if (on) {
+        AACExtInstallHooks();
+        AACExtScheduleRefresh();
+        AACExtAppPrefetch();
     }
 }
 
@@ -4091,18 +4172,20 @@ static void AACExtInit(void) {
     gExtDylibs = uniq.count ? [uniq copy] : nil;
     gExtDylibKeys = uniq.count ? [keySet copy] : nil;
     AACExtRebuildSub();
-    gExtOn = [d boolForKey:kExtOnKey];
+    gExtApp = [d boolForKey:kExtAppKey];
+    gExtOn = [d boolForKey:kExtOnKey] || gExtApp;
     gExtAllLang = [d objectForKey:kExtAllKey] ? [d boolForKey:kExtAllKey] : YES;
     if (gExtOn) AACExtInstallHooks();
     NSInteger eg = [d integerForKey:kExtEngineKey];
     gExtEngine = (eg >= 0 && eg <= 2) ? eg : 0;
     gExtRetry = [NSMutableDictionary dictionary];
-    gExtPatchSrc = gExtOn;
+    gExtPatchSrc = [d boolForKey:kExtOnKey];
     gExtPatched = [NSMutableSet set];
     static dispatch_once_t patchOnce;
     dispatch_once(&patchOnce, ^{ _dyld_register_func_for_add_image(AACExtImageAdded); });
     AACExtPatchAllSoon();
     if (gExtOn) AACExtAutoSoon();
+    if (gExtApp) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ AACExtAppPrefetch(); });
 }
 
 static UIColor *ColorFromHex(NSString *s) {
@@ -6090,6 +6173,13 @@ static NSString *AACThumbLabel(NSInteger kind, NSInteger st) {
     });
 }
 
+- (void)aacOpenSettings {
+    NSURL *u = [NSURL URLWithString:UIApplicationOpenSettingsURLString];
+    [self dismissViewControllerAnimated:YES completion:^{
+        if (u) [UIApplication.sharedApplication openURL:u options:@{} completionHandler:nil];
+    }];
+}
+
 // Ngược lại: bật/tắt công tắc ngoài bảng thì tooltip đổi theo.
 - (void)aacControlChanged:(UIControl *)c {
     [self aacSelect:[self aacCurrent] animated:YES];
@@ -6134,6 +6224,24 @@ static NSString *AACThumbLabel(NSInteger kind, NSInteger st) {
             [b addTarget:self action:@selector(aacClearTap:) forControlEvents:UIControlEventTouchUpInside];
             [st addArrangedSubview:b];
         }
+        // Hộp thoại "Cho phép dán" khi ứng dụng tự dán từ app khác là của iOS: tắt hẳn trong Cài đặt.
+        UILabel *hint = [UILabel new];
+        hint.text = AACL(@"Muốn iOS không hỏi khi dán từ ứng dụng khác: Cài đặt › ứng dụng này › Dán từ ứng dụng khác › Cho phép.");
+        hint.font = [UIFont systemFontOfSize:12.5];
+        hint.textColor = UIColor.secondaryLabelColor;
+        hint.numberOfLines = 0;
+        [st setCustomSpacing:14 afterView:st.arrangedSubviews.lastObject];
+        [st addArrangedSubview:hint];
+        UIButton *gs = [UIButton buttonWithType:UIButtonTypeSystem];
+        [gs setTitle:AACL(@"Mở Cài đặt") forState:UIControlStateNormal];
+        [gs setTitleColor:AACLavender() forState:UIControlStateNormal];
+        gs.titleLabel.font = AACRoundedFont(15.5, UIFontWeightSemibold);
+        gs.backgroundColor = UIColor.tertiarySystemFillColor;
+        gs.layer.cornerRadius = 22;
+        gs.layer.cornerCurve = kCACornerCurveContinuous;
+        [gs.heightAnchor constraintEqualToConstant:44].active = YES;
+        [gs addTarget:self action:@selector(aacOpenSettings) forControlEvents:UIControlEventTouchUpInside];
+        [st addArrangedSubview:gs];
         [st.widthAnchor constraintEqualToConstant:252].active = YES;
         content = st;
         CGSize fs = [st systemLayoutSizeFittingSize:CGSizeMake(252, UILayoutFittingCompressedSize.height)
@@ -6175,8 +6283,15 @@ static NSString *AACThumbLabel(NSInteger kind, NSInteger st) {
         lb.textColor = UIColor.labelColor;
         lb.translatesAutoresizingMaskIntoConstraints = NO;
         content = lb;
-        CGRect r = [self.text boundingRectWithSize:CGSizeMake(220, 1000) options:NSStringDrawingUsesLineFragmentOrigin attributes:@{ NSFontAttributeName: lb.font } context:nil];
-        size = CGSizeMake(220 + 36, ceil(r.size.height) + 32);
+        // Chữ dài tự xuống dòng: giới hạn chiều rộng, tính chiều cao theo số dòng.
+        CGFloat maxW = MIN(250.0, UIScreen.mainScreen.bounds.size.width - 90);
+        lb.preferredMaxLayoutWidth = maxW;
+        lb.lineBreakMode = NSLineBreakByWordWrapping;
+        CGSize one = [lb sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX)];
+        CGFloat w = MIN(maxW, ceil(one.width));
+        CGSize fit = [lb sizeThatFits:CGSizeMake(w, CGFLOAT_MAX)];
+        [lb.widthAnchor constraintEqualToConstant:w].active = YES;
+        size = CGSizeMake(w + 36, ceil(fit.height) + 32);
     }
     [self.view addSubview:content];
     [NSLayoutConstraint activateConstraints:@[
@@ -7566,6 +7681,16 @@ static UIImage *AACRowIcon(NSString *sym, UIColor *tint) {
     }];
 }
 
+// Biểu tượng giữ đúng màu đã chọn (màu nhấn không tô đè lên).
+static UIImage *AACRowIconFixed(NSString *sym, UIColor *tint) {
+    gTintBypass = YES;
+    UIImage *im = AACRowIcon(sym, tint);
+    UIImage *o = [im imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+    gTintBypass = NO;
+    if (o) objc_setAssociatedObject(o, kNoTouch, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    return o ?: im;
+}
+
 @interface AACTouchVC : AACBaseTableVC <UIColorPickerViewControllerDelegate, UIImagePickerControllerDelegate, UINavigationControllerDelegate>
 @property (nonatomic) NSInteger aacColorTarget;   // 1 màu cảm ứng · 2 màu viền
 @end
@@ -8317,14 +8442,14 @@ static void AACTriggerHandle(UIWindow *win, UIEvent *ev) {
 @implementation AACTriggerVC
 - (instancetype)init { return [super initWithStyle:UITableViewStyleInsetGrouped]; }
 + (NSArray<NSArray *> *)aacRows {
-    // tiêu đề · khoá · biểu tượng
+    // tiêu đề · khoá · biểu tượng · màu biểu tượng (mỗi cách một màu)
     return @[
-        @[AACL(@"Nhấn 2 lần bằng 2 ngón"), kTrigTap2Key, @"hand.tap"],
-        @[AACL(@"Giữ bằng ba ngón tay"), kTrigHold3Key, @"hand.raised"],
-        @[AACL(@"Lắc"), kTrigShakeKey, @"iphone.radiowaves.left.and.right"],
-        @[AACL(@"Nhấn 2 lần bằng 3 ngón"), kTrigTap3Key, @"hand.wave"],
-        @[AACL(@"Vuốt xuống bằng 3 ngón"), kTrigSwDownKey, @"arrow.down.circle"],
-        @[AACL(@"Vuốt lên bằng 3 ngón"), kTrigSwUpKey, @"arrow.up.circle"],
+        @[AACL(@"Nhấn 2 lần bằng 2 ngón"), kTrigTap2Key, @"hand.tap", [UIColor colorWithRed:1.00 green:0.58 blue:0.00 alpha:1]],
+        @[AACL(@"Giữ bằng ba ngón tay"), kTrigHold3Key, @"hand.raised", [UIColor colorWithRed:1.00 green:0.22 blue:0.45 alpha:1]],
+        @[AACL(@"Lắc"), kTrigShakeKey, @"iphone.radiowaves.left.and.right", [UIColor colorWithRed:0.20 green:0.74 blue:0.35 alpha:1]],
+        @[AACL(@"Nhấn 2 lần bằng 3 ngón"), kTrigTap3Key, @"hand.wave", [UIColor colorWithRed:0.62 green:0.36 blue:0.96 alpha:1]],
+        @[AACL(@"Vuốt xuống bằng 3 ngón"), kTrigSwDownKey, @"arrow.down.circle", [UIColor colorWithRed:0.00 green:0.48 blue:1.00 alpha:1]],
+        @[AACL(@"Vuốt lên bằng 3 ngón"), kTrigSwUpKey, @"arrow.up.circle", [UIColor colorWithRed:0.07 green:0.70 blue:0.76 alpha:1]],
     ];
 }
 - (void)viewDidLoad {
@@ -8343,7 +8468,7 @@ static void AACTriggerHandle(UIWindow *win, UIEvent *ev) {
     NSArray *r = [AACTriggerVC aacRows][(NSUInteger)ip.row];
     UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
     c.selectionStyle = UITableViewCellSelectionStyleNone;
-    c.imageView.image = AACRowIcon(r[2], AACLavender());
+    c.imageView.image = AACRowIconFixed(r[2], r[3]);
     c.textLabel.text = r[0];
     UISwitch *sw = [UISwitch new];
     sw.on = [NSUserDefaults.standardUserDefaults boolForKey:r[1]];
@@ -9213,7 +9338,7 @@ static const NSInteger kAACHomeSecs[7] = {0, 1, 2, 9, 3, 8, 5};
     if (s == 8 && self.aacPage == 0) return AACHasDebug() ? 3 : 2;
     if (s == 11) return 1;
     if (s == 7) return 1;
-    if (s == 5) return 8;
+    if (s == 5) return 9;
     if (s == 1) return 6;
     if (s == 2) return 3;
     if (s == 4) return 1;
@@ -9579,6 +9704,18 @@ static const NSInteger kAACHomeSecs[7] = {0, 1, 2, 9, 3, 8, 5};
     UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
     c.detailTextLabel.numberOfLines = 0;
     c.detailTextLabel.textColor = UIColor.secondaryLabelColor;
+    if (row == 0) {
+        c.tag = 9002;
+        c.textLabel.text = AACL(@"Dịch ứng dụng");
+        c.detailTextLabel.text = AACL(@"Dịch toàn bộ chữ của ứng dụng (ngôn ngữ hiện tại) sang tiếng Việt.");
+        c.selectionStyle = UITableViewCellSelectionStyleNone;
+        UISwitch *sw = [UISwitch new];
+        sw.on = gExtApp;
+        [sw addTarget:self action:@selector(extAppChanged:) forControlEvents:UIControlEventValueChanged];
+        c.accessoryView = [self aacAccessoryInfo:AACL(@"Dịch chữ của chính ứng dụng này, kể cả tiếng Anh. Chuỗi giao diện được dịch trước ở nền.") preview:7 control:sw];
+        return c;
+    }
+    row -= 1;
     if (row == 1) {
         c.tag = 9002;
         c.textLabel.text = AACL(@"Dịch mọi ngôn ngữ");
@@ -9628,6 +9765,8 @@ static const NSInteger kAACHomeSecs[7] = {0, 1, 2, 9, 3, 8, 5};
 }
 
 - (void)extSelectRow:(NSInteger)row {
+    if (row == 0) return;
+    row -= 1;
     if (row == 1) return;
     if (row > 1) row -= 1;
     if (row == 1) {
@@ -9636,8 +9775,15 @@ static const NSInteger kAACHomeSecs[7] = {0, 1, 2, 9, 3, 8, 5};
         [self extPickEngine];
     } else if (row == 3) {
         NSUInteger n = AACExtPretranslate();
+        NSUInteger na = 0;
+        if (gExtApp) {
+            NSMutableArray<NSString *> *arr = [NSMutableArray array];
+            na = AACExtAppCollect(arr);
+            for (NSString *t in arr) AACExtEnqueueLow(t);
+        }
         NSString *msg;
-        if (!gExtDylibs.count) msg = AACL(@"Ở chế độ “Tất cả chữ ngoại ngữ”, chuỗi được dịch khi hiện trên màn hình. Chọn dylib cụ thể để dịch trước.");
+        if (na) msg = [NSString stringWithFormat:AACL(@"Đang dịch %lu chuỗi ở nền, văn bản sẽ tự cập nhật khi xong."), (unsigned long)(n + na)];
+        else if (!gExtDylibs.count) msg = AACL(@"Ở chế độ “Tất cả chữ ngoại ngữ”, chuỗi được dịch khi hiện trên màn hình. Chọn dylib cụ thể để dịch trước.");
         else if (n == 0) msg = AACL(@"Không tìm thấy chuỗi ngoại ngữ trong dylib đã chọn. Kiểm tra dylib đã được tiêm hoặc chọn “Tất cả chữ ngoại ngữ”.");
         else msg = [NSString stringWithFormat:AACL(@"Đang dịch %lu chuỗi ở nền, văn bản sẽ tự cập nhật khi xong."), (unsigned long)n];
         UIAlertController *ac = [UIAlertController alertControllerWithTitle:AACL(@"Dịch trước toàn bộ chuỗi") message:msg preferredStyle:UIAlertControllerStyleAlert];
@@ -9703,6 +9849,10 @@ static const NSInteger kAACHomeSecs[7] = {0, 1, 2, 9, 3, 8, 5};
 
 - (void)extOnChanged:(UISwitch *)sw {
     AACExtSetEnabled(sw.isOn);
+}
+
+- (void)extAppChanged:(UISwitch *)sw {
+    AACExtSetApp(sw.isOn);
 }
 
 - (void)extAllChanged:(UISwitch *)sw {
@@ -11917,15 +12067,24 @@ static void ClipAddImage(UIImage *img) {
     });
 }
 
+// changeCount ngay sau lần chính ứng dụng này ghi vào bảng tạm. Chỉ đọc khi nội dung
+// hiện tại là của chính ứng dụng → iOS không hiện hộp thoại "Cho phép dán".
+static NSInteger gPbLocalCC = -2;
+static BOOL gPbReading;
+
 static void ClipCheckPasteboard(BOOL user) {
     if (!(gClipOn || gCopyLogOn) || !OnMain() || gClipWriting) return;
     @try {
         UIPasteboard *pb = UIPasteboard.generalPasteboard;
         NSInteger cc = pb.changeCount;
         if (cc == gClipLastCount) return;
+        if (cc != gPbLocalCC) return;
         if (!user && CFAbsoluteTimeGetCurrent() - gLastTouch > 3.0) return;
         gClipLastCount = cc;
-        if (pb.hasStrings) { ClipAddText(pb.string); return; }
+        gPbReading = YES;
+        NSString *str = pb.hasStrings ? pb.string : nil;
+        gPbReading = NO;
+        if (str) { ClipAddText(str); return; }
         if (pb.hasURLs) {
             NSString *u = pb.URL.absoluteString;
             if (u.length) { ClipAddText(u); return; }
@@ -11933,6 +12092,44 @@ static void ClipCheckPasteboard(BOOL user) {
         if (gClipSaveImg && pb.hasImages) ClipAddImage(pb.image);
     } @catch (__unused id x) {}
 }
+
+static void AACPbMarkLocal(UIPasteboard *pb) {
+    @try {
+        if (![pb.name isEqualToString:UIPasteboardNameGeneral]) return;
+        gPbLocalCC = pb.changeCount;
+    } @catch (__unused id x) {}
+}
+
+%hook UIPasteboard
+- (void)setString:(NSString *)v { %orig; AACPbMarkLocal(self); }
+- (void)setStrings:(NSArray *)v { %orig; AACPbMarkLocal(self); }
+- (void)setURL:(NSURL *)v { %orig; AACPbMarkLocal(self); }
+- (void)setURLs:(NSArray *)v { %orig; AACPbMarkLocal(self); }
+- (void)setImage:(UIImage *)v { %orig; AACPbMarkLocal(self); }
+- (void)setImages:(NSArray *)v { %orig; AACPbMarkLocal(self); }
+- (void)setItems:(NSArray *)v { %orig; AACPbMarkLocal(self); }
+- (void)addItems:(NSArray *)v { %orig; AACPbMarkLocal(self); }
+- (void)setItems:(NSArray *)v options:(NSDictionary *)o { %orig; AACPbMarkLocal(self); }
+- (void)setData:(NSData *)d forPasteboardType:(NSString *)t { %orig; AACPbMarkLocal(self); }
+- (void)setValue:(id)v forPasteboardType:(NSString *)t { %orig; AACPbMarkLocal(self); }
+- (void)setItemProviders:(NSArray *)v localOnly:(BOOL)l expirationDate:(NSDate *)e { %orig; AACPbMarkLocal(self); }
+// Khi người dùng tự dán (đã được iOS cho phép), lưu luôn nội dung vào lịch sử mà không đọc thêm lần nào.
+- (NSString *)string {
+    NSString *r = %orig;
+    if (gPbReading || gClipWriting || !(gClipOn || gCopyLogOn) || ![r isKindOfClass:NSString.class] || !r.length) return r;
+    @try {
+        if (![self.name isEqualToString:UIPasteboardNameGeneral]) return r;
+        NSInteger cc = self.changeCount;
+        NSString *copyR = [r copy];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (cc == gClipLastCount) return;
+            gClipLastCount = cc;
+            ClipAddText(copyR);
+        });
+    } @catch (__unused id x) {}
+    return r;
+}
+%end
 
 static UIImage *ClipImageFull(NSDictionary *it) {
     NSString *n = it[@"img"];
@@ -12054,6 +12251,7 @@ static void ClipWritePasteboard(NSDictionary *it) {
             if (im) pb.image = im;
         }
         gClipLastCount = pb.changeCount;
+        gPbLocalCC = gClipLastCount;
     } @catch (__unused id x) {}
     gClipWriting = NO;
 }
@@ -12093,12 +12291,24 @@ static int gClipKind;
 static __weak UIResponder *gClipTarget;
 static __weak UIWindow *gClipTargetWin;
 
+// Ép dán: chèn thẳng nội dung vào ô nhập (không qua hộp thoại "Cho phép dán" của iOS).
 static void ClipPasteInto(NSDictionary *it) {
-    UIResponder *fr = gClipTarget;
+    UIResponder *fr = gClipTarget ?: KbFirstResponder();
     @try {
+        if (fr && !fr.isFirstResponder && fr.canBecomeFirstResponder) [fr becomeFirstResponder];
         NSString *t = it[@"t"];
-        if ([t isKindOfClass:NSString.class] && [fr conformsToProtocol:@protocol(UIKeyInput)]) [(id<UIKeyInput>)fr insertText:t];
-        else [UIApplication.sharedApplication sendAction:@selector(paste:) to:nil from:nil forEvent:nil];
+        if ([t isKindOfClass:NSString.class] && [fr conformsToProtocol:@protocol(UITextInput)]) {
+            id<UITextInput> ti = (id<UITextInput>)fr;
+            UITextRange *sel = ti.selectedTextRange;
+            if (sel && [fr respondsToSelector:@selector(replaceRange:withText:)]) [ti replaceRange:sel withText:t];
+            else [ti insertText:t];
+        } else if ([t isKindOfClass:NSString.class] && [fr conformsToProtocol:@protocol(UIKeyInput)]) {
+            [(id<UIKeyInput>)fr insertText:t];
+        } else {
+            // Ảnh: nội dung vừa do chính ứng dụng ghi vào bảng tạm nên iOS không hỏi.
+            if (![UIApplication.sharedApplication sendAction:@selector(paste:) to:fr from:nil forEvent:nil])
+                [UIApplication.sharedApplication sendAction:@selector(paste:) to:nil from:nil forEvent:nil];
+        }
     } @catch (__unused id x) {}
 }
 
@@ -12632,7 +12842,7 @@ static NSString *AACClipAgoCaps(double ts) {
 @implementation AACCopyLogCell
 - (instancetype)initWithFrame:(CGRect)f {
     if ((self = [super initWithFrame:f])) {
-        self.contentView.layer.cornerRadius = 12;
+        self.contentView.layer.cornerRadius = 9;
         self.contentView.layer.cornerCurve = kCACornerCurveContinuous;
         self.contentView.clipsToBounds = YES;
         _head = [UIView new];
@@ -12642,26 +12852,27 @@ static NSString *AACClipAgoCaps(double ts) {
         _sheen.colors = @[(id)[UIColor colorWithWhite:1 alpha:0.0].CGColor, (id)[UIColor colorWithWhite:1 alpha:0.10].CGColor];
         _sheen.startPoint = CGPointMake(0, 0.5);
         _sheen.endPoint = CGPointMake(1, 0.5);
+        _sheen.hidden = YES;
         [_head.layer addSublayer:_sheen];
         _appV = [[UIImageView alloc] initWithImage:AACHostAppIcon()];
         _appV.contentMode = UIViewContentModeScaleAspectFill;
         _appV.clipsToBounds = YES;
         _appV.layer.cornerCurve = kCACornerCurveContinuous;
         _body = [UIView new];
-        _body.backgroundColor = [UIColor colorWithRed:0.985 green:0.97 blue:0.985 alpha:1];
+        _body.backgroundColor = UIColor.whiteColor;
         _body.clipsToBounds = YES;
         _titleL = [UILabel new];
         _titleL.font = AACSysFont(20, UIFontWeightRegular);
         _titleL.textColor = UIColor.whiteColor;
         _timeL = [UILabel new];
         _timeL.font = AACSysFont(11.5, UIFontWeightSemibold);
-        _timeL.textColor = [UIColor colorWithWhite:1 alpha:0.72];
+        _timeL.textColor = [UIColor colorWithWhite:1 alpha:0.6];
         _favV = [UIImageView new];
         _favV.contentMode = UIViewContentModeScaleAspectFit;
         _favV.image = AACGlyph(@"star.fill", 12, UIImageSymbolWeightRegular, [UIColor colorWithWhite:1 alpha:0.9]);
         _textL = [UILabel new];
-        _textL.font = AACSysFont(14, UIFontWeightRegular);
-        _textL.textColor = [UIColor colorWithWhite:0.25 alpha:1];
+        _textL.font = AACSysFont(15, UIFontWeightRegular);
+        _textL.textColor = [UIColor colorWithWhite:0.13 alpha:1];
         _textL.numberOfLines = 0;
         _imgV = [UIImageView new];
         _imgV.contentMode = UIViewContentModeScaleAspectFill;
@@ -12680,21 +12891,27 @@ static NSString *AACClipAgoCaps(double ts) {
 - (void)layoutSubviews {
     [super layoutSubviews];
     CGSize s = self.contentView.bounds.size;
-    CGFloat hh = MIN(80.0, MAX(58.0, s.height * 0.32));
+    // Tỉ lệ theo CopyLog gốc: đầu thẻ ≈ 27% chiều rộng, biểu tượng lớn lệch phải, bị cắt dưới & phải.
+    CGFloat hh = MIN(88.0, MAX(60.0, s.width * 0.27));
+    hh = MIN(hh, MAX(44.0, s.height * 0.45));
     self.head.frame = CGRectMake(0, 0, s.width, hh);
     self.sheen.frame = self.head.bounds;
-    CGFloat is = hh * 1.05;
-    self.appV.frame = CGRectMake(s.width - is * 0.82, (hh - is) / 2.0 + 2, is, is);
+    CGFloat is = hh * 1.45;
+    CGFloat ix = s.width - is * 0.6;
+    self.appV.frame = CGRectMake(ix, hh * 0.17, is, is);
     self.appV.layer.cornerRadius = is * 0.225;
-    self.titleL.frame = CGRectMake(18, hh / 2.0 - 22, MAX(0, s.width - is * 0.82 - 26), 26);
-    self.timeL.frame = CGRectMake(18, CGRectGetMaxY(self.titleL.frame), MAX(0, s.width - is - 26), 16);
-    CGSize tsz = [self.timeL sizeThatFits:CGSizeMake(200, 16)];
-    self.favV.frame = CGRectMake(18 + MIN(tsz.width, s.width * 0.5) + 6, CGRectGetMinY(self.timeL.frame) + 2, 12, 12);
+    CGFloat pad = MAX(18.0, round(s.width * 0.077));
+    CGFloat tw = MAX(0, ix - pad - 8);
+    self.titleL.frame = CGRectMake(pad, hh * 0.41 - 13, tw, 26);
+    self.timeL.frame = CGRectMake(pad, hh * 0.66 - 8, tw, 16);
+    CGSize tsz = [self.timeL sizeThatFits:CGSizeMake(tw, 16)];
+    self.favV.frame = CGRectMake(pad + MIN(tsz.width, tw) + 6, CGRectGetMinY(self.timeL.frame) + 2, 12, 12);
     self.body.frame = CGRectMake(0, hh, s.width, MAX(0, s.height - hh));
-    self.imgV.frame = self.body.bounds;
-    CGFloat maxH = MAX(0, self.body.bounds.size.height - 32);
-    CGSize fit = [self.textL sizeThatFits:CGSizeMake(MAX(0, s.width - 40), maxH)];
-    self.textL.frame = CGRectMake(20, 18, MAX(0, s.width - 40), MIN(fit.height, maxH));
+    CGFloat bh = self.body.bounds.size.height;
+    self.imgV.frame = CGRectMake(pad, pad, MAX(0, s.width - 2 * pad), MAX(0, bh - 2 * pad));
+    CGFloat maxH = MAX(0, bh - 2 * pad);
+    CGSize fit = [self.textL sizeThatFits:CGSizeMake(MAX(0, s.width - 2 * pad), maxH)];
+    self.textL.frame = CGRectMake(pad, pad, MAX(0, s.width - 2 * pad), MIN(fit.height, maxH));
 }
 - (void)setHighlighted:(BOOL)h {
     [super setHighlighted:h];
@@ -12708,7 +12925,6 @@ static NSString *AACClipAgoCaps(double ts) {
 @property (nonatomic, strong) UIView *head;
 @property (nonatomic, strong) UILabel *titleL;
 @property (nonatomic, strong) UIButton *starBtn;
-@property (nonatomic, strong) UIButton *shareBtn;
 @property (nonatomic, strong) UICollectionViewFlowLayout *flow;
 @property (nonatomic, strong) UICollectionView *collection;
 @property (nonatomic, strong) UILabel *empty;
@@ -12723,21 +12939,21 @@ static NSString *AACClipAgoCaps(double ts) {
 
 static UIButton *AACEditAction(NSString *sym, NSString *title, id target, SEL sel) {
     UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
-    UIImageView *iv = [[UIImageView alloc] initWithImage:AACGlyph(sym, 30, UIImageSymbolWeightRegular, UIColor.whiteColor)];
+    UIImageView *iv = [[UIImageView alloc] initWithImage:AACGlyph(sym, 38, UIImageSymbolWeightRegular, [UIColor colorWithWhite:1 alpha:0.55])];
     iv.contentMode = UIViewContentModeCenter;
     iv.tag = 1;
     UILabel *l = [UILabel new];
     l.text = title;
     l.tag = 2;
-    l.font = AACSysFont(19, UIFontWeightRegular);
-    l.textColor = UIColor.whiteColor;
+    l.font = AACSysFont(20, UIFontWeightRegular);
+    l.textColor = [UIColor colorWithWhite:1 alpha:0.55];
     l.textAlignment = NSTextAlignmentCenter;
     for (UIView *v in @[iv, l]) { v.translatesAutoresizingMaskIntoConstraints = NO; v.userInteractionEnabled = NO; [b addSubview:v]; }
     [NSLayoutConstraint activateConstraints:@[
         [iv.centerXAnchor constraintEqualToAnchor:b.centerXAnchor],
         [iv.topAnchor constraintEqualToAnchor:b.topAnchor],
-        [iv.heightAnchor constraintEqualToConstant:40],
-        [l.topAnchor constraintEqualToAnchor:iv.bottomAnchor constant:8],
+        [iv.heightAnchor constraintEqualToConstant:48],
+        [l.topAnchor constraintEqualToAnchor:iv.bottomAnchor constant:10],
         [l.centerXAnchor constraintEqualToAnchor:b.centerXAnchor],
         [l.bottomAnchor constraintEqualToAnchor:b.bottomAnchor],
     ]];
@@ -12749,11 +12965,12 @@ static UIButton *AACEditAction(NSString *sym, NSString *title, id target, SEL se
     [super viewDidLoad];
     // Giao diện CopyLog luôn tối: kính mờ tối, chữ trắng.
     self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
-    self.panel.effect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThinMaterialDark];
+    // Kính mờ tối giữ màu nền phía sau (như CopyLog gốc).
+    self.panel.effect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleDark];
     UIView *cv = self.panel.contentView;
     UIView *tint = [[UIView alloc] initWithFrame:cv.bounds];
     tint.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    tint.backgroundColor = [UIColor colorWithWhite:0 alpha:0.22];
+    tint.backgroundColor = [UIColor colorWithRed:0.04 green:0.05 blue:0.12 alpha:0.18];
     tint.userInteractionEnabled = NO;
     [cv addSubview:tint];
 
@@ -12773,16 +12990,10 @@ static UIButton *AACEditAction(NSString *sym, NSString *title, id target, SEL se
     [self.starBtn addTarget:self action:@selector(onStar) forControlEvents:UIControlEventTouchUpInside];
     [self.head addSubview:self.starBtn];
 
-    self.shareBtn = [UIButton buttonWithType:UIButtonTypeCustom];
-    [self.shareBtn setImage:AACGlyph(@"square.and.arrow.up", 21, UIImageSymbolWeightRegular, [UIColor colorWithWhite:1 alpha:0.85]) forState:UIControlStateNormal];
-    [self.shareBtn addTarget:self action:@selector(onShare) forControlEvents:UIControlEventTouchUpInside];
-    self.shareBtn.alpha = 0;
-    self.shareBtn.hidden = YES;
-    [self.head addSubview:self.shareBtn];
 
     self.flow = [UICollectionViewFlowLayout new];
     self.flow.scrollDirection = UICollectionViewScrollDirectionHorizontal;
-    self.flow.minimumLineSpacing = 10;
+    self.flow.minimumLineSpacing = 12;
     self.flow.minimumInteritemSpacing = 0;
     self.collection = [[UICollectionView alloc] initWithFrame:CGRectZero collectionViewLayout:self.flow];
     self.collection.backgroundColor = UIColor.clearColor;
@@ -12805,23 +13016,20 @@ static UIButton *AACEditAction(NSString *sym, NSString *title, id target, SEL se
     self.empty.userInteractionEnabled = NO;
     [cv addSubview:self.empty];
 
-    // Chế độ Sửa: thẻ tối với Xoá / Yêu thích, Huỷ ở dưới (như CopyLog)
-    UIVisualEffectView *ev = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark]];
-    ev.layer.cornerRadius = 18;
-    ev.layer.cornerCurve = kCACornerCurveContinuous;
-    ev.clipsToBounds = YES;
-    ev.contentView.backgroundColor = [UIColor colorWithRed:0.10 green:0.11 blue:0.16 alpha:0.75];
-    UIButton *rm = AACEditAction(@"trash", AACL(@"Xoá"), self, @selector(onEditRemove));
-    self.favBtn = AACEditAction(@"star", AACL(@"Yêu thích"), self, @selector(onEditFav));
+    // Chế độ Sửa: thẻ ẩn đi, Xoá / Yêu thích hiện thẳng trên nền kính, Huỷ ở dưới (như CopyLog gốc)
+    UIView *ev = [UIView new];
+    ev.backgroundColor = UIColor.clearColor;
+    UIButton *rm = AACEditAction(@"trash.fill", AACL(@"Xoá"), self, @selector(onEditRemove));
+    self.favBtn = AACEditAction(@"star.fill", AACL(@"Yêu thích"), self, @selector(onEditFav));
     UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[rm, self.favBtn]];
     row.axis = UILayoutConstraintAxisHorizontal;
     row.distribution = UIStackViewDistributionFillEqually;
     row.translatesAutoresizingMaskIntoConstraints = NO;
-    [ev.contentView addSubview:row];
+    [ev addSubview:row];
     [NSLayoutConstraint activateConstraints:@[
-        [row.centerYAnchor constraintEqualToAnchor:ev.contentView.centerYAnchor constant:-6],
-        [row.leadingAnchor constraintEqualToAnchor:ev.contentView.leadingAnchor constant:12],
-        [row.trailingAnchor constraintEqualToAnchor:ev.contentView.trailingAnchor constant:-12],
+        [row.centerYAnchor constraintEqualToAnchor:ev.centerYAnchor],
+        [row.centerXAnchor constraintEqualToAnchor:ev.centerXAnchor],
+        [row.widthAnchor constraintEqualToAnchor:ev.widthAnchor multiplier:0.84],
     ]];
     ev.alpha = 0;
     ev.hidden = YES;
@@ -12829,8 +13037,8 @@ static UIButton *AACEditAction(NSString *sym, NSString *title, id target, SEL se
     self.editView = ev;
     self.cancelBtn = [UIButton buttonWithType:UIButtonTypeCustom];
     [self.cancelBtn setTitle:AACL(@"Huỷ") forState:UIControlStateNormal];
-    [self.cancelBtn setTitleColor:[UIColor colorWithWhite:1 alpha:0.75] forState:UIControlStateNormal];
-    self.cancelBtn.titleLabel.font = AACSysFont(16, UIFontWeightRegular);
+    [self.cancelBtn setTitleColor:[UIColor colorWithWhite:1 alpha:0.45] forState:UIControlStateNormal];
+    self.cancelBtn.titleLabel.font = AACSysFont(17, UIFontWeightRegular);
     [self.cancelBtn addTarget:self action:@selector(onEditCancel) forControlEvents:UIControlEventTouchUpInside];
     self.cancelBtn.alpha = 0;
     self.cancelBtn.hidden = YES;
@@ -12840,7 +13048,8 @@ static UIButton *AACEditAction(NSString *sym, NSString *title, id target, SEL se
 }
 
 - (void)refreshGlyphs {
-    UIImage *st = AACGlyph(self.favMode ? @"star.fill" : @"star", 21, UIImageSymbolWeightRegular, [UIColor colorWithWhite:1 alpha:0.85]);
+    UIImage *st = AACGlyph(self.favMode ? @"star.fill" : @"star", 22, UIImageSymbolWeightLight,
+                           [UIColor colorWithRed:0.62 green:0.68 blue:0.80 alpha:self.favMode ? 1.0 : 0.85]);
     [self.starBtn setImage:st forState:UIControlStateNormal];
 }
 
@@ -12848,23 +13057,22 @@ static UIButton *AACEditAction(NSString *sym, NSString *title, id target, SEL se
     CGFloat W = s.width, hh = 64;
     self.head.frame = CGRectMake(0, 0, W, hh);
     self.titleL.frame = CGRectMake(22, 14, MAX(0, W - 90), 40);
-    self.starBtn.frame = CGRectMake(W - 60, 12, 44, 44);
-    self.shareBtn.frame = self.starBtn.frame;
+    self.starBtn.frame = CGRectMake(W - 62, 12, 44, 44);
     CGFloat bottom = [self bottomInset];
     CGFloat ch = MAX(0, s.height - hh - bottom);
     self.collection.frame = CGRectMake(0, hh, W, ch);
-    CGFloat cw = MIN(W * 0.8, 360.0);
+    CGFloat cw = MIN(W * 0.84, 380.0);
     CGSize item = CGSizeMake(cw, MAX(1.0, ch));
-    UIEdgeInsets ins = UIEdgeInsetsMake(0, 22, 0, W - cw - 22);
+    UIEdgeInsets ins = UIEdgeInsetsMake(0, 24, 0, W - cw - 24);
     if (!CGSizeEqualToSize(self.flow.itemSize, item) || !UIEdgeInsetsEqualToEdgeInsets(self.flow.sectionInset, ins)) {
         self.flow.itemSize = item;
         self.flow.sectionInset = ins;
         [self.flow invalidateLayout];
     }
     self.empty.frame = CGRectInset(self.collection.frame, 24, 0);
-    CGFloat ew = MIN(W - 44, 400.0), eh = MAX(80, ch - 40);
-    self.editView.frame = CGRectMake((W - ew) / 2.0 + 30, hh, ew - 30, eh);
-    self.cancelBtn.frame = CGRectMake((W - 120) / 2.0, hh + eh + 2, 120, 34);
+    CGFloat ew = MIN(W, 480.0), eh = MAX(80, ch - 44);
+    self.editView.frame = CGRectMake((W - ew) / 2.0, hh, ew, eh);
+    self.cancelBtn.frame = CGRectMake((W - 140) / 2.0, hh + eh + 2, 140, 36);
 }
 
 - (void)reload {
@@ -12897,27 +13105,23 @@ static UIButton *AACEditAction(NSString *sym, NSString *title, id target, SEL se
         BOOL fav = [it[@"fav"] boolValue];
         UIImageView *iv = [self.favBtn viewWithTag:1];
         UILabel *l = [self.favBtn viewWithTag:2];
-        iv.image = AACGlyph(fav ? @"star.fill" : @"star", 30, UIImageSymbolWeightRegular, UIColor.whiteColor);
+        iv.image = AACGlyph(fav ? @"star.slash.fill" : @"star.fill", 38, UIImageSymbolWeightRegular, [UIColor colorWithWhite:1 alpha:0.55]);
         l.text = fav ? AACL(@"Bỏ yêu thích") : AACL(@"Yêu thích");
         self.titleL.text = AACL(@"Sửa");
     }
     self.editView.hidden = NO;
     self.cancelBtn.hidden = NO;
-    self.shareBtn.hidden = NO;
-    self.editView.transform = on ? CGAffineTransformMakeScale(0.92, 0.92) : CGAffineTransformIdentity;
+    self.editView.transform = on ? CGAffineTransformMakeScale(0.94, 0.94) : CGAffineTransformIdentity;
     [UIView animateWithDuration:0.38 delay:0 usingSpringWithDamping:0.82 initialSpringVelocity:0.4 options:UIViewAnimationOptionAllowUserInteraction animations:^{
         self.editView.alpha = on ? 1 : 0;
-        self.editView.transform = on ? CGAffineTransformIdentity : CGAffineTransformMakeScale(0.92, 0.92);
+        self.editView.transform = on ? CGAffineTransformIdentity : CGAffineTransformMakeScale(0.94, 0.94);
         self.cancelBtn.alpha = on ? 1 : 0;
-        self.shareBtn.alpha = on ? 1 : 0;
-        self.starBtn.alpha = on ? 0 : 1;
         self.collection.alpha = on ? 0.0 : 1;
         self.collection.transform = on ? CGAffineTransformMakeScale(0.95, 0.95) : CGAffineTransformIdentity;
     } completion:^(BOOL f) {
         if (self.editItem) return;
         self.editView.hidden = YES;
         self.cancelBtn.hidden = YES;
-        self.shareBtn.hidden = YES;
     }];
     if (!on) [self reload];
 }
@@ -12948,18 +13152,6 @@ static UIButton *AACEditAction(NSString *sym, NSString *title, id target, SEL se
     self.editItem = nil;
     ClipToggleFav(it);
     [self aacSetEditing:nil];
-}
-
-- (void)onShare {
-    NSDictionary *it = self.editItem;
-    if (!it) return;
-    id obj = [it[@"t"] isKindOfClass:NSString.class] ? it[@"t"] : ClipDisplayImage(it);
-    if (!obj) return;
-    UIActivityViewController *a = [[UIActivityViewController alloc] initWithActivityItems:@[obj] applicationActivities:nil];
-    a.popoverPresentationController.sourceView = self.shareBtn;
-    a.popoverPresentationController.sourceRect = self.shareBtn.bounds;
-    UIViewController *host = self.parentViewController ? self : TopVC();
-    [host presentViewController:a animated:YES completion:nil];
 }
 
 - (NSInteger)collectionView:(UICollectionView *)cv numberOfItemsInSection:(NSInteger)s { return (NSInteger)self.rows.count; }
