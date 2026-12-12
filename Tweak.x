@@ -36,7 +36,13 @@ static NSString *const kKbBarKey   = @"AccentColorAll_KbShortcuts";
 static NSString *const kKbTopKey   = @"AccentColorAll_KbTopMode";
 static NSString *const kKeepAliveKey = @"AccentColorAll_KeepAlive";
 static NSString *const kKeepLockKey  = @"AccentColorAll_KeepOnLock";     // vẫn chạy khi tắt / khoá màn hình
-static NSString *const kPanelFontKey = @"AccentColorAll_PanelFont";      // 0 đậm (SF Rounded) · 1 thường (phông gốc iOS)
+static NSString *const kPanelFontKey = @"AccentColorAll_PanelFont";
+static NSString *const kTrigTap2Key   = @"AccentColorAll_TrigTap2";      // nhấn 2 lần bằng 2 ngón
+static NSString *const kTrigHold3Key  = @"AccentColorAll_TrigHold3";     // giữ bằng ba ngón
+static NSString *const kTrigShakeKey  = @"AccentColorAll_TrigShake";     // lắc
+static NSString *const kTrigTap3Key   = @"AccentColorAll_TrigTap3";      // nhấn 2 lần bằng 3 ngón
+static NSString *const kTrigSwDownKey = @"AccentColorAll_TrigSwipeDown"; // vuốt xuống bằng 3 ngón
+static NSString *const kTrigSwUpKey   = @"AccentColorAll_TrigSwipeUp";   // vuốt lên bằng 3 ngón      // 0 đậm (SF Rounded) · 1 thường (phông gốc iOS)
 static NSString *const kClipKey      = @"AccentColorAll_Clipboard";
 static NSString *const kCopyLogKey   = @"AccentColorAll_CopyLog";
 static NSString *const kClipAutoKey  = @"AccentColorAll_ClipAutoPaste";
@@ -650,6 +656,22 @@ static NSDictionary *AACLangEnglish(void) {
         @"Mỗi kiểu chữ sẽ dùng kiểu tương ứng trong họ này. Đóng hẳn và mở lại ứng dụng để áp dụng.": @"Each text style will use the matching style of this family. Fully close and reopen the app to apply.",
         @"Đang nhập phông chữ…": @"Importing fonts…",
         @"Mới": @"New",
+        @"Cách mở Accent": @"How to open Accent",
+        @"Mở Accent bằng": @"Open Accent with",
+        @"Nhấn 2 lần bằng 2 ngón": @"Double-tap with two fingers",
+        @"Giữ bằng ba ngón tay": @"Hold with three fingers",
+        @"Lắc": @"Shake",
+        @"Nhấn 2 lần bằng 3 ngón": @"Double-tap with three fingers",
+        @"Vuốt xuống bằng 3 ngón": @"Swipe down with three fingers",
+        @"Vuốt lên bằng 3 ngón": @"Swipe up with three fingers",
+        @"Accent luôn được ưu tiên mở trước: khi cử chỉ khớp, cử chỉ của tweak khác trên cùng các ngón tay sẽ bị huỷ để không hiện đè lên Accent. Cần bật ít nhất một cách.": @"Accent always opens first: when a gesture matches, other tweaks' gestures on the same fingers are cancelled so they can't cover Accent. Keep at least one method on.",
+        @"Cần bật ít nhất một cách để mở được Accent.": @"Keep at least one method on so you can open Accent.",
+        @"Tặng gói mỳ tôm": @"Buy me instant noodles",
+        @"Tặng ly cà phê": @"Buy me a coffee",
+        @"Tặng bát phở": @"Buy me a bowl of pho",
+        @"Tặng bữa buffet": @"Buy me a buffet",
+        @"Nội dung": @"Message",
+        @"Accent luôn miễn phí. Mỗi món quà nhỏ là động lực để mình làm thêm tính năng mới. Cảm ơn bạn rất nhiều ♡": @"Accent is always free. Every little gift motivates me to build new features. Thank you so much ♡",
         @"Kiểu chữ của Accent": @"Accent text style",
         @"Chữ trong bảng cài đặt này.": @"Text in this settings panel.",
         @"Thường": @"Regular",
@@ -1792,7 +1814,8 @@ static void AACExtAutoSoon(void);
 static BOOL AACExtNeeds(NSString *s) {
     if (![s isKindOfClass:NSString.class] || !s.length) return NO;
     if (AACExtHasForeign(s)) return YES;
-    if (gExtAllLang && !gAACPanelOpen && AACExtLatinPhrase(s)) return YES;
+    if (gAACPanelOpen) return NO;     // bảng Accent đang mở: giữ nguyên chữ Latin của bảng (Telegram, Facebook…)
+    if (gExtAllLang && AACExtLatinPhrase(s)) return YES;
     if (!gExtLatinOn || s.length > 600) return NO;
     @synchronized (AACExtLock()) {
         if (gExtUser[s]) return YES;
@@ -5686,6 +5709,14 @@ static UIButton *AACCircleButton(NSString *symbol, id target, SEL action) {
     return b;
 }
 
+static void AACGlassSetSymbol(UIButton *b, NSString *symbol) {
+    if (![b isKindOfClass:UIButton.class]) return;
+    UIColor *ic = ColorFromHex(CurHex()) ?: UIColor.labelColor;
+    UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:17 weight:UIImageSymbolWeightSemibold];
+    [b setImage:[[UIImage systemImageNamed:symbol withConfiguration:cfg] imageWithTintColor:ic renderingMode:UIImageRenderingModeAlwaysOriginal] forState:UIControlStateNormal];
+    [b layoutIfNeeded];
+}
+
 // Nút trên thanh điều hướng: tắt nền kính chung của iOS 26 để không bị lồng hai lớp kính.
 static UIBarButtonItem *AACGlassItem(UIView *v) {
     UIBarButtonItem *it = [[UIBarButtonItem alloc] initWithCustomView:v];
@@ -6005,6 +6036,39 @@ static UIImage *AACIconSquare(NSString *symbol, UIColor *color) {
             CGSize gs = g.size;
             [g drawInRect:CGRectMake((30 - gs.width) / 2, (30 - gs.height) / 2, gs.width, gs.height)];
         }
+    }];
+    return [img imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+}
+
+// Biểu tượng "bàn tay nâng trái tim" (quyên tặng), màu hồng, không nền.
+static UIImage *AACDonateGlyph(void) {
+    UIGraphicsImageRenderer *r = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(30, 30)];
+    UIImage *img = [r imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
+        [[UIColor colorWithRed:0.94 green:0.31 blue:0.54 alpha:1] setFill];
+        CGFloat cx = 18, top = 3, k = 1.0;
+        UIBezierPath *h = [UIBezierPath bezierPath];
+        [h moveToPoint:CGPointMake(cx, top + 10.2 * k)];
+        [h addCurveToPoint:CGPointMake(cx - 6 * k, top + 3.2 * k) controlPoint1:CGPointMake(cx - 3 * k, top + 7.8 * k) controlPoint2:CGPointMake(cx - 6 * k, top + 5.6 * k)];
+        [h addCurveToPoint:CGPointMake(cx - 3 * k, top) controlPoint1:CGPointMake(cx - 6 * k, top + 1.2 * k) controlPoint2:CGPointMake(cx - 4.6 * k, top)];
+        [h addCurveToPoint:CGPointMake(cx, top + 1.8 * k) controlPoint1:CGPointMake(cx - 1.6 * k, top) controlPoint2:CGPointMake(cx - 0.5 * k, top + 0.8 * k)];
+        [h addCurveToPoint:CGPointMake(cx + 3 * k, top) controlPoint1:CGPointMake(cx + 0.5 * k, top + 0.8 * k) controlPoint2:CGPointMake(cx + 1.6 * k, top)];
+        [h addCurveToPoint:CGPointMake(cx + 6 * k, top + 3.2 * k) controlPoint1:CGPointMake(cx + 4.6 * k, top) controlPoint2:CGPointMake(cx + 6 * k, top + 1.2 * k)];
+        [h addCurveToPoint:CGPointMake(cx, top + 10.2 * k) controlPoint1:CGPointMake(cx + 6 * k, top + 5.6 * k) controlPoint2:CGPointMake(cx + 3 * k, top + 7.8 * k)];
+        [h closePath];
+        [h fill];
+        UIBezierPath *p = [UIBezierPath bezierPath];
+        [p moveToPoint:CGPointMake(7, 18)];
+        [p addLineToPoint:CGPointMake(12.5, 18)];
+        [p addCurveToPoint:CGPointMake(15, 20.4) controlPoint1:CGPointMake(14.2, 18) controlPoint2:CGPointMake(15.2, 19.1)];
+        [p addLineToPoint:CGPointMake(21.5, 18.6)];
+        [p addCurveToPoint:CGPointMake(26.6, 20.3) controlPoint1:CGPointMake(23.8, 18) controlPoint2:CGPointMake(26, 18.8)];
+        [p addCurveToPoint:CGPointMake(24.5, 23.6) controlPoint1:CGPointMake(27.2, 21.8) controlPoint2:CGPointMake(26, 23)];
+        [p addLineToPoint:CGPointMake(16, 27.4)];
+        [p addCurveToPoint:CGPointMake(13, 28) controlPoint1:CGPointMake(15, 27.8) controlPoint2:CGPointMake(14, 28)];
+        [p addLineToPoint:CGPointMake(7, 28)];
+        [p closePath];
+        [p fill];
+        [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(2, 16.5, 3.4, 12) cornerRadius:1] fill];
     }];
     return [img imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
 }
@@ -7571,6 +7635,196 @@ static void AACCopyToast(UIViewController *vc, NSString *text) {
 }
 
 // Thẻ đầu trang: ảnh tròn chữ cái + tên + mô tả.
+static UIImage *AACAuthorAvatar(void) {
+    static UIImage *img;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSString *b64 =
+    @"/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/"
+    @"2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCADwAPADASIAAhEBAxEB/8QA"
+    @"HAAAAgIDAQEAAAAAAAAAAAAABAUDBgECBwAI/8QAPRAAAgECBQIEAwYEBQUAAwAAAQIDBBEABRIhMRNBBiJRYRRxgQcjMpGhsRVCwfBSYtHh8QgkM0NyFoKj"
+    @"/8QAGAEBAQEBAQAAAAAAAAAAAAAAAAECAwT/xAAhEQEBAAIDAAIDAQEAAAAAAAAAAQIRAyExEkEiMmETUf/aAAwDAQACEQMRAD8A+anT1xC69zhnMmpdhvgN"
+    @"189iMBYvCCtWwSUShjIW1ppNuOQfa3Pywxr4ZYtIUWXZhfY24Nh64rmV1v8ACTHVHzMHB0k8juPyvi/zVNG1IohZemV6iMwvt23/AKYxlGlVakEyIoBUsbHq"
+    @"OFt74WVNAom8mplIup53w2ztwjkrpVW7dz/thLPmATRpawVrgWuVH+uMzZQultLBNpOSDufriakjWqWp0EkooIBFrWPGAXrE0yKAQG329ffG2WVwpqrVc6CN"
+    @"LbfrjqyLpx5e+GNNwCMQzICerCdSNvtiSmPa5xQzgawIPfGKCI1OcUcC8yzxxj6sBjRL6dsO/s6pDXeP8jhC3HxSyH5Ldj+2Jb0sm6+t1XRTkdgthgGBb0TN"
+    @"/mvg+c6aZvlbEKpahYDuMeaPZQNSu1/bFD8bJejlY9gcdAqRaHfnFC8eN08pmItqtxiwcEzF+jFUyE/hBxSh5d7C36nFl8UTmPL2A5kcD+uKmJC/O2O0ebkv"
+    @"adiGHBxldmBAI7DEQv2xk6vXbGmD3L5VaXSXCFv5mNhhrDOOoqse9rg9sVFJ2jYFTxxhlTZhfQJFJPF8VLFq4BLtcm4upscaq+xO62wBBUwydMKzqO+/Jwak"
+    @"oKsvkCkH5n0GCJdwhJO52A5xlJPvBruAt/rj1HK4SULJYkaWtvt/TGAtxtYfzWG+KCIH0GOQG7BrENw3tYYlTW4IOkAG9h+ZwErIWBZy2q+ymxU9r49HIytY"
+    @"2udgR2HrjNi7HxSEoVBIcnUCp2Ha37Y2TW5AB0hiVvew29cBUgZ+qUZdKbkM1jYe+JKectIPPGpsWu7aRtv+eJo2pf4tgpJ9sCTkISSNhzix5QiJLJHbZhcX"
+    @"9sV/xROhrTFEBdR5yO5wlUpqZ2ma7cDgemNqetnhI0StYdibjA/OMgYqC5K2eQlmc6jyfXA7SMwsxxr8sZtgNceGxvjOPYAmkqpadrxMbdx2OHuWSCpIMQu3"
+    @"de4xWbd8TUtTLSzrLC2llOAuYBHO3tjof2C0gqPHjTMt/hqR3B9CxC/1OKLSVdPm2XJNGAtQraZF7jb9sda/6fKLp5rm9Qe0UafmxP8ATGc7rFvjm8o7bXnT"
+    @"SP8ATEkY1Uw9xgXOpNGWzP7jBGXyCSjjJP8ALjhHqQ1KWjJOOSfadXrHTNEDudsdWzusjgoZGJtYE4+b/GeavmOYSf4QbDGsZ2v05n4sm1TwwjhVLH6/8YQ+"
+    @"UgaL373wy8StbN5A240rb8sLA1jtYjHaPJl63ViBzvjdWuMRsrMA1rXxqpI2xWU5G21j8seRiNjziFHIPF8T6ja42OAnScp+C598HwV5WwY3sfnhWrEtdRY8"
+    @"Y8FK77X9MEWimrxYWJBPvgxKlWICjb0B4xUIHZT5r8cA4JhqJF5BucUWsOrx2C2JuNQ74302CRjSG06TzvbvhFDWOmm722BABvg6CtjWzMSLbsx/pgg5Bdzu"
+    @"vFgb2H5Y11ESXTe/l47Y1ikiYhb6l7YlC3Dea978C9sUJJZDTSs/BS+KhNI00ryObsxJOLDm9QI4St7u/GK4BjEarwxnGVUsbAYk6JBIPIxUR48BviQRNfbG"
+    @"6U7tuBceuAhxjBBpz2ONvhza4wA2PW2wT8Oe9hb9cbLTknjkXwGcmrGocwjkJIQmzj1GPqH7CNLU+azIQVYxAEd9mx8sPFZiOdu2PoP/AKYa1jBndDKSXQwz"
+    @"L8jqB/pjHJ+rrxfs7Z4jktlJA7tbE+WSf9kAOwxFmMRqKbp89x88eolMMIVubb44zx6ap/i2rnkppqeG7HcbY5VmmTTU1MaiZSAfXHbMxgHxc0hA3OKZ4/VD"
+    @"kTsvINvljWPSvmzxSD/Fibcxr/XCoRs1ja2LR4hpy2idVuU8h+XbClYmkBLW9hjtPHiznYJadreYkYmSlRkJLm/b0waYPKEG+JRCCgBAuovvisl6Ut1DbW+e"
+    @"N0i7Ku3vgrydQKQQLfrgyOmVEDE3vuB/TALwgH04t64z0rHzDc774YdK506Lb8jGjIQSmgWb+Y4oDKC+2+MW2Nhzg6ZY13jvYdud8QOGfhSb4AZbg2XnGysw"
+    @"O/rucSSoFOxtiJgVNztqxARHVmNxuw9LcYZxZk43jGmyhSNVr++EaAs1uxG2JtNgd729MXYTVU7TyFnNz+2I0TUdsbwwPIdlv3sMN8rymWpkUMoSMnk4mgAk"
+    @"J0npqSByecTRQXO1z3tiyR5AyhbMTf02NsGtk7qkY6aBNQ8xGlrepxLdLIqwpAHAPJ4tic0RSNW2Kng8X3w7+HCt1EiGuNgp1jnf0xk07MXCpso2GrZT3Pti"
+    @"fI0USU0apGFYsSP5hYX9MRtTg7W0va49LYc1FNGkcaPKZHkYAoq7D6+t+2I56WaAGN00uOBbcAb4uzRS0BjZUIBa9rpviRKaRpZBIRGwF108Wwf0w2spGCt7"
+    @"7Nc6LdsZeEDpGOxTTp0jnnbDaEqxrE9yfMoJXy3v7Y6z/wBMBeTxRneonStEo/8A6DHNpKaRXKlS6B7E/wCEcY7p/wBN+QNQ5Zmmbyq16yQQx3Frol7n6sf0"
+    @"xnkv4unFN5Ov1NxACNgp3xBKSVsPxWuMGVCf9tITwR/XAcA1S+oGOM8eqlFRIZpGHF1sfnil+JomqMuqYRclBcjF+zSnENb5dgwvhDW5a9VWyxxW0VKc/pjU"
+    @"WPnavg1xzRnggjCSjoZJWawJNr8fni+eOMqXJc4NKj67DzH0PphNTRpTsJkBUobgepP9MdY8vLCRqRr6m8otqW3NsayU7aUdUujHe/8AXD2rgaICbgk32F7/"
+    @"APGFEwmgaeID7ki5tuT7Y05NI6QOqvqChTfUR+mCo6aHWVlvtaxH74nSnWanFOpKK5W7d/r+2JqzLqugg1Rw61lFzvdlH99sAmzGNogXhLFCbD1GJ6eHqQxi"
+    @"e5JHl7YnRQ56MvluC2hsSxi0jiQCONRpW/JwC4RELrjW5A81u2I1UKgbYemGaoKZzI99A5HqMR1cSEByA6yMCr24HNsNhOELhb7d7fPHnRVLLuSCPMe3sMFs"
+    @"luo0enY7hRzfHjEAqixbY3+d+MTa6BinNgzEnvfi+JjEDpWwF+MTMhdYgw8oG+/FsSrHcOxsXXcHtb2xQfQeFRGpMjosigl9YIHNgBfuTti4QZQtKtOzJHpV"
+    @"DqYNsQV2KnsQbi2M0sVOYqerV2MjtZBrDLLp5IN99wQTYb+uGEcrtmnwgAeElm6bWKi/a573IOJsQUuWJHFTJIXRFRn6ikqSeVB97c4GkpBWVLxTXMJYydO5"
+    @"Bft81F+3cYPKiKEzrIJm1WOkagt78DkbX5wY9NF0FamrqeQFAXiUHVGLXEbG1uObHAVeaihLpLGFqbNZ1jJQH/8AY++FDa1zEK6Ko6bFioOnVe4Uk4t9K3xN"
+    @"Eixo/wAPImrp6QBGt7Htcn2wuzmnWE3QpOioEcMCrWB2vbvjNiyq+IVQOjO7nUSApsx37f6+2NYtVV1tY6ksLFSSPxG9x5u7W7YOinpkHxaQyVFKQU6SeQm5"
+    @"uCD2H74jqFKrKsJVY2ACGM7vf+YD1H54ypTVJGZFZVKxFwjb+W/Fv82JZqJwJIrRmP8ACzBSCpHOx/fDNYkmiKsi/ERhZIo97PZd2udhb1POMzB5ahviHldw"
+    @"ty49dO+/Nu2GzRK6kmRqcMDYAK2/Hqe+PqvwLQLlnhTKaRR/46WPVta7EaifzJx80pD1lVAG1zMI00AsCSLC9v3x9XZVCYqaGNt9CKp+gt/TGc7t24Z7Utfc"
+    @"U4VeWYDAdIw+ImB5UYPkXq1SXvZAWOFOVMJcwrQOB3xmOiPxLKqQU0441aDiHKgGEBH/AK1O+I8711dBU0ka+dB1FPyxJk0yrlgKoWmI39Bir9OA/aI/V8Q1"
+    @"hO5EhGFtCqzUqOVDMqlW1ED2HPzGHH2g0ctN4hqOsttbax8jhVkqRMJVZQWuBY8WOO2LhzQKsbGdzKweyW0rwQO9u+B4AkjzQtsStiSNyCbj5c4c1lPHEIXK"
+    @"s073WBRsSB/Mw9L7YGEAch0KrTMSjs4/Exv+WNOBbAdBCG7hGKHVbzD3wXRz1TVk0RcGORdaKwOrTbcD3xrFlsb1KdEMIIhqUMCdRIO/viPOkeljjq6QFgQE"
+    @"ZF/GpPfAa0WXCevkKOzKv3ks0gsw/wAoHtgWodpMzqaSDdVGrUTYg++D8tdljqkUAOyaWZj5r83scKaJIx8RJEGDG6O7G5PYkeuINp5I62llpZpEEinYrySO"
+    @"2NqGIwJBHJ5oHPfex98ZGUrTqSNmlOpG/wAIHv74jkqo6PXAJRraxbSO3cfriK0qYmjqVMYVTqO/Yn0xioVah1eDyC1mb5c2xLTTB3EAN3hDENbZgfb1AOJV"
+    @"UIulD92xFgo3N8BD8OvWBiUkqLsSOdrYjMeo65N72sBvq9QMGBXcXEnkPlYgEkAbbfPG0BAAMiiFW/8AECNR24OGxfTB8OYlMDlEQagQo1X3uSP83PpiaqcD"
+    @"M3DhuszqxQtpSPuQo5J259BjIkepicGyxWMZaUhLve4sb7jtv+uIKKtZaWSSvRZEhYiORWsdZPJBF9NtidjfjFBNLPGKwR1HRilkVmGhNTEEbFm7b4zl0tVl"
+    @"dJUDK5xHOytG7xxBnjU2HlJ2BB784hqap3ohN0zFFBuwgvqYluD6jjtxfBGWU1XXZ08lVRp0xeXQkutUU/ztwo37YAGNlqZUpYoJIjDCS+mXW8Kruzg+rWxt"
+    @"IKWXLVeSHrgSoonUAsBubeure1zxiQT0OUJ8e9HHNWyBkESTdQ6RcXOk3A9r4X5hEkVJVRwwB3hplllhiYkatgoYd+fX3PGADr44oKZAriMveEFtwzE7jfvh"
+    @"XM0RqpZxFGFQgq+rSqkfv639sWOgDywU1DJGpWnV5WAjEQuRuFJ/GQB++FeZp0A0cJNShCyMojv0w1yAL8n1PbHOxYD6UQjnVHKxSBRdtnsRcHc/pxgdkliR"
+    @"2iMjyx2i6jtbWG3F79sSRtA1LUwz+eIKrK7C4JF7WI+uNYo5C6RSSgSaFkfUdWsnhifX2xFPfB9JJVeJ8lpVbRNJUo76B5RGCSyjvc6SL4+noBZfTHBvscpR"
+    @"L4whlZLrDSyMu34TcC+3/wBH88d4LosDNfgXtjN9d+PqbaxuNE7j33xXPD76qmpPdm3w/qbRZXO42HT5xVvDsl5rp+Etv74On0bxlI6uclLkISR7WwHl7CMT"
+    @"QruSgf8APG2c1IpKiNSfvKuZYFHsdz+mBlqNHjOrpTsoiTSMCeua/a9Qu0kdcqkgeRsc+yME1jhHRXK+UPw3qPY47J9qMd8smiI3YXX5jHDbshLxX1Dne1h3"
+    @"P0GOmN6c+WLCs8YqJutb4pVDMHIPyAt2txjOa0tHEImCPJdT5Izbptf09/6YErWK5ejwC5KhS6b3sRbftfbB1LUpHFHLPEGYuTFc2F+xv87i/ucbeUplaoeh"
+    @"jmhVYtIOwvfTxvfucZlHRPW8xUi7KNydrXv9bYaZvUtl8yUcwUpUAuKlQCLE30g87XHONHpqYU0JPUlik0kMOSd/0vgEuft8Nl3xEIjK6tLK38oJ2I739ScD"
+    @"5XpqJogN0JsFvt64dTwq1QFKkrGRcW2bsb/pvhdIojWRZn6dQqExshtpt6D198RUGZSxU8kUbv8AEBG1Me8e/f2wBrWrqxNCsUekkuCLmx/vnBEUk80MhqFA"
+    @"EjaLgWMny9+MTQU6UzOjRNEhULot5dQ7E4m1Cz0gpkMi6yyONRva1/5if6Y8jfEKzqAGS6Npub+4GDg6uj6tLuCupV4AHfAMUElFPK8a6lkZg1/wsPb3Hrio"
+    @"9FJK7I8S30WFuLHvc8YK6SiNVkfUA99jcgnuBgmND0I/hQdDBtS7Ani98CiQQARWuyLf12wHQ6ynaCl6QeCeUOul1ZXUb7kseCO5AO/GF1NeSWLXKJ+pIZA6"
+    @"qdjGSQF7AXNt739cMREks60dTJHphcMiqguxDXAN+bDnjA1cZalJY6VozNcLo1FVW9zrJ4C2HPF9sUTwQ16V0UrRSyRSiRqnSlljIG2ok7W+WN4YY6PLZaQK"
+    @"zU80fUmYSatQ5A239hztjGStNnE84y9ZqjKqIKJKrSdMj97A8qLcn098BNUU5hkioiZHhVjMzPpANwbvbb8u22ANqUgy+ty2Opmi+4tIO2g8gG2xB4t7YgzO"
+    @"GTXHJFEY3MlgV3Gh7XUL3574xVBaYU60seqOEs2llutiNQS3IFzybnBZgZYaf4iaSrZ1XUFOkKw3PudrcngdsBDVlHyim6yl65LodhriUsS1vXjtjNTSU1TU"
+    @"SK0yQU3wZV7jny7G/J445x6FYXq4qvWsoV3CzM+pUNiwVLc9xccnbBM0uqMzm6Kkjq6AldrXN9trA7j274lgqNRSGpkUKCDAdaqV8gC/pc++3piGiAqY3mSM"
+    @"l57tICTc6bb6v1298O5qJFD0rN1EmP307X6Y1AEW7k6bbX2wrKstUGjgOmGQRRMyhF2uRpv7AjbbGLNNSunfYXljKMzzEppgNqeHfvfU/tt5RtjqlVKOgwHd"
+    @"gMJfA9MlF4LyuNAFBpxK1hbzP5j++JqKqSoqJI1bUVcX9sYevHH8U3iacweGKtj/AIbDCHwpURR09OSBdlB0/PD7xTClTk0sUjWTcn5DHKsr8UQr4oaCKwpF"
+    @"GhSfUbXwbs/Fcc2p6us8ZUNZVSKtNCuuCJBsvuT3OGlVRI/jSKrV/wAUAJ+QxD4pzCCiokmVgD8P92fXbjFArfGkmXZvls0ysVaK0gPOk4eppZ/tOqKQ5VKr"
+    @"kGS/k9b4+f65G6k6REIS1r/vjpHir4vOKsSQXeGTzRkd8UeohKZ1NA6hmDElb87bjG8emOTxBl9XN8GWJKwyGygj8IHe364LjZqv7ups/ntEwGk8nSXOMZfS"
+    @"GekqqkkLDGvldxpva29j6AYAo8zWsp5/h7xiO56j30OpP4j3AtjW3kMc1rZKqglpZ1B1LphburXsGHthjRRRfCpDIWd1TUCRyAe3obm+E8rqqO4IZgpAUc24"
+    @"/wBr4PoqwMwMqosqqDc8kC4A98XaDIlT4NYRp/iEw0BE3AVRdSb/AL4q1Qs004inf/uVY6gTtseLfTDGuqVinjq6ZXbMCQzKVF0Pf2G+NfFw+JKVWXROWqIG"
+    @"BCnzCUeuJsIKWvjapcaldwdhfjcX+uGVVOaugngcMqSeYPcCyjj/AJ98IqDL447B1cyWvYH+bvf0xYcuVHmRZLgDY6hcn2w0pfluWtCypLMzBRZiOAMMJkBh"
+    @"AfygNrXTy1tvoMR1ySU9UWjjaWnLfj/zehwdTTszSydF/iTa2wI35I+mKAtQ6rvMumBrL7fPEwimpJpTETZk5JA1qe2/bjEmdU0pghVFRG/EQzea3vjdITNE"
+    @"aaZtMyodBJvv6X9MVFly+N8tzQrXaKl8wkBLh7lUF9SlTwCbcEk2vtgitqqXL1rJnRpXzGMRmEKFuiGwKdtI97YmzSULMz1Mep51aSZxEA0ShV0pGLnYnb63"
+    @"OJJXo7UrVUUUk5kTpRB9V23BTSCRYcn5YCGN5EoaaKFRBUVCNrg61yw51MTYDY32wBNIa+jpYDCeosnVeOCTpqsY3U8X07Xt3+uGtMaaDMK6GZ3FRTokuvUO"
+    @"kV3JuT5ub+UC52wDBUGXMunBFJS0c/kZmP3hVuzE7KT2UbjvbAEZfWx1NZVU/wAEJ45QDJIz6GjJ8rNv6X+eCsrpElM9JUyaumyrJVSKVDrclVNtyTsCR2GI"
+    @"oGgpqo1VMQkSlqdgpBRStjYNxaxB+dwcaVaSGoijy68jl+u/UYAtpBsb39L2HsOcBHNVRiJqgPHpijjSItZFjFzvYGw3v/ZwW1VSPleWGWoSKpqy61EMqkKj"
+    @"AG1r2JJUXAtxjTMYTR06Q0dQFeYFDoUNICW8oW4ta3rfcY0WBKQLSj4R6uDToDKXaxvqLHktYWvtu3oMQarHPUVkcFjpnHVnYuB0wt9AA3BNrcb7YgzCCmSm"
+    @"mDyRtJTjrBnGrpC9tW21rHv6+2J4D1CXhaTVKTC2tvKGuAFA3sLE3bnnBlF0a6vrqVaEzVMqoI5dACxXcoAF/ma/rsoGJVjqdJUGLwflpA0s1JGQvNvIMU/w"
+    @"/nAyvxStLWSDVVGxS9yt+59MW/xbWw5JlTznzpTRrDGv+JwLAfQc4+f4q2ep8QLUatVQz6rk7s18c3vxluLuv2lSTw+GZ3p2Nj5Tb0OOEtAaKjFWxOuZisfv"
+    @"6nHdlk//ACfwNV04B+NiHRljYWZXAB3+mOQfafTpldZDQQtdaSlQm3Gs7nCdG9zTp2U0qZ/4VyyomN1VQzMfQcjHFfHVW03iOuYLpWOTpoo7KNhjrv2K1SZx"
+    @"4Dp1YG0M8kRB+YP9ccz+0WGNfHtZ011xyS30W724wjO1t+zjNkqshnhaEGqphqTUQbLuP6HHPs01t4gaTiWSci/A8zf74aeCD/Bq2OWRzG0imOSC3G+xv6ds"
+    @"Y8e0Ap6pZ4tg41WHa2KzL8sUFZIEqKqjmBETyWAHGrg2Pp774Amy6lpstak1Cnh0F5VJ+80XuEHoPXubYY0dS8lQlfI0TioVYRG1joC7kAcbnjCjOpaqbMau"
+    @"N1CqJAtPIfKVB30kd+LYnjzaJKysSncSxuvw5B6eo3IttxhjHXdWn6klxLFcoCL9QW4I+fBwHmUbvYQBI03SYkC4IPb2N8MxAwqQ6qoRwSNtttrEdsXaaJ6K"
+    @"eskhnasusrXJubBRfcbc4ZwyK9IZA7jzBprkg6bbWI42xDWxKxpjOwWQXATgFgTsMG0semnllcL0YiCxvc39MXYXpG2qVIo0EDLqUi5YA+vve+DqGIyrdzvD"
+    @"uhA7X/1xpJWedmUyJyFCLtKb739bXxpLWOop/uSrBlGvXe3r9cbRu9fJ8TIyMwiYBxGF8ux5t74lkjWqkaWnd4pBYA2Avfue23tiR4xMoksdiLxgk2AHAPfG"
+    @"wmFPPBC9kltqVSLErwR9cERyx9aWOulBkZPIWJJtb0t64L6cEkbGUstQbMAndfn2xK0MNLSXiLaWHkjP4g3v7YHglaeAtS2SUtdg4ubXsQPfFFop1ghqqyoa"
+    @"saeanh8oPmOt9tgOfTb5Ynp6MZdTpXxCnkSlQyIKVwWcv5jqA/nF7EC/zwyzuV4qUSLBHRU1HAFdYAqK4W+tnwnrM5gkoqH4amlkkrIgsBhUxs4tuSCDpQe/"
+    @"pgA66hhNBUS1BmlSCZBCeobK1w2okW4359eMN4Mupv423XlekaopzKpkACyOOSQLnjuTbA06yx5CaWqqBUS1AEb0tOAI0cmwBfv6e2JjNUz1sktR0nimjMDC"
+    @"MbsFAst+30/PnARvWzz0pSmcVIgQJTjTcIVO8aL3JuTq9bYNqKDUkNWYOlFHIWEmolVksLI3qR6eva2FtVJBSVySxhKWFZwJTCCNABBbSRzY274G+IzCtqKi"
+    @"ToTRZbLE9kNutO5/mG/lG1ySbnb1wDeYxyVlCGIeEh5Nb2DObW6tvQG9r++2wwtnGqpmdafRE8hMIaTQrWBKktySSN7DcADfBEkYpKeDqyxU8j0ohEaG7dTs"
+    @"q39+/vxhTRVSLTiseR3hpzIJDc6FkBCFUP0NuSbdr4gYQyQGgolmkigiE7FpRTsEiANyVU7k379sXTwDSmq8QUQjOmGhVnlQruGt5d+9yb/TFPoaCaXN4AdY"
+    @"0KqRxkanVFszG52JYAXNrAEjnHTPss6MsecVCPEXWoEDCLhdK3O/c3bf5Yl8awm8iH7bq/pmkoUOyqWPzPfHNMjpnI+JjERfqiINLsFBVtRB9fwge5xaPtcq"
+    @"RNngFwToVtjewIvbCfLhO+SJBFo/AWRtFwr3B1Nfnna3p88Yxm69fLl8ePX/AF077LQ8NVm9HNI8rBYX6jcva63+drD3tig/bBlohzadkDWZdJB3+WLV9ldT"
+    @"HFnrwF2Z54SXeRiXLHzafTbT2sN8D/bNDrrtaD7p4hZuxKm2FjHDd+tfsKroofD1ZTxgmVFExBO5JuL/AKYpn2pQNT+KJ5W/9mmVbehGPfYpmBpfFWbUUj26"
+    @"tKenfbfUO/1OHn2vU8UlPlk0Au0amGQ3vsdx+xxG5FPoXmiUTVnTDHcIjFnVCOPc7friTxDmFTVwRRyxFSvmBK2uLenuP2wvoakJJqUXnIVWvxcdz9MHwwCq"
+    @"jEdS56mvVqZtwpPA9vTFcccvjdVX4ZZQQis2iMmRQPXjb3wzq0XMZaOQr95FGZLarEsdj+3OPUlNFPBIEVg0QdpHby9QDjT8t9/bElNG8G8jLq6YZpOUCvY3"
+    @"9u362xms5WW9A444nrXSX72UhSioNvp2/PBDBmjWR5NUWm4VdrEXBNvywbTUcb9N4nKs7XAJ2UHYgfPAU0lPPRzC7BNRMcce5kt2BHAIxYyCrII5giWBYiwZ"
+    @"TezFuPntz6Y3jqGpzUM8ZKsiqqE8Eevr3xLRhkUySxrEieZNRuyR9wf9cT0rq8MpkW19lsdyBc7fp88aiFEsNZNWRSsUSFFusac3N7XPbGZIAyqGDBrlm32J"
+    @"7H5YidZoaiqzGoqDTQSSaY4W3JXjj1tfBsN5akTNYRhAVufw+oO21zjbJplYad0kF7KvmPP5DAOaTO1fEaZGYwnWSwBAX0ufbEqPU6Q2XmOGxu3UBO/YgYme"
+    @"PVE6Iw0lbyBV2P8AftijXOZmkhikodIjvq8549AP1xNQQNTJG6EGRhqL86WHI/LG006mNInVFC+TYc/2MR1UslNIoSN7Mt1YbAb8jAXGrrKaF2jkMRokQQxm"
+    @"3U1G4CroH4hfv7Y1elzFMsC1StSkakgjU6pHLNsTvsLC9u3JsMBvSPXy1tOJOgI9C9UDQkEFg/l9z+E23/XGYpq/PczM6s9PRxuKZpnS8pUPfQo4UNdb3ubA"
+    @"XwHqwLQwTQ08MtR1ZdTlfLJNcaTpO/4bjzcC+2+MUlFC+aLTwyS01XT0zwvEWDqpNvNvyxAIBtt2xnKMrp5IM6kmqZHq6yYJEryFnMO48t+4Nie3ywxoKaok"
+    @"aorlmoFNPCsckUsvTLKx06yxtdzp2AHFsAsq0abNKJKklKaNyOiGJ0n+V2A7A7784molkp2dWeyECngvcySyAEgljtZiNyBYW9sEQ0cZmqX0O6NJpUkWacKf"
+    @"Nc+x9vbAlpI50SARRQrIfiCi3JU8i5Nz3NgR2HGAhNBMweOolUys5lqGQlvMWXSAx30Da1iLkHgYmyRYFzSk+MqKinpo3n6Maxh2lYKSSy7AXY2vsBbviWqq"
+    @"FizCKonZloapSGpwNXRsf/GSPxNsp22F7dsCNWiLMWfVrEoUzKxPluCF8x3CkX7c/QYIlNI7R08k8peSnuzTSDUyqTbcXGo3t+ftixfZlmdFSZo9OlS3QzFO"
+    @"kEjWyxuiC5O234iCfU74qmQTrlVbXV+YQS1dOYHCo0ug3U3U2O++xubbCwxLrWHw/lUtNE0VdIjsY4wblmbgMfoCTia2sursT9puX1FDm0bTg2Maom9zpUWu"
+    @"T6nCnJp3lyu0shKQLdUtsoVxf89VsdJ8YUhzzwVR5hUtG1XBADKUNwJAAHH5/vjj9FXNRy6JJClK5+8B4/vjGJ1Xrz/Pj6XfwbPHS+NqFpQFYSLpI/CVN1Fu"
+    @"x/H+RHOLv9pcCVuRVybGppbVMYHOn+YfLnHHstd0rJ6iKa7tEkUYUWC2G7X5uTc/PHVKWvbxHlM4+6WugpnidVF2lRha/wCfP++Lk58W564U0k2X5zT11M2m"
+    @"1yd7Agb2OL1mFcM4yiSqis6TlX34W3YfM4qmd0xRBE4sYzuB6jDLJ6qiklkoMsZzBoBs5uQe+MPTqy7KqZFMjEq5OsOd/KLcW9+foME0ydOmEEsqtM8xViSP"
+    @"MvA3O4Ht8sA+IqJ1V2gdgfxAA2v7Y38E05zCCpkO4DhFv8t8WduWfF3s3zaMLQuzoZagSLpibgcgj5etsaZjK61KQQ6QjMIkLDy3KjV+W1sTZ5kFalAzwqXV"
+    @"RcA72/sXGF3Q67QRySuxQFkI9QBsPztiaccsbPW9LVPPVWkl6dPEVKsuzGx3HHrfA1avw+b5jR06kDqE6id1B817Dj8Vv1xNJoknowVWO72EGm9rGx377m98"
+    @"T1UyvJUhUtKCQW1A6+1yfTbb6Y0wClZYMufoQ9WVltIWa6+Y21X9BgeWSKlWg6tVHU1FVH1ilOLiI3sA3ZTybYgzTrVq01LSy/dgdSrcbFip8ov6cnbDCkVQ"
+    @"miM2Vxchdtx2xrSbQTRtOw0xguSFjWwNiTc7njB9IaeneeOSxZiLEblSPXta/GNIAkZeRkIVbMVJvvtz7YkkpIpJFnlZw0gsugjzD1P5WxYhfLVy01aIRCQG"
+    @"BYX303PIwTT60612AbnUTsfQfrieqphFTxzQDW0akML9hiEIlTMnTkVaexYu/LHsPb0xoYgijOYKlQhA1XC8EXA4OM5nO0FdFAx0oQQFvtbkEY3lfVVRLExY"
+    @"ll877eUHjfgb4izXRNUxVUZYyoCFJNunbck+pOwtgi0VVPKM7pqkNPVVkWpuhRroUaxZWIPBPqdlubXIx6IzZbSwfGz/AAFJLFJIIIS0rbsdVrb3YhRc3vv6"
+    @"3w8p6acTjVJClPLKbGM3Zwqbsx2sL3+fbCvxNBHUVNL8PNvQzqZumdekkHSLd9xf25PbEU2yWuq6evlnjWpjcQCKlgDiI3LBW6ltwoHNt77C3OAxUwTRCYoy"
+    @"/GVJMrBSXcrsALkndlUC54ON6+nly2lijkqZaSvWAvDTwASSorEFbg3LMWvyd9zxit5BUNmlZlnWkanqOo0vSLAAlbqGc77Wvxbf2xA7nq2mNQsLCmlkdmZi"
+    @"usQXA4ta5sN9uf1XUhEYTUsixdQMJXkJJYA3Nu5sL+g5PbC/PJpst8QaCZX6jMZmRdKlWBALX7WtxuTg3NHvMKWF9DSIyiWbcRqRcLpG23cn135xUeqsw+Ko"
+    @"/hKZmaKqZDFIF8zMdzoHbgXJ4xJnVSZs+Wohqtbst3VXBaQqw8pv2AscKOktNDQL8Sy06XRupzGpuCt+2/13vjGSyPRVqyPCUFGkjNEo3mjZgoJvyzXFrngY"
+    @"oCzR3loJaXLJ3PxE15GZiTI3DtfuALbduBh3UVUU0S0ClTCgUxMQekpUjUz/AEbi9jhcIaairIwF1FVboH8JjCtqJU8gXbc/PGrbPNHIkaFF1RFlGiw2JJ9N"
+    @"xa/rgLbFndXlGaz5M8q1lJWK80raSWQ2sthxc2v7/QYrGZUJFdHTl0nSRjZkUrcDdufQYlyqo6VS1Y7hKcKpklPJCjcLfncC+NPiJal5ZEZUrnv0UPmYK121"
+    @"MxPe1vT8sZuMrphyXHqG2T+GswkRJ6WhnSn0kBnW4Y6uT6WG1sO6SLPPDmZ5PUPllaIFmb4ydiDG0LXBACjYAbi+9xhX4d8XTeGZS9HUNNFVuWjjlc6GIUXQ"
+    @"H1NzzxjufhHx3leeU5hlQU9SGEbwzgKdRHCnhvp+WGluc1/XHftE8PGGvlrKdWekmUyBxxf0GOZ5ZCaLOGqINYnYWVVFw2+9/T1x9Y+Jcgo80pJIZNQRgReM"
+    @"6WGOVV32RSVEDvllc6y76FqVuD6EMu4+oxyssezHOZYufV0i1EbSsyolt9+MFeCHo6DMOg0imN5R5lXynb+98bVXgjO/D1RNJm2XtJAzAiWI9VNhve24+owz"
+    @"pcupKmEdCECU7roFiDhDO2+Ow5Vl9NVwAhFdWXtxioeMPAMcfWrMtQLIy+aP+q+hw++yNDT+HnhYswSpkXWWurHbUU9E1XAHt74utdCZ4Hta2+MeGWsp2+Xq"
+    @"qndCizIqdJiABtYeh974Frm6NVDUPEArkAi/4ewJ/Tb2OOpeN/D3xFJKyXSpQ60IHJHb645nXTJMBGhRzIjI5O3TcC9iPkSRjpLt488dIY0FLXmF2u0ly7Ai"
+    @"/mG2k4hp9cDSRJYxM5sR+It/zfEUpeHJlYSCSSw+He+7L2X3POIXmaOlCxmQKNJBU+a/83++NysaNg7J8WSFlUOY7Ktr7XuPlgSunk+Eg6pQ1CCw0r+IX49u"
+    @"9sb09RC8mi7GEnYg78W/P+mBqiVo543iClQoRiRsQDvc+tsXaDvi5oaETJTNJrXSA3lUseLjnbCyhY0cP30iPY2IXYKSdgf1waKy9G8S2AA1qG7kHax5sLjC"
+    @"aoZumrruDKBIhF978g/198alQ3nW1O4iJaVl2AFjY84W19WmXTRRMFkZ1upDXPvhpWMkVIwRLSdNeGvrN7n5YXjoPPG7IpsLkna+3F+1sBfSUjqZxI/lmhOm"
+    @"LgHTsp/+Sefng/M0qmkhnLKtQZHi0RjQAnl3I9N+PlvgSIvDR5g9XFImbSxqKJyNEQCHU5J/lXi3c2xstfWtlc8tZJNUCGhZ5amYAMzli0gUnfY3O3FwL4il"
+    @"9O00VDUmkWWfPBMzySltAkbbzTOx8q2JsBsOe2BFPRr4v4SrUmVxkw3EWppvJuwvYlNRJ1Hm17YImV8unpM0qESU/CmpNPfUBHyWYcaj5Rb5cm+NKyRHzqnz"
+    @"Kq66CrLPpVCdDW8sdh6evcn5DEoFrBHTwpOglmb7lIotyyoo0gM3e259iTiOtligpqiBZIllQLq1EadO/qexDH5/TGaF5zDJHLE1RWU7vHLDq1DzadlI21AL"
+    @"uOL3AwNV0cFDl7U9PVRxRsQks0sWorIXPmueSAbAAck4yDGhhzHOqEpH0shYtLI0q6Osex09gSNRJwz8O0U2a1c8UEcANPGzxK0gBkKr5jYn0Nyx9NsIMzln"
+    @"iy2kAMprPiSqRXDSz3G+vsnc/wB2xHlRdM1kq5KiVQGY08attJJou1h33Pft88blA0iz0ta0MqxTVTUhMjhi4QE6kBPYfIdxj1Wk0+dpDkl0o1h01DizLESd"
+    @"9JOx7nBOfxLNUpNRtKlP0hNWNKCGJbY37n5+2NqeOaKSOI2FLKto40sWN9gxA7bC+KIc90/wdKCOWRgH6rC+oylm2PrvcX+eDCE+IvKlpoOirWAvrRCtz3Kk"
+    @"sR9MDRTpl1XLXUgNXV0pjOhx5SjELqt2IJYgew2xc8i8GdfMmzbOmFLQgMoUGzz7jgdluDY8nEt01jjcrqE/hXJswzySCmy6iNTqldnnYaIqeMNtv2uRwN/n"
+    @"jq/hjwvk2QCf+ITivzDSssrMLQ9QX3VPb1OEea+PKPLqaPKchprBYtSBBZFW3Jtz249cUYZxWSS19TmMszSGPWsUR4j9d+N+374zd1vH44Xvt1fLPGtHDnD0"
+    @"mZVDCknNkn1bQN6H/KfXt8sdLGho06ZXTYAEcWx8sZkyRNl9PHqLmqUyo41amIO1+1gSPzx0H7Mcw8RJ8STOZMlhWyxzr5g5FwqNfYDuN7cWGM3HWPbp/rM8"
+    @"uo6+9GGUk2YN2PpiqZ74Cy7MtUkOqjnN7PEBa/rbj3xjKvtFymbM1y+sdqSqdiqdTdGIF7Bhx9bYvMbpIAQQQcc9Ru7x9UegyOfIctp6aCRJI4UC3IsWPc/M"
+    @"4bU2cUvQfW5BBtpIIPywxzwxxwNI2ygfnig1ErVMz86Qw2OM2aLyWzVS53XrVllSJFF7AsLnHPPE+RTTK0lNHHI17ghQDe3f1xfRCS449L9z/pjVqfUL2BAJ"
+    @"2PIwl053t89wRT0lTUGpb7xLBYguyEn37YDfqG6gOJopLXb/ANl7XP0HP1x3vNckoatQlRTKwO9wLEe+OdZ54Vo49a5fVvFIGYqJBqBvswJ54x0mW2LjpVYJ"
+    @"RJTS6UVdMoBZubm9xbEVLK0lKFIVBE1iv+Jr/psOMTVOWz0IihKF4g4OtW2Pff32wpjYoJlBLGYsbkWsfQj0ONMWCopdMxmaVFhSUxtdbHzDYH64zlNRG6Xe"
+    @"EOuq7xt2N9iPUXFvlgTMyJoKdktpTZwdgTxYf5trf840WQranOlZtJJI237fXG5UPiqpG89RJ5mBewOwB4H0thPDVmSAtaMBgW0ncg6v29sS/GLUUO6Ib8XQ"
+    @"Ejbf6Y1mWOesS5SNHF9r8dhYf3vhtHTaaearzmraWRbRMIY6ZVtHIShaxc3PlA1MBxYYBzhmeelZpTIX2jjdNSBFcNq097tpAB2ufbGKCaekomqKmlMNLTRz"
+    @"StJUPY2didKj57k+4G+N5A1IZszrlXWUBlEW7ICdk1NewUdgPxXAxQRWZrr8SO8qqqV1TFS0qzbtOir55COLA6u3LY3zAqrVaxHqMYZQy8ySMNgFtuQDa5xn"
+    @"PqaGPK6arrmeGoUKIZbFbAm3nHYm+w/PBWb1iUtDI1QAs4eMLTxC0k8z7rFq7Lwxtv8AlgKsat8ly6nI1SV1U0YVRyW0nVe3zHzwD0pp5ErawpDBRzljAXDS"
+    @"M43LW4Fri3O5GGWbSLR1lCJpnrq2So6FS8Y/lEaiQITwL7FvfnBApfgJtdfMjVEyKEFgPhipZhp9dgCTziaCzNj/AA4R1VayRySyJI9PHcsWJAXXc8WAFvc3"
+    @"tjFfF8PnMFXOoXWhUKdlhB1G7e/qcYTK6rMKiup8riFXVU6CvlqJGANwA1gW5N9K29LnBGYLJPIpr2E7ySgzRIhbykXLm/YEjY4gEqpp48lBmVnppW6KBB55"
+    @"SbEfK1+MaB3pa6n+BAkFO0v3knlDgeQkf5b7/XB9LSpTeHqqWpciRahpAlidIY6fL/ma1sYy+ikmzSGlq5khRlkjGvciKykg276gP0GNCOhHTqnjpyJJKlbh"
+    @"1FjfTdlY9rG/rxjbNM7q5KOpOZV9TUNONMeprBdtIC/n/dsZmy6N2Szr8RHHrV6ZiEtfjtZtrfniStEGdVCmCQx0sDdNJSl1jdWsL/4iTwBttgobK1mhz6ll"
+    @"kRjLNFGjRkixXliGOyqNufpiWnR6qpqXcfC040FKRB5ndHDAb/12sb4cUslRUUNZVUsDaKc3eBkBe42Sw5IuWJHAt8sIo1qJoERXNPWTzgtK51DVYi59DuVt"
+    @"7n0wRYMmoRm+YR0gdIOjUmoVrM/Sfbaw8x4/MjHV/D8VHl2TS5akjmHrTtHO6iPrNe7EL8yR9MclyDMpMszXMZqZGEdU6PIRLoYqAdWlrEjdQLj1xaPtHzF5"
+    @"J8pjDrSQIjKgL8cbse523P1xnObmnfh1L8qq1TlCZnmuZTSTNFBRqZzIu5JJ0qAPzw/+yn7TJos3g8P5qxME79OmnlYDQ29lJPY8D0JxWRUxw+FKaWtdIKur"
+    @"LuwJ2fQT5Qe9lAPvc4rVTla5hPDPG6RroaQEn0Pe24OOUxvj0ZcmNm7X1L4jneSNI9rcn59sVtVs267E3Nx/f9+uMeGa2fMvDdDJXuJZ1QKzjfqW4b6jBTqT"
+    @"IbXBvucYvrh9soCzE+o+Rx5ogi2QXPB3/Ffv8sbr5mJsDbnf9sTlfKSwuxP5fLGRWvEFQ0FI5YgHsSd/9scH8Q+Imkr3WN7ICwFze9++OyfaGdGU1BGx0Wtz"
+    @"fb/n+9sfMiNNWZk9gWOq2wv3x244xlV0pa+Z/LcWYcP3xrX05amZ44tVuV1W9tjjOX+H85MayLQyMnO3NsOxTSQxrFV08sJ0/wDsQj5b43dMTatOkPRi6qkq"
+    @"UDGMi12HNhgCql006MqMSl9237jY/nixZ3l4lgToMQCdrc+v+uEc9MZLwKsjIoWRyg8yHi59rWwiUFTmSVVLnRAwvcfy2/pg/MkZqCB4QerHqLaTwBbcd++F"
+    @"dSJHmmSnVbdWy2PYj98FMJJYJAWbqq+gMdl44+m+No67T6a3K5UqaVZg8SMGDDTdmBjQE31DuTxfscD+H5lopBmOYssxIkmlZf8AxxAlrHf8TXAG3cjvxJSZ"
+    @"gYq6qnzF3amyqoVIolISSfWo0FVvsoVmIHNrE2N8SUVXQwxqZKZFqWzGNaaEtdRGn4V0je9yGJPpvucBBn71Wa5rTxyhoaGJjPJGyEs2gBhqvwSbeXk7nYY0"
+    @"oJknllzroCab716eMnTFGqKNUqk/zsWVQTwOMT+Kc1118lBS2mrZZDpjLWXWb6pZG/lXY/MCwwryKhnq8poo5qlkoqpzOagxAllRxfSvYEke5B274BnUU8WX"
+    @"RUKzzM0tJGXleMb9Rjqa7HhQWNsBopSgpajOAs1Sxd1EZ2VH2Vmb/wCe3v649SRnNocwra9jPHJIscMKsCCNfmke3ewta/LDG4qf4jUPPPGI6aWQLBTLt5Fa"
+    @"2q54IA5O9jt2wA2VAtlBeaFlkSUtGiGzVCkgAFidgCbfrjGcyHLspqI5I4jK6qzqW1LHwQoJ2IG5N+Th9mFQlFWx0bBI55S1PFFCm4GkKo/y7kt64VUMdCUo"
+    @"VNN8SidWnHV8wlNgY2t/iBuL++AyYi/wkALsZSrzs/mZQLaG32F+eL3Iwtm6D+IaWGjmldoy6ELYWCi7s31tb1wXS0lfJJAjTolTHIokb8TJKXva/DFVAtfg"
+    @"j2GPZbS03UnqYJehBFTOOmpJeQtcsSfmTvgMKaapZqykWT4Ry6SFiFY2W7gH3DbHtgqj+GyaCmhhOmCmcSz06qC5ZkLIBfgAG9zzsO+NMuSJMkyuSOlekqJG"
+    @"b7speSVDxpB4Um1zzYWxpJElAKqqnvVVdaUpXReBYBbgHf8A4PpgPNmM0mYVMuWiQz5jG0zTA79LlrDtckLb540nniy2eXM4nZUSaEILXCa0067cXDodjwD7"
+    @"4Jib4iolp4WVhHCp6qcI19KqLeu4A+uBKFoa+hqaF1pyKymSTXKTdJg+rqD2AGm3Ym+Cg87WWleERKgLPqSNTpLqXDaB7c/n7Ya+OKw5ylQdPRXX90rndFsD"
+    @"cn5bbd9sQPPBmWUxG03xlNUPBKABqVy2m1+wFidvXEUtSj5lFSwIC1SHRFQ3aOwuW+lifrh/TfWlf8cTz5hNR0ECdJKOFXQi5LAWtYepv+4wzlgNNCY4NXUW"
+    @"JQukXJLbk37Cwv8ATGM1jjrmq5VLQpT6tIQ3BN2K6f8A6btiLKurLDG9ZJaSMRyTWvpUj/S2/tfEpvfron2YZ48tbJl1SdKMv3QAtpI7fl/pjosq2Ja125F+"
+    @"wxxmnnmoqqplMVpIJkPUUHzBhcaT6Dn646/ktcma5TT1cJ8kqXJvwe4/PHDOfbpjW8Q+8JDBvTfje2CWXQlgBb54hRNL3uCNx6cYIYhRbbTvzjDTn32lav4V"
+    @"IgOnzXuOQT/f+vY44b9l9NFP4hPXAIjctZvbHfPHiF6R7LrFt78G2/6f3cY+fPDc38N8XzWuoMlxc83OO3HetM5PpOkRFjGgDex0geuCZqZGjtKgN/LuLjAe"
+    @"Uz9SOImxkG5P++HhhFrAfi/PHF0qpZj4Xoqm56QiuCfILYo2Z/Z7W0tfJPQ1BeEoQ0V7Egixt2x2V47EADj1Pp64h6YQXIVvnvizKxm4yvmKuyKbKp54pqaa"
+    @"OPqaU1DzKpICm45NjvgPOKj4SsrkgKqVYF2YeUn0W/fc4+ma3LKevUCWFHQnULre3vjnXij7OKc9aXLgFldWPnJI1eo9Djtjyy+uVws8a+IEoofDoNdFU1lV"
+    @"DIs8BhIjiTcA9Rhu17Wufew2GMV8AlloYB1KeKz1VRLGwQIbAEAjgWAt8yTxiDNJBnWdw5FD5YSuuZm8kaqu4RiBsD3t2+d8Mc3oqjIp6oS/D1slSnWSSnYM"
+    @"k8t7d/waVFiDuLbcjHRkooaeOoq81lqaGKSZojMJWBZpZWAsgLdxsD6ceuGk5epZ6anrzNVWRZbbpSUy2DEersxtta5IA2BxFT3yzIJC4eSWRg9OqttrYi8e"
+    @"+55/H77DbC/LalMr0mhN3rKW7xi7Eux8ig+gNgO98AzpEpaLMj8CkcUdFTropIzcMxJ3a/JAG/vgGm0UtZQzNTVNRPHVPOwk31sRf9OR6WPfG+YUWsNFRmzJ"
+    @"TxV1fVg6mUG4ESngG+5tx3wTSifMnp84ZXSkCyPUkXBUrsqoAf8ACB9STycBLCKqToZvUSRmuWQSKiKLF7EaT3CqNye5BubDGKWFKKLK0pxpJjV7FtbBiNTu"
+    @"xPCDf54Hy6aX+IvT5lSRU3wpcC9wqRkXOocM54OPRRSUrQnqq9RmBEYEouIlZfMbcbbjnYYDDlWWA0xCSVTSJDcX0SsbksTzex39sR5pXlMpqYaMBaueKVli"
+    @"A1KI1JRiSuyi6kn9OcDeI2FZldXl1BpNRSzKwmbYoqgIpJHN7mwH+LjbDmjp46JJZ6wgQrQGJLrd17i/bne3zwCeaaOjOU/xGq15nVUC0qSqbxwqp3Yjux4s"
+    @"OwGGE0Qpa4JXEaqNxMzk3MiEm5v76jcfQYFlpKaWmpKabR8QsiPqAuY4zGWF7bC/JHbYYmSqinmqGqHcQya1CabsjrdowduSp1d+fbABt1IMrfTFYdVZGp4Q"
+    @"AXa1wfkmqxPz74PelipoWpnMXVSIRsxFgvlvv6kg8DEYMxy97yhaWclYiLeSIAMxLdgdx643eB80oamub/t4qSFJyyfiLsRoXfjyjf2IwHnjg1UlZTFXqJUa"
+    @"mmi4KtYHVp7MTsb98bU9ZTUkmbhY9UaFUDSRgMkMgGokjf0/PGmXPRGRY5lSOWsXSXG7ENyw9TcbYE+LmzSGpqZRFE89Q6PELG6r5VsfX8Juew9MBs6GChpK"
+    @"9Y4JYJHlRoluGuraVvfYnvcbWOFGQyyjOauCoAIkDSSpyAo4A7Etc7e+HdasdFEs05mqihUvTqLayy2GkfNifmcVzP8AL58szCglqbRPLPY9Nr2hIKgtbvqB"
+    @"H098L3BbcwzBKfw/R5hKWaAF1YSADWCvkIHvdbH2wy+xXPlah/htRKxkkLSxBvncr7c7fLFVRJZ8sjpKhC1OrguXH4VvY/IDbBWXyClzVKibRSGFiFeLY6dR"
+    @"sT6nf8rDGLNzTUd1YbqLXuTuBvjYEAm/7YU+Hc2TMIZYmZPi6eyyqp1XBF1b8jhufMQQN/YY89mnSKp4uheWkkCFtZW229z2H9/T0x83Z1GabxEs1rDVbYe+"
+    @"Pp/xHF1qdkUADT6cD+/7GPnjxjRMsjSC2z8EWIxvC6S9ux+DKoz5dTSG5uvbvti8QgNEh1ebf9ccv+zOsWXKYBpsfT0/vbHToH1RqVFrbj3xjL9m542kXSvI"
+    @"uTbYjnA8i2N+534wXNZyQWF7W/PnELDTYb3OwJ9MQQBkAsuy30gHGWhEwJ8oCjsO+I5QXkay2U8WOwxJTELex49ucTav/9k=";
+        NSData *d = [[NSData alloc] initWithBase64EncodedString:b64 options:NSDataBase64DecodingIgnoreUnknownCharacters];
+        img = d ? [UIImage imageWithData:d] : nil;
+    });
+    return img;
+}
+
 static UITableViewCell *AACProfileCell(NSString *initials, NSString *name, NSString *sub, NSArray<UIColor *> *grad) {
     UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
     c.tag = 9001;
@@ -7585,7 +7839,17 @@ static UITableViewCell *AACProfileCell(NSString *initials, NSString *name, NSStr
     g.startPoint = CGPointMake(0, 0);
     g.endPoint = CGPointMake(1, 1);
     [av.layer addSublayer:g];
+    UIImage *photo = AACAuthorAvatar();
+    if (photo) {
+        UIImageView *pv = [[UIImageView alloc] initWithFrame:CGRectMake(0, 0, 80, 80)];
+        pv.image = photo;
+        pv.contentMode = UIViewContentModeScaleAspectFill;
+        [av addSubview:pv];
+        av.layer.borderWidth = 2;
+        av.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.9].CGColor;
+    }
     UILabel *ini = [UILabel new];
+    ini.hidden = photo != nil;
     ini.translatesAutoresizingMaskIntoConstraints = NO;
     ini.text = initials;
     ini.font = AACRoundedFont(30, UIFontWeightHeavy);
@@ -7685,8 +7949,211 @@ static UITableViewCell *AACLinkCell(NSString *sym, UIColor *col, NSString *title
 }
 @end
 
-// Mã VietQR (chuẩn EMVCo, Vietcombank 970436, STK 1052254908, nội dung "Ung ho Accent"), CRC đã tính sẵn.
-static NSString *const kAACVietQR = @"00020101021138540010A00000072701240006970436011010522549080208QRIBFTTA53037045802VN62170813Ung ho Accent63048EDD";
+
+
+static void ShowPanel(int attempt);
+// ==== Cách mở Accent: nhận cử chỉ ngay từ sự kiện chạm thô của cửa sổ (trước mọi gesture recognizer),
+// rồi huỷ cử chỉ của tweak khác trên cùng các ngón tay => Accent luôn mở trước, không bị đè.
+static BOOL gTrigTap2 = YES, gTrigHold3, gTrigShake = YES, gTrigTap3, gTrigSwDown, gTrigSwUp;
+
+static void AACTriggerReload(void) {
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    gTrigTap2   = [d boolForKey:kTrigTap2Key];
+    gTrigHold3  = [d boolForKey:kTrigHold3Key];
+    gTrigShake  = [d boolForKey:kTrigShakeKey];
+    gTrigTap3   = [d boolForKey:kTrigTap3Key];
+    gTrigSwDown = [d boolForKey:kTrigSwDownKey];
+    gTrigSwUp   = [d boolForKey:kTrigSwUpKey];
+    if (!(gTrigTap2 || gTrigHold3 || gTrigShake || gTrigTap3 || gTrigSwDown || gTrigSwUp)) gTrigTap2 = YES;
+}
+
+static NSUInteger gTGSeq, gTGMax, gTGActive, gTGRefN, gTGTapCount, gTGTapFingers;
+static CFTimeInterval gTGStart, gTGLastTapEnd, gTGLastShake;
+static CGPoint gTGRef, gTGLast;
+static BOOL gTGMoved, gTGFired;
+static NSArray<UITouch *> *gTGTouches;
+
+static void AACTriggerFire(NSArray<UITouch *> *touches) {
+    if (gPanelShown || gPanelPending) return;
+    gTGFired = YES;
+    for (UITouch *t in touches) {
+        for (UIGestureRecognizer *g in [t.gestureRecognizers copy]) {
+            if (objc_getAssociatedObject(g, kOurGR) || !g.enabled) continue;
+            g.enabled = NO;
+            g.enabled = YES;
+        }
+    }
+    [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium] impactOccurred];
+    gPanelPending = YES;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.12 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ ShowPanel(0); });
+}
+
+static void AACTriggerShake(void) {
+    if (!gTrigShake || gPanelShown || gPanelPending) return;
+    CFTimeInterval now = CACurrentMediaTime();
+    if (now - gTGLastShake < 1.5) return;
+    gTGLastShake = now;
+    AACTriggerFire(nil);
+}
+
+static void AACTriggerHandle(UIWindow *win, UIEvent *ev) {
+    if (ev.type != UIEventTypeTouches) return;
+    if (!(gTrigTap2 || gTrigHold3 || gTrigTap3 || gTrigSwDown || gTrigSwUp)) return;
+    NSSet<UITouch *> *all = [ev touchesForWindow:win];
+    if (!all.count) return;
+    if (gPanelShown) { gTGActive = 0; gTGTouches = nil; return; }
+    NSUInteger active = 0, began = 0;
+    BOOL cancelled = NO;
+    CGFloat sx = 0, sy = 0;
+    for (UITouch *t in all) {
+        UITouchPhase ph = t.phase;
+        if (ph == UITouchPhaseBegan) began++;
+        if (ph == UITouchPhaseCancelled) cancelled = YES;
+        if (ph != UITouchPhaseEnded && ph != UITouchPhaseCancelled) {
+            active++;
+            CGPoint p = [t locationInView:nil];
+            sx += p.x; sy += p.y;
+        }
+    }
+    CFTimeInterval now = CACurrentMediaTime();
+    if (began && gTGActive == 0) {          // chuỗi chạm mới
+        gTGSeq++;
+        gTGStart = now;
+        gTGMax = 0;
+        gTGRefN = 0;
+        gTGMoved = NO;
+        gTGFired = NO;
+    }
+    if (cancelled) gTGMoved = YES;
+    gTGTouches = all.allObjects;
+    CGPoint c = active ? CGPointMake(sx / active, sy / active) : gTGLast;
+    if (active > gTGMax) {
+        gTGMax = active;
+        gTGRef = c; gTGLast = c; gTGRefN = active;
+        if (active == 3 && gTrigHold3) {
+            NSUInteger seq = gTGSeq;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.55 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                if (gTGSeq == seq && gTGActive == 3 && !gTGMoved && !gTGFired && gTrigHold3) AACTriggerFire(gTGTouches);
+            });
+        }
+    } else if (active && active == gTGRefN) {
+        gTGLast = c;
+        if (hypot(c.x - gTGRef.x, c.y - gTGRef.y) > 14) gTGMoved = YES;
+    }
+    gTGActive = active;
+    if (active) return;
+    // Mọi ngón đã nhấc lên: xét chạm / vuốt
+    CFTimeInterval dur = now - gTGStart;
+    NSArray *touches = gTGTouches;
+    gTGTouches = nil;
+    if (gTGFired) return;
+    if (!gTGMoved && dur < 0.35 && (gTGMax == 2 || gTGMax == 3)) {
+        if (gTGMax == gTGTapFingers && now - gTGLastTapEnd < 0.45) gTGTapCount++;
+        else { gTGTapCount = 1; gTGTapFingers = gTGMax; }
+        gTGLastTapEnd = now;
+        if (gTGTapCount >= 2) {
+            gTGTapCount = 0;
+            if ((gTGMax == 2 && gTrigTap2) || (gTGMax == 3 && gTrigTap3)) AACTriggerFire(touches);
+        }
+        return;
+    }
+    gTGTapCount = 0;
+    if (gTGMoved && gTGMax == 3 && dur < 0.9) {
+        CGFloat dx = gTGLast.x - gTGRef.x, dy = gTGLast.y - gTGRef.y;
+        if (fabs(dy) > 70 && fabs(dy) > fabs(dx) * 1.5) {
+            if ((dy > 0 && gTrigSwDown) || (dy < 0 && gTrigSwUp)) AACTriggerFire(touches);
+        }
+    }
+}
+
+// ==== Trang "Cách mở Accent"
+@interface AACTriggerVC : AACBaseTableVC
+@end
+
+@implementation AACTriggerVC
+- (instancetype)init { return [super initWithStyle:UITableViewStyleInsetGrouped]; }
++ (NSArray<NSArray *> *)aacRows {
+    // tiêu đề · khoá · biểu tượng
+    return @[
+        @[AACL(@"Nhấn 2 lần bằng 2 ngón"), kTrigTap2Key, @"hand.tap"],
+        @[AACL(@"Giữ bằng ba ngón tay"), kTrigHold3Key, @"hand.raised"],
+        @[AACL(@"Lắc"), kTrigShakeKey, @"iphone.radiowaves.left.and.right"],
+        @[AACL(@"Nhấn 2 lần bằng 3 ngón"), kTrigTap3Key, @"hand.wave"],
+        @[AACL(@"Vuốt xuống bằng 3 ngón"), kTrigSwDownKey, @"arrow.down.circle"],
+        @[AACL(@"Vuốt lên bằng 3 ngón"), kTrigSwUpKey, @"arrow.up.circle"],
+    ];
+}
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title = AACL(@"Cách mở Accent");
+    self.tableView.rowHeight = UITableViewAutomaticDimension;
+    self.tableView.estimatedRowHeight = 52;
+}
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return 1; }
+- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s { return (NSInteger)[AACTriggerVC aacRows].count; }
+- (NSString *)tableView:(UITableView *)tv titleForHeaderInSection:(NSInteger)s { return AACL(@"Mở Accent bằng"); }
+- (NSString *)tableView:(UITableView *)tv titleForFooterInSection:(NSInteger)s {
+    return AACL(@"Accent luôn được ưu tiên mở trước: khi cử chỉ khớp, cử chỉ của tweak khác trên cùng các ngón tay sẽ bị huỷ để không hiện đè lên Accent. Cần bật ít nhất một cách.");
+}
+- (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
+    NSArray *r = [AACTriggerVC aacRows][(NSUInteger)ip.row];
+    UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+    c.selectionStyle = UITableViewCellSelectionStyleNone;
+    c.imageView.image = AACRowIcon(r[2], AACLavender());
+    c.textLabel.text = r[0];
+    UISwitch *sw = [UISwitch new];
+    sw.on = [NSUserDefaults.standardUserDefaults boolForKey:r[1]];
+    sw.tag = ip.row;
+    [sw addTarget:self action:@selector(aacSwitched:) forControlEvents:UIControlEventValueChanged];
+    c.accessoryView = sw;
+    return c;
+}
+- (void)aacSwitched:(UISwitch *)sw {
+    NSArray *rows = [AACTriggerVC aacRows];
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    if (!sw.isOn) {
+        NSUInteger on = 0;
+        for (NSArray *r in rows) if ([d boolForKey:r[1]]) on++;
+        if (on <= 1) {
+            [sw setOn:YES animated:YES];
+            UIAlertController *ac = [UIAlertController alertControllerWithTitle:AACL(@"Cách mở Accent")
+                message:AACL(@"Cần bật ít nhất một cách để mở được Accent.") preferredStyle:UIAlertControllerStyleAlert];
+            [ac addAction:[UIAlertAction actionWithTitle:AACL(@"Đã hiểu") style:UIAlertActionStyleDefault handler:nil]];
+            [self presentViewController:ac animated:YES completion:nil];
+            return;
+        }
+    }
+    [d setBool:sw.isOn forKey:rows[(NSUInteger)sw.tag][1]];
+    AACTriggerReload();
+}
+@end
+
+// Mã VietQR động theo số tiền (chuẩn EMVCo / NAPAS, Vietcombank 970436).
+static NSString *AACTLV(NSString *tag, NSString *v) { return [NSString stringWithFormat:@"%@%02lu%@", tag, (unsigned long)v.length, v]; }
+static uint16_t AACCRC16(NSString *s) {
+    const char *p = s.UTF8String;
+    uint16_t c = 0xFFFF;
+    for (; p && *p; p++) {
+        c ^= (uint16_t)((uint8_t)*p) << 8;
+        for (int i = 0; i < 8; i++) c = (c & 0x8000) ? (uint16_t)((c << 1) ^ 0x1021) : (uint16_t)(c << 1);
+    }
+    return c;
+}
+static NSString *AACVietQRPayload(NSUInteger amount, NSString *memo) {
+    NSString *mai = [NSString stringWithFormat:@"%@%@%@", AACTLV(@"00", @"A000000727"),
+                     AACTLV(@"01", [AACTLV(@"00", @"970436") stringByAppendingString:AACTLV(@"01", @"1052254908")]), AACTLV(@"02", @"QRIBFTTA")];
+    NSMutableString *p = [NSMutableString string];
+    [p appendString:AACTLV(@"00", @"01")];
+    [p appendString:AACTLV(@"01", amount ? @"12" : @"11")];
+    [p appendString:AACTLV(@"38", mai)];
+    [p appendString:AACTLV(@"53", @"704")];
+    if (amount) [p appendString:AACTLV(@"54", [NSString stringWithFormat:@"%lu", (unsigned long)amount])];
+    [p appendString:AACTLV(@"58", @"VN")];
+    if (memo.length) [p appendString:AACTLV(@"62", AACTLV(@"08", memo))];
+    [p appendString:@"6304"];
+    [p appendFormat:@"%04X", AACCRC16(p)];
+    return p;
+}
 
 static UIImage *AACQRImage(NSString *payload, CGFloat side) {
     Class F = NSClassFromString(@"CIFilter"), C = NSClassFromString(@"CIContext");
@@ -7695,14 +8162,13 @@ static UIImage *AACQRImage(NSString *payload, CGFloat side) {
     if (!f) return nil;
     @try {
         [f setValue:[payload dataUsingEncoding:NSUTF8StringEncoding] forKey:@"inputMessage"];
-        [f setValue:@"M" forKey:@"inputCorrectionLevel"];
+        [f setValue:@"H" forKey:@"inputCorrectionLevel"];   // mức H: vẫn quét được khi có biểu tượng trái tim ở giữa
         id img = [f valueForKey:@"outputImage"];
         if (!img) return nil;
         SEL ex = NSSelectorFromString(@"extent");
         CGRect e = ((CGRect (*)(id, SEL))objc_msgSend)(img, ex);
         if (e.size.width <= 0) return nil;
-        CGFloat sc = floor(side / e.size.width);
-        if (sc < 1) sc = 1;
+        CGFloat sc = MAX(1, floor(side / e.size.width));
         id big = ((id (*)(id, SEL, CGAffineTransform))objc_msgSend)(img, NSSelectorFromString(@"imageByApplyingTransform:"), CGAffineTransformMakeScale(sc, sc));
         id ctx = ((id (*)(Class, SEL, id))objc_msgSend)(C, NSSelectorFromString(@"contextWithOptions:"), nil);
         CGRect be = ((CGRect (*)(id, SEL))objc_msgSend)(big, ex);
@@ -7716,22 +8182,198 @@ static UIImage *AACQRImage(NSString *payload, CGFloat side) {
     }
 }
 
+static UIImage *AACFirstSymbol(NSArray<NSString *> *names, CGFloat pt) {
+    UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:pt weight:UIImageSymbolWeightSemibold];
+    for (NSString *n in names) { UIImage *i = [UIImage systemImageNamed:n withConfiguration:cfg]; if (i) return i; }
+    return [UIImage systemImageNamed:@"gift.fill" withConfiguration:cfg];
+}
+
+// Một gói ủng hộ: biểu tượng · tên · số tiền · nút chọn. Nhấn vào thì thu nhỏ nhẹ (zoom out) rồi bật lại.
+@interface AACDonateOption : UIControl
+@property (nonatomic, strong) UIImageView *icon, *radio;
+@property (nonatomic, strong) UILabel *name, *amount;
+@property (nonatomic) BOOL picked;
+@end
+
+@implementation AACDonateOption
+- (instancetype)initWithIcon:(UIImage *)img name:(NSString *)n amount:(NSString *)a {
+    if (!(self = [super initWithFrame:CGRectZero])) return nil;
+    self.layer.cornerRadius = 14;
+    self.layer.borderWidth = 1;
+    _icon = [[UIImageView alloc] initWithImage:[img imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate]];
+    _icon.contentMode = UIViewContentModeCenter;
+    _name = [UILabel new];
+    _name.text = n;
+    _name.font = AACRoundedFont(15, UIFontWeightBold);
+    _amount = [UILabel new];
+    _amount.text = a;
+    _amount.font = AACRoundedFont(14, UIFontWeightSemibold);
+    _amount.textColor = UIColor.secondaryLabelColor;
+    _radio = [UIImageView new];
+    _radio.contentMode = UIViewContentModeCenter;
+    for (UIView *v in @[_icon, _name, _amount, _radio]) { v.translatesAutoresizingMaskIntoConstraints = NO; v.userInteractionEnabled = NO; [self addSubview:v]; }
+    [_name setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+    [_amount setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [NSLayoutConstraint activateConstraints:@[
+        [self.heightAnchor constraintEqualToConstant:52],
+        [_icon.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:14],
+        [_icon.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
+        [_icon.widthAnchor constraintEqualToConstant:24],
+        [_name.leadingAnchor constraintEqualToAnchor:_icon.trailingAnchor constant:10],
+        [_name.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
+        [_amount.leadingAnchor constraintGreaterThanOrEqualToAnchor:_name.trailingAnchor constant:8],
+        [_amount.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
+        [_radio.leadingAnchor constraintEqualToAnchor:_amount.trailingAnchor constant:10],
+        [_radio.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-14],
+        [_radio.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
+        [_radio.widthAnchor constraintEqualToConstant:22],
+    ]];
+    [self aacApply];
+    return self;
+}
+- (void)aacApply {
+    UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:19 weight:UIImageSymbolWeightRegular];
+    UIColor *lav = AACLavender();
+    if (self.picked) {
+        self.radio.image = [[UIImage systemImageNamed:@"checkmark.circle.fill" withConfiguration:cfg] imageWithTintColor:lav renderingMode:UIImageRenderingModeAlwaysOriginal];
+        self.layer.borderColor = lav.CGColor;
+        self.layer.borderWidth = 1.5;
+        self.backgroundColor = [lav colorWithAlphaComponent:0.12];
+        self.icon.tintColor = lav;
+    } else {
+        self.radio.image = [[UIImage systemImageNamed:@"circle" withConfiguration:cfg] imageWithTintColor:UIColor.tertiaryLabelColor renderingMode:UIImageRenderingModeAlwaysOriginal];
+        self.layer.borderColor = [UIColor.separatorColor resolvedColorWithTraitCollection:self.traitCollection].CGColor;
+        self.layer.borderWidth = 1;
+        self.backgroundColor = AACCardColor();
+        self.icon.tintColor = UIColor.secondaryLabelColor;
+    }
+}
+- (void)setPicked:(BOOL)p { _picked = p; [self aacApply]; }
+- (void)traitCollectionDidChange:(UITraitCollection *)prev { [super traitCollectionDidChange:prev]; [self aacApply]; }
+- (void)setHighlighted:(BOOL)h {
+    [super setHighlighted:h];
+    [UIView animateWithDuration:0.32 delay:0 usingSpringWithDamping:0.62 initialSpringVelocity:0.6
+                        options:(UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionBeginFromCurrentState)
+                     animations:^{ self.transform = h ? CGAffineTransformMakeScale(0.96, 0.96) : CGAffineTransformIdentity; } completion:nil];
+}
+@end
+
 @interface AACDonateVC : AACBaseTableVC
+@property (nonatomic) NSInteger pick;
+@property (nonatomic, strong) UIView *qrCard;
+@property (nonatomic, strong) UIImageView *qrView;
+@property (nonatomic, strong) NSArray<AACDonateOption *> *opts;
 @end
 
 @implementation AACDonateVC
 - (instancetype)init { return [super initWithStyle:UITableViewStyleInsetGrouped]; }
+
++ (NSArray<NSDictionary *> *)aacPlans {
+    return @[
+        @{ @"n": AACL(@"Tặng gói mỳ tôm"), @"a": @10000, @"m": @"Tang ban goi my tom", @"i": @[@"takeoutbag.and.cup.and.straw.fill", @"bag.fill"] },
+        @{ @"n": AACL(@"Tặng ly cà phê"),  @"a": @50000, @"m": @"Tang ban ly ca phe", @"i": @[@"cup.and.saucer.fill", @"mug.fill"] },
+        @{ @"n": AACL(@"Tặng bát phở"),    @"a": @100000, @"m": @"Tang ban bat pho", @"i": @[@"frying.pan.fill", @"flame.fill"] },
+        @{ @"n": AACL(@"Tặng bữa buffet"), @"a": @500000, @"m": @"Tang ban bua buffet", @"i": @[@"fork.knife", @"star.fill"] },
+    ];
+}
+
+static NSString *AACVND(NSUInteger v) {
+    NSNumberFormatter *f = [NSNumberFormatter new];
+    f.numberStyle = NSNumberFormatterDecimalStyle;
+    f.groupingSeparator = @".";
+    f.usesGroupingSeparator = YES;
+    return [[f stringFromNumber:@(v)] stringByAppendingString:@"đ"];
+}
+
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title = @"Donate";
     self.tableView.rowHeight = UITableViewAutomaticDimension;
     self.tableView.estimatedRowHeight = 60;
+    NSMutableArray *a = [NSMutableArray array];
+    NSArray *plans = [AACDonateVC aacPlans];
+    for (NSUInteger i = 0; i < plans.count; i++) {
+        NSDictionary *p = plans[i];
+        AACDonateOption *o = [[AACDonateOption alloc] initWithIcon:AACFirstSymbol(p[@"i"], 17) name:p[@"n"] amount:AACVND([p[@"a"] unsignedIntegerValue])];
+        o.tag = (NSInteger)i;
+        o.picked = (i == 0);
+        [o addTarget:self action:@selector(aacPicked:) forControlEvents:UIControlEventTouchUpInside];
+        [a addObject:o];
+    }
+    self.opts = a;
 }
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return 2; }
-- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s { return s == 0 ? 1 : 3; }
-- (NSString *)tableView:(UITableView *)tv titleForHeaderInSection:(NSInteger)s { return s == 1 ? AACL(@"Thông tin chuyển khoản") : nil; }
+
+- (NSString *)aacMemo { return [AACDonateVC aacPlans][(NSUInteger)self.pick][@"m"]; }
+- (UIImage *)aacQR {
+    NSDictionary *p = [AACDonateVC aacPlans][(NSUInteger)self.pick];
+    return AACQRImage(AACVietQRPayload([p[@"a"] unsignedIntegerValue], p[@"m"]), 600);
+}
+
+- (void)aacPicked:(AACDonateOption *)o {
+    if (o.tag == self.pick) return;
+    self.pick = o.tag;
+    [UIView animateWithDuration:0.25 animations:^{ for (AACDonateOption *x in self.opts) x.picked = (x.tag == self.pick); }];
+    [[UISelectionFeedbackGenerator new] selectionChanged];
+    // QR thu nhỏ (zoom out) rồi bật lại với mã mới.
+    UIView *card = self.qrCard;
+    UIImage *next = [self aacQR];
+    [UIView animateWithDuration:0.16 delay:0 options:UIViewAnimationOptionCurveEaseIn animations:^{
+        card.transform = CGAffineTransformMakeScale(0.82, 0.82);
+        card.alpha = 0.35;
+    } completion:^(BOOL f) {
+        self.qrView.image = next;
+        [UIView animateWithDuration:0.5 delay:0 usingSpringWithDamping:0.62 initialSpringVelocity:0.8 options:0 animations:^{
+            card.transform = CGAffineTransformIdentity;
+            card.alpha = 1;
+        } completion:nil];
+    }];
+    [self.tableView reloadRowsAtIndexPaths:@[[NSIndexPath indexPathForRow:3 inSection:2]] withRowAnimation:UITableViewRowAnimationFade];
+}
+
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return 3; }
+- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s { return s == 2 ? 4 : 1; }
 - (NSString *)tableView:(UITableView *)tv titleForFooterInSection:(NSInteger)s {
-    return s == 1 ? AACL(@"Accent luôn miễn phí. Mỗi ly cà phê bạn gửi là động lực để mình làm thêm tính năng mới. Cảm ơn bạn rất nhiều ♡") : nil;
+    return s == 2 ? AACL(@"Accent luôn miễn phí. Mỗi món quà nhỏ là động lực để mình làm thêm tính năng mới. Cảm ơn bạn rất nhiều ♡") : nil;
+}
+
+- (UITableViewCell *)aacInfoRow:(NSString *)k value:(NSString *)v copy:(BOOL)cp {
+    UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+    c.tag = 9001;
+    c.selectionStyle = cp ? UITableViewCellSelectionStyleDefault : UITableViewCellSelectionStyleNone;
+    UILabel *kl = [UILabel new], *vl = [UILabel new];
+    kl.text = k;
+    kl.font = [UIFont systemFontOfSize:14];
+    kl.textColor = UIColor.secondaryLabelColor;
+    vl.text = v;
+    vl.font = AACRoundedFont(15, UIFontWeightBold);
+    vl.adjustsFontSizeToFitWidth = YES;
+    vl.minimumScaleFactor = 0.7;
+    UIView *cv = c.contentView;
+    for (UIView *x in @[kl, vl]) { x.translatesAutoresizingMaskIntoConstraints = NO; [cv addSubview:x]; }
+    UILayoutGuide *g = cv.layoutMarginsGuide;
+    NSMutableArray *cs = [@[
+        [kl.leadingAnchor constraintEqualToAnchor:g.leadingAnchor],
+        [kl.widthAnchor constraintEqualToConstant:112],
+        [kl.topAnchor constraintEqualToAnchor:cv.topAnchor constant:15],
+        [kl.bottomAnchor constraintEqualToAnchor:cv.bottomAnchor constant:-15],
+        [vl.leadingAnchor constraintEqualToAnchor:kl.trailingAnchor constant:8],
+        [vl.centerYAnchor constraintEqualToAnchor:kl.centerYAnchor],
+    ] mutableCopy];
+    if (cp) {
+        UIImageView *iv = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"doc.on.doc" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:14 weight:UIImageSymbolWeightRegular]]];
+        iv.tintColor = UIColor.tertiaryLabelColor;
+        iv.translatesAutoresizingMaskIntoConstraints = NO;
+        [cv addSubview:iv];
+        [cs addObjectsFromArray:@[
+            [iv.trailingAnchor constraintEqualToAnchor:g.trailingAnchor],
+            [iv.centerYAnchor constraintEqualToAnchor:kl.centerYAnchor],
+            [vl.trailingAnchor constraintLessThanOrEqualToAnchor:iv.leadingAnchor constant:-8],
+        ]];
+    } else {
+        [cs addObject:[vl.trailingAnchor constraintLessThanOrEqualToAnchor:g.trailingAnchor]];
+    }
+    [NSLayoutConstraint activateConstraints:cs];
+    return c;
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
@@ -7739,53 +8381,84 @@ static UIImage *AACQRImage(NSString *payload, CGFloat side) {
         UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
         c.tag = 9001;
         c.selectionStyle = UITableViewCellSelectionStyleNone;
-        UIView *card = [UIView new];
+        if (!self.qrCard) {
+            UIView *card = [UIView new];
+            card.backgroundColor = UIColor.whiteColor;
+            card.layer.cornerRadius = 22;
+            UIImageView *qr = [UIImageView new];
+            qr.translatesAutoresizingMaskIntoConstraints = NO;
+            qr.image = [self aacQR];
+            qr.layer.magnificationFilter = kCAFilterNearest;
+            qr.contentMode = UIViewContentModeScaleAspectFit;
+            [card addSubview:qr];
+            // Biểu tượng trái tim ở giữa mã
+            UIView *logo = [UIView new];
+            logo.translatesAutoresizingMaskIntoConstraints = NO;
+            logo.backgroundColor = UIColor.whiteColor;
+            logo.layer.cornerRadius = 9;
+            UIImageView *hv = [[UIImageView alloc] initWithImage:[[UIImage systemImageNamed:@"heart.fill" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:20 weight:UIImageSymbolWeightBold]]
+                                                                  imageWithTintColor:[UIColor colorWithRed:0.89 green:0.12 blue:0.22 alpha:1] renderingMode:UIImageRenderingModeAlwaysOriginal]];
+            hv.translatesAutoresizingMaskIntoConstraints = NO;
+            [logo addSubview:hv];
+            [card addSubview:logo];
+            [NSLayoutConstraint activateConstraints:@[
+                [qr.topAnchor constraintEqualToAnchor:card.topAnchor constant:16],
+                [qr.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:16],
+                [qr.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-16],
+                [qr.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-16],
+                [logo.centerXAnchor constraintEqualToAnchor:qr.centerXAnchor],
+                [logo.centerYAnchor constraintEqualToAnchor:qr.centerYAnchor],
+                [logo.widthAnchor constraintEqualToConstant:38],
+                [logo.heightAnchor constraintEqualToConstant:38],
+                [hv.centerXAnchor constraintEqualToAnchor:logo.centerXAnchor],
+                [hv.centerYAnchor constraintEqualToAnchor:logo.centerYAnchor],
+            ]];
+            self.qrCard = card;
+            self.qrView = qr;
+        }
+        UIView *card = self.qrCard;
+        [card removeFromSuperview];
         card.translatesAutoresizingMaskIntoConstraints = NO;
-        card.backgroundColor = UIColor.whiteColor;
-        card.layer.cornerRadius = 18;
-        UIImageView *qr = [UIImageView new];
-        qr.translatesAutoresizingMaskIntoConstraints = NO;
-        qr.image = AACQRImage(kAACVietQR, 600);
-        qr.layer.magnificationFilter = kCAFilterNearest;
-        qr.contentMode = UIViewContentModeScaleAspectFit;
-        UILabel *cap = [UILabel new];
-        cap.translatesAutoresizingMaskIntoConstraints = NO;
-        cap.text = AACL(@"Quét bằng ứng dụng ngân hàng bất kỳ");
-        cap.font = [UIFont systemFontOfSize:13];
-        cap.textColor = UIColor.secondaryLabelColor;
-        cap.textAlignment = NSTextAlignmentCenter;
-        UIView *cv = c.contentView;
-        [cv addSubview:card];
-        [card addSubview:qr];
-        [cv addSubview:cap];
+        [c.contentView addSubview:card];
         [NSLayoutConstraint activateConstraints:@[
-            [card.topAnchor constraintEqualToAnchor:cv.topAnchor constant:20],
-            [card.centerXAnchor constraintEqualToAnchor:cv.centerXAnchor],
-            [card.widthAnchor constraintEqualToConstant:220],
-            [card.heightAnchor constraintEqualToConstant:220],
-            [qr.topAnchor constraintEqualToAnchor:card.topAnchor constant:14],
-            [qr.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:14],
-            [qr.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-14],
-            [qr.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-14],
-            [cap.topAnchor constraintEqualToAnchor:card.bottomAnchor constant:10],
-            [cap.leadingAnchor constraintEqualToAnchor:cv.layoutMarginsGuide.leadingAnchor],
-            [cap.trailingAnchor constraintEqualToAnchor:cv.layoutMarginsGuide.trailingAnchor],
-            [cap.bottomAnchor constraintEqualToAnchor:cv.bottomAnchor constant:-18],
+            [card.topAnchor constraintEqualToAnchor:c.contentView.topAnchor constant:18],
+            [card.bottomAnchor constraintEqualToAnchor:c.contentView.bottomAnchor constant:-18],
+            [card.centerXAnchor constraintEqualToAnchor:c.contentView.centerXAnchor],
+            [card.widthAnchor constraintEqualToConstant:232],
+            [card.heightAnchor constraintEqualToConstant:232],
+        ]];
+        return c;
+    }
+    if (ip.section == 1) {
+        UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+        c.tag = 9001;
+        c.selectionStyle = UITableViewCellSelectionStyleNone;
+        UIStackView *st = [[UIStackView alloc] initWithArrangedSubviews:self.opts];
+        st.axis = UILayoutConstraintAxisVertical;
+        st.spacing = 10;
+        st.translatesAutoresizingMaskIntoConstraints = NO;
+        [c.contentView addSubview:st];
+        [NSLayoutConstraint activateConstraints:@[
+            [st.topAnchor constraintEqualToAnchor:c.contentView.topAnchor constant:14],
+            [st.bottomAnchor constraintEqualToAnchor:c.contentView.bottomAnchor constant:-14],
+            [st.leadingAnchor constraintEqualToAnchor:c.contentView.leadingAnchor constant:14],
+            [st.trailingAnchor constraintEqualToAnchor:c.contentView.trailingAnchor constant:-14],
         ]];
         return c;
     }
     switch (ip.row) {
-        case 0: return AACLinkCell(@"number", [UIColor colorWithRed:0.0 green:0.52 blue:0.33 alpha:1], AACL(@"Số tài khoản"), @"1052254908", @"doc.on.doc");
-        case 1: return AACLinkCell(@"person.fill", [UIColor colorWithRed:0.56 green:0.42 blue:0.98 alpha:1], AACL(@"Chủ tài khoản"), @"TRAN THANH BINH", @"doc.on.doc");
-        default: return AACLinkCell(@"building.columns.fill", [UIColor colorWithRed:0.0 green:0.42 blue:0.25 alpha:1], AACL(@"Ngân hàng"), @"Vietcombank", @"doc.on.doc");
+        case 0: return [self aacInfoRow:AACL(@"Ngân hàng") value:@"Vietcombank" copy:NO];
+        case 1: return [self aacInfoRow:AACL(@"Số tài khoản") value:@"1052254908" copy:YES];
+        case 2: return [self aacInfoRow:AACL(@"Chủ tài khoản") value:@"TRAN THANH BINH" copy:NO];
+        default: return [self aacInfoRow:AACL(@"Nội dung") value:[self aacMemo] copy:YES];
     }
 }
 
 - (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
     [tv deselectRowAtIndexPath:ip animated:YES];
-    if (ip.section != 1) return;
-    NSString *t = ip.row == 0 ? @"1052254908" : (ip.row == 1 ? @"TRAN THANH BINH" : @"Vietcombank");
-    AACCopyToast(self, t);
+    if (ip.section != 2) return;
+    if (ip.row == 1) AACCopyToast(self, @"1052254908");
+    else if (ip.row == 3) AACCopyToast(self, [self aacMemo]);
 }
 @end
 
@@ -7845,11 +8518,29 @@ static UIImage *AACQRImage(NSString *payload, CGFloat side) {
     UINavigationController *nav = self.navigationController;
     BOOL dark = nav.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
     [NSUserDefaults.standardUserDefaults setInteger:(dark ? 1 : 2) forKey:kThemeKey];
-    nav.overrideUserInterfaceStyle = AACThemeStyle();
-    dispatch_async(dispatch_get_main_queue(), ^{
-        [self aacRefreshNavItems];
+    UIButton *b = (UIButton *)self.navigationItem.leftBarButtonItem.customView;
+    UIView *iv = [b isKindOfClass:UIButton.class] ? b.imageView : nil;
+    // Hoạt ảnh: biểu tượng xoay và thu nhỏ biến mất, giao diện chuyển màu mượt, rồi biểu tượng mới xoay bật ra.
+    [UIView animateWithDuration:0.2 delay:0 options:UIViewAnimationOptionCurveEaseIn animations:^{
+        CGAffineTransform t = CGAffineTransformMakeRotation(M_PI_2);
+        iv.transform = CGAffineTransformScale(t, 0.2, 0.2);
+        iv.alpha = 0;
+    } completion:^(BOOL f) {
+        [UIView transitionWithView:nav.view duration:0.35 options:(UIViewAnimationOptionTransitionCrossDissolve | UIViewAnimationOptionAllowAnimatedContent) animations:^{
+            nav.overrideUserInterfaceStyle = AACThemeStyle();
+        } completion:nil];
         [self.tableView reloadData];
-    });
+        AACGlassSetSymbol(b, dark ? @"moon.fill" : @"sun.max.fill");
+        UIView *nv = b.imageView;
+        CGAffineTransform t0 = CGAffineTransformMakeRotation(-M_PI_2);
+        nv.transform = CGAffineTransformScale(t0, 0.2, 0.2);
+        nv.alpha = 0;
+        [UIView animateWithDuration:0.55 delay:0.05 usingSpringWithDamping:0.55 initialSpringVelocity:0.9 options:UIViewAnimationOptionAllowUserInteraction animations:^{
+            nv.transform = CGAffineTransformIdentity;
+            nv.alpha = 1;
+        } completion:nil];
+        [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight] impactOccurred];
+    }];
 }
 
 - (void)buildAuthorFooter {
@@ -7890,12 +8581,12 @@ static UIImage *AACQRImage(NSString *payload, CGFloat side) {
 
 // Trang chính: 2 nhóm (danh sách mục, ngôn ngữ) ứng với 6 và 7. Trang con: 1 nhóm duy nhất (k-1).
 - (NSInteger)aacRealSec:(NSInteger)s { return self.aacPage == 0 ? 6 + s : self.aacPage - 1; }
-static const NSInteger kAACHomeSecs[6] = {0, 1, 2, 3, 8, 5};
+static const NSInteger kAACHomeSecs[7] = {0, 1, 2, 9, 3, 8, 5};
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return self.aacPage == 0 ? 3 : 1; }
 - (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)sec {
     NSInteger s = [self aacRealSec:sec];
-    if (s == 6) return 6;
+    if (s == 6) return 7;
     if (s == 8 && self.aacPage == 0) return 2;
     if (s == 7) return 1;
     if (s == 5) return 8;
@@ -7922,7 +8613,7 @@ static const NSInteger kAACHomeSecs[6] = {0, 1, 2, 3, 8, 5};
     UIColor *col = nil;
     if ([self aacRealSec:ip.section] == 8) {
         if (ip.row == 0) { title = AACL(@"Tác giả"); sym = @"person.crop.circle.fill"; col = [UIColor colorWithRed:0.35 green:0.40 blue:0.95 alpha:1]; val = @"Trần Bình"; }
-        else { title = @"Donate"; sym = @"heart.fill"; col = [UIColor colorWithRed:0.96 green:0.27 blue:0.38 alpha:1]; val = @"Vietcombank"; }
+        else { title = @"Donate"; sym = nil; col = nil; val = nil; }
     } else if ([self aacRealSec:ip.section] == 7) {
         title = AACL(@"Ngôn ngữ"); sym = @"globe"; col = [UIColor colorWithRed:0.20 green:0.67 blue:0.86 alpha:1];
         badge = AACL(@"Mới"); val = AACLangName(gLangCode);
@@ -7937,11 +8628,12 @@ static const NSInteger kAACHomeSecs[6] = {0, 1, 2, 3, 8, 5};
                 val = cf.length ? cf : nil;
                 break;
             }
+            case 9: title = AACL(@"Cách mở Accent"); sym = @"wand.and.stars"; col = [UIColor colorWithRed:0.98 green:0.70 blue:0.16 alpha:1]; break;
             case 8: title = AACL(@"Hiển thị chạm"); sym = @"hand.tap.fill"; col = [UIColor colorWithRed:0.16 green:0.70 blue:0.76 alpha:1]; val = [NSUserDefaults.standardUserDefaults boolForKey:kTouchOnKey] ? AACL(@"Bật") : nil; break;
             default: title = AACL(@"Dịch dylib ngoài"); sym = @"character.bubble.fill"; col = [UIColor colorWithRed:0.45 green:0.40 blue:0.92 alpha:1]; break;
         }
     }
-    cell.imageView.image = AACIconSquare(sym, col);
+    cell.imageView.image = sym ? AACIconSquare(sym, col) : AACDonateGlyph();
     cell.textLabel.attributedText = AACTitleWithBadge(title, badge, tf);
     cell.accessoryView = AACChevronAccessory(val);
     return cell;
@@ -8074,6 +8766,7 @@ static const NSInteger kAACHomeSecs[6] = {0, 1, 2, 3, 8, 5};
     [tv deselectRowAtIndexPath:ip animated:YES];
     NSInteger sec = [self aacRealSec:ip.section];
     if (sec == 6 && kAACHomeSecs[ip.row] == 8) { [self.navigationController pushViewController:[AACTouchVC new] animated:YES]; return; }
+    if (sec == 6 && kAACHomeSecs[ip.row] == 9) { [self.navigationController pushViewController:[AACTriggerVC new] animated:YES]; return; }
     if (sec == 6) {
         AACSettingsVC *vc = [AACSettingsVC new];
         vc.aacPage = kAACHomeSecs[ip.row] + 1;
@@ -8760,16 +9453,6 @@ static void Setup(UIWindow *w) {
         objc_setAssociatedObject(w, kGestureFlag, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         if (!skip) {
             dispatch_async(dispatch_get_main_queue(), ^{
-                UILongPressGestureRecognizer *g = [[UILongPressGestureRecognizer alloc]
-                    initWithTarget:[AACHelper shared] action:@selector(onLongPress:)];
-                g.numberOfTouchesRequired = 3;
-                g.minimumPressDuration = 1.0;
-                g.cancelsTouchesInView = NO;
-                g.delaysTouchesBegan = NO;
-                g.delaysTouchesEnded = NO;
-                g.delegate = [AACHelper shared];
-                objc_setAssociatedObject(g, kOurGR, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-                [w addGestureRecognizer:g];
                 UILongPressGestureRecognizer *g2 = [[UILongPressGestureRecognizer alloc]
                     initWithTarget:[AACHelper shared] action:@selector(onDump:)];
                 g2.numberOfTouchesRequired = 4;
@@ -8788,6 +9471,13 @@ static void Setup(UIWindow *w) {
         w.tintColor = gOn[AACIcon] ? gColor[AACIcon] : nil;
     }
 }
+
+%hook UIApplication
+- (void)sendEvent:(UIEvent *)event {
+    %orig;
+    if (gTrigShake && event.type == UIEventTypeMotion && event.subtype == UIEventSubtypeMotionShake) AACTriggerShake();
+}
+%end
 
 %hook UIWindow
 - (void)makeKeyAndVisible { %orig; Setup(self); }
@@ -10280,6 +10970,7 @@ static UIButton *KbTopButtonAt(UITouch *t) {
 
 static void new_winSend(id self, SEL _cmd, UIEvent *event) {
     @try { if (gTouchOn) AACTouchHandle((UIWindow *)self, event); } @catch (__unused id x) {}
+    @try { AACTriggerHandle((UIWindow *)self, event); } @catch (__unused id x) {}
     @try {
         if (event.type == UIEventTypeTouches || event.type == UIEventTypePresses) gLastTouch = CFAbsoluteTimeGetCurrent();
         if (event.type == UIEventTypeTouches) ClipOutsideTouch((UIWindow *)self, event);
@@ -12297,9 +12988,40 @@ static BOOL IPATweaksHook_setActiveOpts(id self, SEL _cmd, BOOL active, NSUInteg
     return gKAOrigSetActiveOpts ? ((BOOL (*)(id, SEL, BOOL, NSUInteger, NSError **))gKAOrigSetActiveOpts)(self, _cmd, active, opts, err) : YES;
 }
 
+// App chủ hay tự đổi phiên âm thanh sang Ambient / SoloAmbient khi ra nền -> iOS tạm ngưng rồi đóng app,
+// mở lại thì app khởi động lại từ đầu. Khi Chạy nền đang hoạt động, giữ loại Playback (trộn với âm thanh khác).
+static IMP gKAOrigSetCat, gKAOrigSetCatOpts, gKAOrigSetCatModeOpts;
+static BOOL AACKAFixCategory(NSString **cat, NSUInteger *opts) {
+    if (!IPATweaksIsBackgroundKeepAliveRunning() || !cat || ![*cat isKindOfClass:NSString.class]) return NO;
+    if (![*cat isEqualToString:@"AVAudioSessionCategoryAmbient"] && ![*cat isEqualToString:@"AVAudioSessionCategorySoloAmbient"]) return NO;
+    *cat = kIPATweaksAVCategoryPlayback;
+    if (opts) *opts |= 1;
+    return YES;
+}
+static BOOL IPATweaksHook_setCategory(id self, SEL _cmd, NSString *cat, NSError **err) {
+    NSUInteger o = 0;
+    if (AACKAFixCategory(&cat, &o) && gKAOrigSetCatOpts)
+        return ((BOOL (*)(id, SEL, NSString *, NSUInteger, NSError **))gKAOrigSetCatOpts)(self, sel_registerName("setCategory:withOptions:error:"), cat, o, err);
+    return gKAOrigSetCat ? ((BOOL (*)(id, SEL, NSString *, NSError **))gKAOrigSetCat)(self, _cmd, cat, err) : YES;
+}
+static BOOL IPATweaksHook_setCategoryOpts(id self, SEL _cmd, NSString *cat, NSUInteger opts, NSError **err) {
+    AACKAFixCategory(&cat, &opts);
+    return gKAOrigSetCatOpts ? ((BOOL (*)(id, SEL, NSString *, NSUInteger, NSError **))gKAOrigSetCatOpts)(self, _cmd, cat, opts, err) : YES;
+}
+static BOOL IPATweaksHook_setCategoryModeOpts(id self, SEL _cmd, NSString *cat, NSString *mode, NSUInteger opts, NSError **err) {
+    AACKAFixCategory(&cat, &opts);
+    return gKAOrigSetCatModeOpts ? ((BOOL (*)(id, SEL, NSString *, NSString *, NSUInteger, NSError **))gKAOrigSetCatModeOpts)(self, _cmd, cat, mode, opts, err) : YES;
+}
+
 static void IPATweaksInstallAudioSessionHooks(void) {
     Class c = IPATweaksAVClass("AVAudioSession");
     if (!c) return;
+    Method mc = class_getInstanceMethod(c, sel_registerName("setCategory:withOptions:error:"));
+    if (mc) { gKAOrigSetCatOpts = method_getImplementation(mc); method_setImplementation(mc, (IMP)IPATweaksHook_setCategoryOpts); }
+    mc = class_getInstanceMethod(c, sel_registerName("setCategory:error:"));
+    if (mc) { gKAOrigSetCat = method_getImplementation(mc); method_setImplementation(mc, (IMP)IPATweaksHook_setCategory); }
+    mc = class_getInstanceMethod(c, sel_registerName("setCategory:mode:options:error:"));
+    if (mc) { gKAOrigSetCatModeOpts = method_getImplementation(mc); method_setImplementation(mc, (IMP)IPATweaksHook_setCategoryModeOpts); }
     Method m = class_getInstanceMethod(c, sel_registerName("setActive:error:"));
     if (m) {
         gKAOrigSetActive = method_getImplementation(m);
@@ -12755,7 +13477,9 @@ static void NotifyPrevCrash(int attempt) {
         [NSUserDefaults.standardUserDefaults registerDefaults:@{ kMasterKey: @YES, kKbBarKey: @YES, kKbTopKey: @NO, kKeepAliveKey: @YES,
                                                                  kClipKey: @YES, kCopyLogKey: @NO, kClipAutoKey: @YES, kClipImgKey: @YES,
                                                                  kBgDeclareKey: @YES, kHideSBKey: @NO, kHideHomeKey: @NO,
-                                                                 kTouchOnKey: @NO, kTouchRecKey: @NO }];
+                                                                 kTouchOnKey: @NO, kTouchRecKey: @NO,
+                                                                 kTrigTap2Key: @YES, kTrigHold3Key: @NO, kTrigShakeKey: @YES,
+                                                                 kTrigTap3Key: @NO, kTrigSwDownKey: @NO, kTrigSwUpKey: @NO }];
         AACLangInit();
         InstallSignals();
         InstallEH(0);
@@ -12769,6 +13493,7 @@ static void NotifyPrevCrash(int attempt) {
         AACFontSetup();
         AACFontScaleInit();
         AACTouchReload();
+        AACTriggerReload();
         if (gSafe) { %init(AACFacebook); AACInstallCTFontHooks(); }
         AACInstallForceSuggest();
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ AACInstallForceSuggest(); });
