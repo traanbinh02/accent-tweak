@@ -679,6 +679,22 @@ static NSDictionary *AACLangEnglish(void) {
         @"Mỗi kiểu chữ sẽ dùng kiểu tương ứng trong họ này. Đóng hẳn và mở lại ứng dụng để áp dụng.": @"Each text style will use the matching style of this family. Fully close and reopen the app to apply.",
         @"Đang nhập phông chữ…": @"Importing fonts…",
         @"Mới": @"New",
+        @"Bộ sưu tập": @"Collection",
+        @"Đã mở %lu bé": @"%lu pets hatched",
+        @"Chạm một bé để đặt ở chân trang. Mỗi ngày có 10 quả trứng mới trong mục Trò chơi.": @"Tap a pet to put it in the footer. 10 new eggs arrive every day in Game.",
+        @"Mỗi ngày một bé": @"A pet a day",
+        @"Sang ngày mới, chân trang tự đổi sang một bé ngẫu nhiên trong bộ sưu tập.": @"Each new day the footer switches to a random pet from your collection.",
+        @"Hết trứng hôm nay": @"No eggs left today",
+        @"Mỗi quả là một bé ngựa, có bé mới và bé đã gặp. Ngày mai sẽ có lứa trứng khác.": @"Each egg holds a pony, some new and some you've met. Tomorrow brings a new batch.",
+        @"Ngày mai sẽ có 10 quả trứng mới. Xem các bé đã mở trong Bộ sưu tập.": @"10 new eggs arrive tomorrow. See your hatched pets in Collection.",
+        @"Bé mới!": @"New pet!",
+        @"Gặp lại bạn cũ!": @"An old friend!",
+        @"Đã thêm vào Bộ sưu tập và đặt ở chân trang. Chạm, giữ hoặc chạm liên tục để chơi với bé.": @"Added to your Collection and placed in the footer. Tap, hold or tap repeatedly to play.",
+        @"Bé đã có trong Bộ sưu tập, giờ đang ở chân trang.": @"Already in your Collection, now in the footer.",
+        @"Ngựa đốm": @"Spotted horse",
+        @"Ngựa kéo": @"Draft horse",
+        @"Ngựa sao": @"Star horse",
+        @"Ngựa lửa": @"Fire horse",
         @"Ngựa": @"Horse",
         @"Kỳ lân": @"Unicorn",
         @"Ngựa bay": @"Pegasus",
@@ -9209,10 +9225,10 @@ static UIFont *AACSysFont(CGFloat size, UIFontWeight w) {
 }
 @end
 
-// ---- Pet pixel: ngựa nhìn nghiêng (thiết kế riêng của Accent), 7 dáng × 12 màu × 9 phụ kiện, lưới 32×36.
+// ---- Pet pixel: ngựa nhìn nghiêng (thiết kế riêng của Accent), 11 dáng × 12 màu × 9 phụ kiện, lưới 32×36.
 #define AACPET_W 32
 #define AACPET_H 36
-#define AACPET_SPECIES 7
+#define AACPET_SPECIES 11
 #define AACPET_PALS 12
 #define AACPET_ACCS 9
 static const uint32_t kAACPetPal[AACPET_PALS][6] = {   // thân · bóng · sáng · mõm · bờm · bờm tối
@@ -9283,7 +9299,7 @@ static void AACPetStamp(AACPetBuf *o, int acc, int ax, int ay) {
 }
 
 // Lớp tô: 0 trống · 1 thân · 2 bóng · 3 sáng · 4 mõm · 5 bờm · 6 bờm tối · 7 móng · 8 tai trong · 9 sừng · 10 sừng tối · 11 cánh · 12 cánh tối · 13 sọc
-enum { HP_NONE, HP_B, HP_S, HP_H, HP_C, HP_M, HP_MD, HP_F, HP_EAR, HP_HORN, HP_HORND, HP_WING, HP_WINGD, HP_STRIPE };
+enum { HP_NONE, HP_B, HP_S, HP_H, HP_C, HP_M, HP_MD, HP_F, HP_EAR, HP_HORN, HP_HORND, HP_WING, HP_WINGD, HP_STRIPE, HP_WHITE };
 
 static unsigned char gHorse[AACPET_H][AACPET_W];
 static inline void HSet(int x, int y, unsigned char v) { if (x >= 0 && x < AACPET_W && y >= 0 && y < AACPET_H) gHorse[y][x] = v; }
@@ -9305,12 +9321,13 @@ static void AACPetRender(int sp, int pal, int acc, int breath, int face, AACPetB
     acc = ((acc % AACPET_ACCS) + AACPET_ACCS) % AACPET_ACCS;
     int foal = (sp == 4), donkey = (sp == 5), zebra = (sp == 3);
     int horn = (sp == 1 || sp == 6), wings = (sp == 2 || sp == 6);
+    int spotted = (sp == 7), draft = (sp == 8), star = (sp == 9), fire = (sp == 10);
     int hb = breath & 1, step = (breath >> 1) & 1;
     int dy = hb;                      // đầu, cổ, bờm hạ 1 ô khi thở
     int ground = 34;
     int legH = foal ? 4 : 5;
     double bodyCY = ground - legH - 4.5 + (hb ? 0.3 : 0);
-    double bodyRX = foal ? 7.6 : 8.6, bodyRY = (foal ? 5.0 : 5.6) - (hb ? 0.3 : 0);
+    double bodyRX = foal ? 7.6 : (draft ? 9.3 : 8.6), bodyRY = (foal ? 5.0 : (draft ? 6.1 : 5.6)) - (hb ? 0.3 : 0);
     double bodyCX = foal ? 20.0 : 20.8;
     // chân: gần (thân) + xa (bóng), bước chân lệch 1 ô
     int lt = (int)(bodyCY + 2), lb = ground - 1;
@@ -9329,6 +9346,10 @@ static void AACPetRender(int sp, int pal, int acc, int breath, int face, AACPetB
     HEll(bodyCX, bodyCY, bodyRX, bodyRY, HP_B);
     HRect(fxN + sN, lt, fxN + 1 + sN, lb, HP_B); HRect(fxN + sN, lb - 1, fxN + 1 + sN, lb, HP_F);
     HRect(bxN - sN, lt, bxN + 1 - sN, lb, HP_B); HRect(bxN - sN, lb - 1, bxN + 1 - sN, lb, HP_F);
+    if (draft) {   // ngựa kéo: lông trắng phủ cổ chân
+        HRect(fxN + sN - 1, lb - 3, fxN + 2 + sN, lb - 1, HP_WHITE); HRect(bxN - sN - 1, lb - 3, bxN + 2 - sN, lb - 1, HP_WHITE);
+        HRect(fxN + sN, lb, fxN + 1 + sN, lb, HP_F); HRect(bxN - sN, lb, bxN + 1 - sN, lb, HP_F);
+    }
     // cổ
     double hx = foal ? 9.4 : 9.2, hy = (foal ? 13.6 : 12.8) + dy;
     HBlob(hx + 3.5, hy + 1.5, bodyCX - bodyRX + 4.5, bodyCY - 0.5, 3.6, 4.0, 8, HP_B);
@@ -9336,6 +9357,7 @@ static void AACPetRender(int sp, int pal, int acc, int breath, int face, AACPetB
     double hrx = foal ? 7.8 : 7.6, hry = foal ? 7.2 : 6.8;
     HEll(hx, hy, hrx, hry, HP_B);
     HEll(hx - 4.2, hy + 3.0, foal ? 4.0 : 4.2, foal ? 3.2 : 3.2, HP_C);
+    if (draft) { for (int y = (int)(hy - hry + 2); y <= (int)(hy + 1); y++) { HSet((int)hx - 3, y, HP_WHITE); HSet((int)hx - 2, y, HP_WHITE); } }   // vệt trắng trên mặt
     // tai
     int earX = (int)(hx + 3), earTop = (int)(hy - hry - (donkey ? 6 : 3));
     for (int y = earTop; y <= (int)(hy - hry + 2); y++) {
@@ -9370,6 +9392,8 @@ static void AACPetRender(int sp, int pal, int acc, int breath, int face, AACPetB
     uint32_t B = kAACPetPal[pal][0], S = kAACPetPal[pal][1], H = kAACPetPal[pal][2], C = kAACPetPal[pal][3], M = kAACPetPal[pal][4], MD = kAACPetPal[pal][5];
     if (zebra) { B = 0xF6F4F2; S = 0xCFCAD2; H = 0xFFFFFF; C = 0x5A5560; M = 0x2A2630; MD = 0x141218; }
     if (donkey) { C = 0xF2EEE8; }
+    if (star) { M = 0x2B2F6E; MD = 0x1A1C48; }
+    if (fire) { MD = 0xC0281A; }
     uint32_t img[AACPET_H][AACPET_W];
     memset(img, 0, sizeof img);
     for (int y = 0; y < AACPET_H; y++) for (int x = 0; x < AACPET_W; x++) {
@@ -9384,12 +9408,18 @@ static void AACPetRender(int sp, int pal, int acc, int breath, int face, AACPetB
                 if (dn && y > bodyCY - 1) col = S;
                 else if (up) col = H;
                 if (zebra && ((x + y / 2) % 4 == 0) && !(x < hx + 1 && y > hy)) col = 0x2A2630;
+                if (spotted && x > hx + 2 && (((x / 2) * 7 + (y / 2) * 11) % 5 == 0)) col = MD;
                 break;
             }
             case HP_S: col = S; break;
             case HP_H: col = H; break;
             case HP_C: col = C; break;
-            case HP_M: col = M; break;
+            case HP_M:
+                col = M;
+                if (star && ((x * 5 + y * 3 + hb * 2) % 9 == 0)) col = 0xFFE27A;   // bờm đầy sao lấp lánh
+                if (fire) { int f = (x + y + hb) % 3; col = f == 0 ? 0xFFD23C : (f == 1 ? 0xFF8A1E : 0xF0461E); }   // bờm lửa bập bùng
+                break;
+            case HP_WHITE: col = 0xFFFFFF; break;
             case HP_MD: col = MD; break;
             case HP_F: col = AACPET_HOOF; break;
             case HP_EAR: col = zebra ? 0x2A2630 : AACPET_BL; break;
@@ -9566,6 +9596,96 @@ static AACPetSpec AACPetRandomNew(void) {
     return s;
 }
 
+// ---- Bộ sưu tập + lứa trứng mỗi ngày: 10 quả, gồm bé cũ (đã có) và bé mới, vị trí xáo trộn theo ngày.
+static NSString *const kEggDayKey    = @"AccentColorAll_EggDay";     // ngày của lứa trứng (yyyyMMdd)
+static NSString *const kEggSpecsKey  = @"AccentColorAll_EggSpecs";   // 10 bé trong 10 quả hôm nay
+static NSString *const kPetOwnedKey  = @"AccentColorAll_PetOwned";   // các bé đã mở (mới nhất trước)
+static NSString *const kPetDailyKey  = @"AccentColorAll_PetDaily";   // mỗi ngày tự đổi một bé ở chân trang
+static NSString *const kPetDailyDay  = @"AccentColorAll_PetDailyDay";
+
+static NSString *AACPetKey(AACPetSpec s) { return [NSString stringWithFormat:@"%d,%d,%d", s.sp, s.pal, s.acc]; }
+
+static AACPetSpec AACPetFromKey(NSString *k) {
+    AACPetSpec s = { 0, 5, 2 };
+    NSArray *p = [k isKindOfClass:NSString.class] ? [k componentsSeparatedByString:@","] : nil;
+    if (p.count == 3) {
+        s.sp = MAX(0, (int)[p[0] integerValue]) % AACPET_SPECIES;
+        s.pal = MAX(0, (int)[p[1] integerValue]) % AACPET_PALS;
+        s.acc = MAX(0, (int)[p[2] integerValue]) % AACPET_ACCS;
+    }
+    return s;
+}
+
+static NSInteger AACToday(void) {
+    NSDateComponents *c = [NSCalendar.currentCalendar components:NSCalendarUnitYear | NSCalendarUnitMonth | NSCalendarUnitDay fromDate:[NSDate date]];
+    return c.year * 10000 + c.month * 100 + c.day;
+}
+
+static NSArray<NSString *> *AACPetOwned(void) {
+    NSArray *a = [NSUserDefaults.standardUserDefaults arrayForKey:kPetOwnedKey];
+    NSMutableArray *o = [NSMutableArray array];
+    for (id k in a) if ([k isKindOfClass:NSString.class] && ![o containsObject:k]) [o addObject:k];
+    NSString *cur = AACPetKey(AACPetCurrent());
+    if (![o containsObject:cur]) [o addObject:cur];   // bé đang dùng luôn có trong bộ sưu tập
+    return o;
+}
+
+static BOOL AACPetAddOwned(AACPetSpec s) {
+    NSMutableArray *o = [AACPetOwned() mutableCopy];
+    NSString *k = AACPetKey(s);
+    BOOL isNew = ![o containsObject:k];
+    [o removeObject:k];
+    [o insertObject:k atIndex:0];
+    [NSUserDefaults.standardUserDefaults setObject:o forKey:kPetOwnedKey];
+    return isNew;
+}
+
+// 10 bé của hôm nay: 3–4 bé đã có (nếu có) + bé mới đủ mọi dáng, xáo vị trí.
+static NSArray<NSString *> *AACEggDailySpecs(void) {
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    NSInteger today = AACToday();
+    NSArray *saved = [d arrayForKey:kEggSpecsKey];
+    if ([d integerForKey:kEggDayKey] == today && saved.count == 10) return saved;
+    NSArray<NSString *> *owned = AACPetOwned();
+    NSMutableArray<NSString *> *pick = [NSMutableArray array];
+    NSMutableArray<NSString *> *pool = [owned mutableCopy];
+    NSUInteger nOld = MIN(pool.count, (NSUInteger)(3 + arc4random_uniform(2)));
+    for (NSUInteger i = 0; i < nOld; i++) {
+        NSUInteger j = arc4random_uniform((uint32_t)pool.count);
+        [pick addObject:pool[j]];
+        [pool removeObjectAtIndex:j];
+    }
+    int sp0 = (int)arc4random_uniform(AACPET_SPECIES);
+    int guard = 0;
+    while (pick.count < 10 && guard++ < 400) {
+        AACPetSpec s = AACPetRandomNew();
+        s.sp = (sp0 + (int)pick.count * 3 + guard / 40) % AACPET_SPECIES;   // trải đều các dáng
+        NSString *k = AACPetKey(s);
+        if ([pick containsObject:k] || [owned containsObject:k]) continue;
+        [pick addObject:k];
+    }
+    while (pick.count < 10) [pick addObject:AACPetKey(AACPetRandomNew())];
+    for (NSUInteger i = pick.count - 1; i > 0; i--) [pick exchangeObjectAtIndex:i withObjectAtIndex:arc4random_uniform((uint32_t)(i + 1))];
+    [d setObject:pick forKey:kEggSpecsKey];
+    [d setInteger:today forKey:kEggDayKey];
+    [d setInteger:0 forKey:kEggUsedKey];
+    return pick;
+}
+
+// Bật “mỗi ngày một bé”: sang ngày mới thì chân trang đổi sang một bé ngẫu nhiên trong bộ sưu tập.
+static void AACPetDailyRotate(void) {
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    if (![d boolForKey:kPetDailyKey]) return;
+    NSInteger today = AACToday();
+    if ([d integerForKey:kPetDailyDay] == today) return;
+    [d setInteger:today forKey:kPetDailyDay];
+    NSArray *o = AACPetOwned();
+    if (o.count < 2) return;
+    NSString *cur = AACPetKey(AACPetCurrent()), *k = cur;
+    for (int i = 0; i < 8 && [k isEqualToString:cur]; i++) k = o[arc4random_uniform((uint32_t)o.count)];
+    [d setObject:k forKey:kPetKey];
+}
+
 static NSString *AACPetSpeciesName(int sp) {
     switch (sp) {
         case 1: return AACL(@"Kỳ lân");
@@ -9574,6 +9694,10 @@ static NSString *AACPetSpeciesName(int sp) {
         case 4: return AACL(@"Ngựa con");
         case 5: return AACL(@"Lừa");
         case 6: return AACL(@"Kỳ lân bay");
+        case 7: return AACL(@"Ngựa đốm");
+        case 8: return AACL(@"Ngựa kéo");
+        case 9: return AACL(@"Ngựa sao");
+        case 10: return AACL(@"Ngựa lửa");
         default: return AACL(@"Ngựa");
     }
 }
@@ -9703,26 +9827,48 @@ static void AACPixelate(UIImageView *iv) {
     objc_setAssociatedObject(iv, kNoTouch, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
+// Ảnh pet với kích thước điểm = 32×36 ô × cell (ô pixel khớp điểm ảnh màn hình, không nhoè, không méo)
+static UIImage *AACPetThumb(AACPetSpec s, CGFloat cell, int face) {
+    UIImage *im = AACPetImage(s, 0, face);
+    if (!im.CGImage || cell <= 0) return im;
+    UIImage *o = [[UIImage imageWithCGImage:im.CGImage scale:1.0 / cell orientation:UIImageOrientationUp] imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+    objc_setAssociatedObject(o, kNoTouch, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(o, kKbImg, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    return o;
+}
+
+static CGFloat AACScreenScale(UIView *v) {
+    CGFloat sc = v.traitCollection.displayScale;
+    return sc > 0 ? sc : UIScreen.mainScreen.scale;
+}
+
+// Làm tròn kích thước ô pixel theo điểm ảnh thật của màn hình (ô nào cũng bằng nhau → hình không bị móp).
+static CGFloat AACSnapCell(CGFloat want, CGFloat sc) {
+    return MAX(1.0, floor(want * sc + 0.01)) / sc;
+}
+
 @interface AACPetView : UIView <UIGestureRecognizerDelegate>
 @property (nonatomic, assign) AACPetSpec spec;
 @property (nonatomic, assign) BOOL followCurrent;   // tự đổi theo pet đang dùng
-@property (nonatomic, assign) BOOL wanders;         // tự đi dạo qua lại (chân trang)
-@property (nonatomic, strong) UIView *rig;          // khung chứa bóng + thân: dùng để đi dạo, quay mặt
+@property (nonatomic, assign) BOOL wanders;         // thỉnh thoảng bước tại chỗ (vẫn đứng giữa)
+@property (nonatomic, assign) CGFloat cell;         // cỡ một ô pixel (điểm); 0 = theo khung
+@property (nonatomic, strong) UIView *rig;          // khung chứa bóng + thân: quay mặt trái/phải
 @property (nonatomic, strong) UIImageView *body;
 @property (nonatomic, strong) UIView *shadowV;
 - (void)celebrate;
 @end
 
-// Pet ngựa: thở, chớp mắt, ngân nga, suy nghĩ, ngó nghiêng, vươn vai, nhảy, đi dạo;
+// Pet ngựa: thở, chớp mắt, ngân nga, suy nghĩ, ngó nghiêng, ngáp, nhảy, bước tại chỗ;
 // lâu không chạm thì lim dim → ngáp → ngủ (Z bay lên), chạm thì giật mình tỉnh.
 // Chạm: vui · 2 lần: mắt tim · 3 lần: hào hứng nhảy múa · dồn dập: giận · chạm khi đang giận: buồn, rơi nước mắt
 // Giữ: nhấc lên kéo đi (nhấc cao thì toát mồ hôi), thả ra rơi xuống; lắc qua lại thì chóng mặt.
+// Mọi chuyển động chỉ dịch chuyển/lật ngang và đổi khung hình: không co giãn, không xoay → hình pixel luôn sắc nét.
 #define AACPET_DROWSY 120
 #define AACPET_YAWN   150
 #define AACPET_SLEEP  165
 @implementation AACPetView {
     NSTimer *_timer;
-    int _tick, _face, _faceLeft, _breath, _blinkIn, _actIn, _zIn, _taps, _idle, _dir, _step;
+    int _tick, _face, _faceLeft, _breath, _blinkIn, _actIn, _zIn, _taps, _idle, _dir, _step, _crouch;
     CGFloat _walkX;
     BOOL _held, _walking, _busy, _scrollWas, _sweat;
     CGPoint _grab;
@@ -9743,7 +9889,7 @@ static void AACPixelate(UIImageView *iv) {
         [_rig addSubview:_shadowV];
         _body = [UIImageView new];
         AACPixelate(_body);
-        _body.layer.anchorPoint = CGPointMake(0.5, 1.0);   // co giãn quanh chân
+        _body.contentMode = UIViewContentModeScaleToFill;
         [_rig addSubview:_body];
         _spec = AACPetCurrent();
         _blinkIn = 6 + (int)arc4random_uniform(8);
@@ -9771,6 +9917,7 @@ static void AACPixelate(UIImageView *iv) {
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)g shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)o { return NO; }
 
 - (void)setSpec:(AACPetSpec)spec { _spec = spec; [self aacRender]; }
+- (void)setCell:(CGFloat)cell { _cell = cell; [self setNeedsLayout]; }
 
 - (void)aacPetChanged {
     if (!self.followCurrent) return;
@@ -9785,8 +9932,11 @@ static void AACPixelate(UIImageView *iv) {
 
 - (CGFloat)aacScale {
     CGSize s = self.bounds.size;
-    return MAX(1, MIN(s.width / AACPET_W, (s.height - 4) / AACPET_H));
+    CGFloat want = self.cell > 0 ? self.cell : MIN(s.width / AACPET_W, (s.height - 4) / AACPET_H);
+    return AACSnapCell(want, AACScreenScale(self));
 }
+
+- (CGFloat)aacSnap:(CGFloat)v { CGFloat sc = AACScreenScale(self); return round(v * sc) / sc; }
 
 - (void)layoutSubviews {
     [super layoutSubviews];
@@ -9796,14 +9946,21 @@ static void AACPixelate(UIImageView *iv) {
     self.rig.frame = self.bounds;
     self.rig.transform = rt;
     CGFloat k = [self aacScale];
-    self.body.bounds = CGRectMake(0, 0, AACPET_W * k, AACPET_H * k);
-    self.body.layer.position = CGPointMake(s.width / 2, s.height - 4 + k);
-    self.shadowV.bounds = CGRectMake(0, 0, AACPET_W * k * 0.62, 6);
-    self.shadowV.center = CGPointMake(s.width / 2 + k * 2, s.height - 4);
-    self.shadowV.layer.cornerRadius = 3;
+    CGFloat w = AACPET_W * k, h = AACPET_H * k;
+    CGAffineTransform bt = self.body.transform;
+    self.body.transform = CGAffineTransformIdentity;
+    // căn giữa, mép trái/trên trùng điểm ảnh màn hình
+    self.body.frame = CGRectMake([self aacSnap:(s.width - w) / 2], [self aacSnap:s.height - 3 - h + k], w, h);
+    self.body.transform = bt;
+    self.shadowV.bounds = CGRectMake(0, 0, w * 0.6, MAX(4, k * 2.4));
+    self.shadowV.center = CGPointMake(s.width / 2 + k * 2, s.height - 3 - k * 0.2);
+    self.shadowV.layer.cornerRadius = self.shadowV.bounds.size.height / 2;
 }
 
-- (BOOL)aacAsleep { return _idle > AACPET_SLEEP; }
+- (void)traitCollectionDidChange:(UITraitCollection *)p {
+    [super traitCollectionDidChange:p];
+    [self setNeedsLayout];
+}
 
 - (void)aacRender {
     int face;
@@ -9812,7 +9969,8 @@ static void AACPixelate(UIImageView *iv) {
     else if (_idle > AACPET_SLEEP) face = 1;
     else if (_idle > AACPET_DROWSY) face = (_blinkIn <= 0 || (_tick / 6) % 5 == 0) ? 1 : 7;
     else face = _blinkIn <= 0 ? 1 : 0;
-    self.body.image = AACPetImage(_spec, _held ? 0 : (_breath | (_step << 1)), face);
+    int fr = _held ? 0 : ((_crouch > 0 ? 1 : _breath) | (_step << 1));
+    self.body.image = AACPetImage(_spec, fr, face);
     self.accessibilityLabel = AACPetName(_spec);
 }
 
@@ -9821,13 +9979,14 @@ static void AACPixelate(UIImageView *iv) {
     [_timer invalidate];
     _timer = nil;
     if (!self.window) return;
+    [self setNeedsLayout];
     __weak AACPetView *ws = self;
     _timer = [NSTimer timerWithTimeInterval:0.1 repeats:YES block:^(NSTimer *t) { [ws aacStep]; }];
     [NSRunLoop.mainRunLoop addTimer:_timer forMode:NSRunLoopCommonModes];
 }
 
 - (void)aacApplyRig {
-    self.rig.transform = CGAffineTransformScale(CGAffineTransformMakeTranslation(_walkX, 0), _dir, 1);
+    self.rig.transform = CGAffineTransformScale(CGAffineTransformMakeTranslation([self aacSnap:_walkX], 0), _dir, 1);
 }
 
 - (void)aacStep {
@@ -9836,6 +9995,7 @@ static void AACPixelate(UIImageView *iv) {
     BOOL dirty = NO;
     int period = _idle > AACPET_SLEEP ? 11 : (_idle > AACPET_DROWSY ? 8 : 5);   // buồn ngủ: thở chậm dần
     if (_tick % period == 0) { _breath = !_breath; dirty = YES; }
+    if (_crouch > 0 && --_crouch == 0) dirty = YES;
     if (_faceLeft > 0 && --_faceLeft == 0) dirty = YES;
     if (--_blinkIn == 0) dirty = YES;
     if (_blinkIn < -1) { _blinkIn = 25 + (int)arc4random_uniform(35); dirty = YES; }
@@ -9863,21 +10023,26 @@ static void AACPixelate(UIImageView *iv) {
     [self aacRender];
 }
 
-// Biểu tượng pixel bay lên trên đầu bé
+- (void)aacCrouch:(int)ticks {
+    _crouch = ticks;
+    [self aacRender];
+}
+
+// Biểu tượng pixel bay lên trên đầu bé (ô pixel cũng khớp điểm ảnh)
 - (void)aacEmote:(AACEmote)kind dx:(CGFloat)dx rise:(CGFloat)rise life:(double)life {
     UIImage *im = AACEmoteImage(kind);
     if (!im) return;
-    CGFloat k = MAX(2, round([self aacScale] * 0.8));
+    CGFloat k = AACSnapCell(MAX(1.5, [self aacScale] * 0.85), AACScreenScale(self));
     UIImageView *e = [[UIImageView alloc] initWithImage:im];
     AACPixelate(e);
+    e.contentMode = UIViewContentModeScaleToFill;
     e.bounds = CGRectMake(0, 0, im.size.width * k, im.size.height * k);
     CGRect b = [self convertRect:self.body.frame fromView:self.rig];
     // ngựa quay mặt sang trái khi _dir = 1: biểu tượng hiện phía trên đầu
-    e.center = CGPointMake(CGRectGetMidX(b) - b.size.width * 0.18 * _dir + dx * _dir * -1, CGRectGetMinY(b) + b.size.height * 0.08);
+    e.center = CGPointMake(CGRectGetMidX(b) - b.size.width * 0.18 * _dir - dx * _dir, CGRectGetMinY(b) + b.size.height * 0.08);
     e.alpha = 0;
-    e.transform = CGAffineTransformMakeScale(0.4, 0.4);
     [self addSubview:e];
-    [UIView animateWithDuration:0.22 animations:^{ e.alpha = 1; e.transform = CGAffineTransformIdentity; }];
+    [UIView animateWithDuration:0.18 animations:^{ e.alpha = 1; }];
     [UIView animateWithDuration:life delay:0.05 options:UIViewAnimationOptionCurveEaseOut animations:^{
         e.center = CGPointMake(e.center.x + dx * 0.4, e.center.y - rise);
     } completion:nil];
@@ -9886,151 +10051,117 @@ static void AACPixelate(UIImageView *iv) {
 
 - (void)aacEmote:(AACEmote)kind { [self aacEmote:kind dx:(CGFloat)arc4random_uniform(12) - 6 rise:24 life:1.2]; }
 
-- (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
-    [super touchesBegan:touches withEvent:event];
-    UITouch *t = touches.anyObject;
-    if (!t) return;
-    CGPoint p = [t locationInView:self];
-    UIView *r = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 40, 40)];
-    r.center = p;
-    r.layer.cornerRadius = 20;
-    r.backgroundColor = [UIColor colorWithWhite:0.35 alpha:0.28];
-    r.userInteractionEnabled = NO;
-    r.transform = CGAffineTransformMakeScale(0.5, 0.5);
-    objc_setAssociatedObject(r, kNoTouch, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    [self addSubview:r];
-    [UIView animateWithDuration:0.5 delay:0 options:UIViewAnimationOptionCurveEaseOut animations:^{
-        r.transform = CGAffineTransformMakeScale(1.25, 1.25);
-        r.alpha = 0;
-    } completion:^(BOOL f) { [r removeFromSuperview]; }];
-}
+// ---- Chuyển động thân (chỉ dịch chuyển)
 
-// ---- Chuyển động thân
+- (void)aacShadowAir:(CGFloat)t {   // t: 0 dưới đất → 1 trên cao
+    self.shadowV.transform = CGAffineTransformMakeScale(1 - 0.4 * t, 1 - 0.4 * t);
+    self.shadowV.alpha = 1 - 0.5 * t;
+}
 
 - (void)aacHop:(CGFloat)hgt {
     UIView *b = self.body;
+    hgt = [self aacSnap:hgt];
     [UIView animateWithDuration:0.16 delay:0 options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionAllowUserInteraction animations:^{
         b.transform = CGAffineTransformMakeTranslation(0, -hgt);
-        self.shadowV.transform = CGAffineTransformMakeScale(0.7, 0.7);
-        self.shadowV.alpha = 0.6;
+        [self aacShadowAir:0.7];
     } completion:^(BOOL f) {
-        [UIView animateWithDuration:0.42 delay:0 usingSpringWithDamping:0.45 initialSpringVelocity:0.6 options:UIViewAnimationOptionAllowUserInteraction animations:^{
+        [UIView animateWithDuration:0.18 delay:0 options:UIViewAnimationOptionCurveEaseIn | UIViewAnimationOptionAllowUserInteraction animations:^{
             b.transform = CGAffineTransformIdentity;
-            self.shadowV.transform = CGAffineTransformIdentity;
-            self.shadowV.alpha = 1;
-        } completion:nil];
+            [self aacShadowAir:0];
+        } completion:^(BOOL g) { if (g) [self aacCrouch:1]; }];
     }];
 }
 
-// Nhảy cao: thu người → bật lên (dãn ra) → rơi → tiếp đất bẹp xuống → nảy về dáng cũ
+// Nhảy cao: cúi người lấy đà → bật lên → rơi → tiếp đất cúi người → đứng lại
 - (void)aacJump:(CGFloat)hgt then:(void (^)(void))done {
     UIView *b = self.body;
-    UIView *sh = self.shadowV;
     _busy = YES;
-    [UIView animateKeyframesWithDuration:0.78 delay:0 options:UIViewKeyframeAnimationOptionAllowUserInteraction | UIViewKeyframeAnimationOptionCalculationModeCubic animations:^{
-        [UIView addKeyframeWithRelativeStartTime:0 relativeDuration:0.18 animations:^{
-            b.transform = CGAffineTransformMakeScale(1.12, 0.84);
-        }];
-        [UIView addKeyframeWithRelativeStartTime:0.18 relativeDuration:0.3 animations:^{
-            b.transform = CGAffineTransformScale(CGAffineTransformMakeTranslation(0, -hgt), 0.92, 1.1);
-            sh.transform = CGAffineTransformMakeScale(0.55, 0.55);
-            sh.alpha = 0.5;
-        }];
-        [UIView addKeyframeWithRelativeStartTime:0.48 relativeDuration:0.26 animations:^{
-            b.transform = CGAffineTransformMakeScale(1.0, 1.04);
-            sh.transform = CGAffineTransformIdentity;
-            sh.alpha = 1;
-        }];
-        [UIView addKeyframeWithRelativeStartTime:0.74 relativeDuration:0.12 animations:^{
-            b.transform = CGAffineTransformMakeScale(1.14, 0.86);
-        }];
-        [UIView addKeyframeWithRelativeStartTime:0.86 relativeDuration:0.14 animations:^{
-            b.transform = CGAffineTransformIdentity;
-        }];
+    hgt = [self aacSnap:hgt];
+    [self aacCrouch:2];
+    [UIView animateWithDuration:0.22 delay:0.16 options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionAllowUserInteraction animations:^{
+        b.transform = CGAffineTransformMakeTranslation(0, -hgt);
+        [self aacShadowAir:1];
     } completion:^(BOOL f) {
-        self->_busy = NO;
-        if (done) done();
+        [UIView animateWithDuration:0.2 delay:0.02 options:UIViewAnimationOptionCurveEaseIn | UIViewAnimationOptionAllowUserInteraction animations:^{
+            b.transform = CGAffineTransformIdentity;
+            [self aacShadowAir:0];
+        } completion:^(BOOL g) {
+            [self aacCrouch:2];
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                self->_busy = NO;
+                if (done) done();
+            });
+        }];
     }];
 }
 
-// Gật gù khi buồn ngủ
-- (void)aacNod {
-    CAKeyframeAnimation *a = [CAKeyframeAnimation animationWithKeyPath:@"transform.rotation.z"];
-    double s = 0.07 * _dir;
-    a.values = @[@0, @(-s), @(-s), @0];
-    a.keyTimes = @[@0, @0.35, @0.7, @1];
-    a.duration = 1.4;
-    [self.body.layer addAnimation:a forKey:@"nod"];
-}
+// Gật gù khi buồn ngủ: cúi đầu một lúc
+- (void)aacNod { [self aacCrouch:7]; }
 
-// Ngáp: vươn người lên, mắt nhắm, há miệng
+// Ngáp: nhắm mắt, há miệng, nhô người lên một ô
 - (void)aacYawn {
     [self aacSetFace:8 ticks:14];
     UIView *b = self.body;
-    [UIView animateWithDuration:0.5 delay:0 options:UIViewAnimationOptionCurveEaseInOut | UIViewAnimationOptionAllowUserInteraction animations:^{
-        b.transform = CGAffineTransformMakeScale(0.96, 1.08);
+    CGFloat k = [self aacScale];
+    [UIView animateWithDuration:0.35 delay:0 options:UIViewAnimationOptionAllowUserInteraction animations:^{
+        b.transform = CGAffineTransformMakeTranslation(0, -k);
     } completion:^(BOOL f) {
-        [UIView animateWithDuration:0.6 delay:0.3 usingSpringWithDamping:0.7 initialSpringVelocity:0.2 options:UIViewAnimationOptionAllowUserInteraction animations:^{
+        [UIView animateWithDuration:0.35 delay:0.7 options:UIViewAnimationOptionAllowUserInteraction animations:^{
             b.transform = CGAffineTransformIdentity;
         } completion:nil];
     }];
 }
 
-// Rùng mình (giật mình, giận, khóc)
+// Rung người (giật mình, giận, khóc)
 - (void)aacShake:(CGFloat)amp times:(int)n {
     CAKeyframeAnimation *a = [CAKeyframeAnimation animationWithKeyPath:@"transform.translation.x"];
     NSMutableArray *v = [NSMutableArray arrayWithObject:@0];
-    for (int i = 0; i < n; i++) { CGFloat d = amp * (1.0 - (CGFloat)i / n); [v addObject:@(i % 2 ? d : -d)]; }
+    for (int i = 0; i < n; i++) { CGFloat d = [self aacSnap:amp * (1.0 - (CGFloat)i / n)]; [v addObject:@(i % 2 ? d : -d)]; }
     [v addObject:@0];
     a.values = v;
-    a.duration = 0.07 * (n + 1);
+    a.calculationMode = kCAAnimationDiscrete;
+    a.duration = 0.06 * (n + 1);
     [self.body.layer addAnimation:a forKey:@"shake"];
 }
 
+- (void)aacFace:(int)dir {
+    _dir = dir;
+    [self aacApplyRig];
+}
+
 - (void)aacLookAround {
-    _dir = -_dir;
-    [UIView animateWithDuration:0.18 animations:^{ [self aacApplyRig]; }];
+    [self aacFace:-_dir];
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         if (self->_held || self->_walking) return;
-        if (arc4random_uniform(2)) { self->_dir = -self->_dir; [UIView animateWithDuration:0.18 animations:^{ [self aacApplyRig]; }]; }
+        if (arc4random_uniform(2)) [self aacFace:-self->_dir];
     });
 }
 
-- (void)aacWander {
+// Bước tại chỗ: vài bước nhỏ qua lại rồi về đúng giữa
+- (void)aacTrot {
     _walking = YES;
-    CGFloat lim = MAX(0, MIN(70.0, self.bounds.size.width * 1.4));
-    CGFloat target = (_walkX == 0) ? (arc4random_uniform(2) ? lim : -lim) * (0.5 + (CGFloat)arc4random_uniform(50) / 100.0) : 0;
-    [self aacWalkTo:target steps:0];
+    CGFloat k = [self aacScale];
+    CGFloat d = (arc4random_uniform(2) ? 1 : -1) * k * 3;
+    [self aacWalkSeq:@[@(d), @(d * 2), @(d * 2), @(d), @0] at:0];
 }
 
-- (void)aacWalkTo:(CGFloat)target steps:(int)n {
-    if (_held) { _walking = NO; _step = 0; return; }
-    CGFloat d = target - _walkX;
-    if (fabs(d) < 1 || n > 20) { _walking = NO; _step = 0; [self aacRender]; return; }
-    _dir = d < 0 ? 1 : -1;   // ngựa vẽ quay mặt sang trái
+- (void)aacWalkSeq:(NSArray<NSNumber *> *)xs at:(NSUInteger)i {
+    if (_held || i >= xs.count) { _walking = NO; _step = 0; _walkX = 0; [self aacApplyRig]; [self aacRender]; return; }
+    CGFloat t = xs[i].doubleValue;
+    if (fabs(t - _walkX) > 0.1) _dir = t < _walkX ? 1 : -1;   // ngựa vẽ quay mặt sang trái
     _step = !_step;
     [self aacRender];
-    CGFloat step = MIN(fabs(d), 6.0) * (d < 0 ? -1 : 1);
-    _walkX += step;
-    UIView *b = self.body;
-    [UIView animateWithDuration:0.14 delay:0 options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionAllowUserInteraction animations:^{
-        b.transform = CGAffineTransformMakeTranslation(0, -2);
+    _walkX = t;
+    [UIView animateWithDuration:0.22 delay:0 options:UIViewAnimationOptionCurveLinear | UIViewAnimationOptionAllowUserInteraction animations:^{
         [self aacApplyRig];
-    } completion:^(BOOL f) {
-        [UIView animateWithDuration:0.12 delay:0 options:UIViewAnimationOptionCurveEaseIn | UIViewAnimationOptionAllowUserInteraction animations:^{
-            b.transform = CGAffineTransformIdentity;
-        } completion:^(BOOL g) {
-            [self aacWalkTo:target steps:n + 1];
-        }];
-    }];
+    } completion:^(BOOL f) { [self aacWalkSeq:xs at:i + 1]; }];
 }
 
 // Hào hứng: nhảy liên tục, quay qua quay lại, lấp lánh
 - (void)aacDance:(int)n {
     if (n <= 0 || _held) { _busy = NO; return; }
     [self aacSetFace:10 ticks:12];
-    _dir = -_dir;
-    [UIView animateWithDuration:0.12 animations:^{ [self aacApplyRig]; }];
+    [self aacFace:-_dir];
     [self aacEmote:AACEmoteSpark dx:(CGFloat)arc4random_uniform(30) - 15 rise:20 life:0.8];
     [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight] impactOccurred];
     [self aacJump:14 then:^{ [self aacDance:n - 1]; }];
@@ -10039,22 +10170,22 @@ static void AACPixelate(UIImageView *iv) {
 // Hành động ngẫu nhiên khi rảnh
 - (void)aacRandomAct {
     uint32_t r = arc4random_uniform(100);
-    if (r < 22 && self.wanders) { [self aacWander]; return; }
-    if (r < 38) {   // ngân nga
+    if (r < 18 && self.wanders) { [self aacTrot]; return; }
+    if (r < 36) {   // ngân nga
         [self aacSetFace:2 ticks:20];
         [self aacEmote:AACEmoteNote dx:6 rise:26 life:1.4];
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [self aacEmote:AACEmoteNote dx:-4 rise:22 life:1.2]; });
         return;
     }
-    if (r < 52) {   // suy nghĩ
+    if (r < 50) {   // suy nghĩ
         [self aacSetFace:11 ticks:20];
         [self aacEmote:AACEmoteAsk dx:4 rise:18 life:1.6];
         return;
     }
-    if (r < 66) { [self aacLookAround]; return; }
-    if (r < 80) {   // nhảy vui
+    if (r < 64) { [self aacLookAround]; return; }
+    if (r < 78) {   // nhảy vui
         [self aacSetFace:10 ticks:10];
-        [self aacJump:18 then:nil];
+        [self aacJump:16 then:nil];
         return;
     }
     if (r < 90) { [self aacYawn]; return; }
@@ -10070,7 +10201,7 @@ static void AACPixelate(UIImageView *iv) {
     _lastTap = now;
     BOOL wasSleeping = _idle > AACPET_SLEEP, wasDrowsy = _idle > AACPET_DROWSY;
     _idle = 0;
-    [self.body.layer removeAnimationForKey:@"nod"];
+    _crouch = 0;
     if (wasSleeping) {
         // đang ngủ: giật mình bật dậy, toát mồ hôi
         _taps = 0;
@@ -10143,6 +10274,7 @@ static void AACPixelate(UIImageView *iv) {
         _held = YES;
         _idle = 0;
         _faceLeft = 0;
+        _crouch = 0;
         _grab = p;
         _lastDX = 0;
         _swing = 0;
@@ -10153,10 +10285,10 @@ static void AACPixelate(UIImageView *iv) {
         [self aacEmote:AACEmoteBang dx:0 rise:16 life:0.9];
         if (wasSleeping) [self aacSetFace:3 ticks:10];
         [self aacRender];
-        [UIView animateWithDuration:0.2 delay:0 usingSpringWithDamping:0.6 initialSpringVelocity:0.5 options:UIViewAnimationOptionAllowUserInteraction animations:^{
-            b.transform = CGAffineTransformScale(CGAffineTransformMakeTranslation(0, -14), 0.96, 1.08);
-            self.shadowV.transform = CGAffineTransformMakeScale(0.6, 0.6);
-            self.shadowV.alpha = 0.5;
+        CGFloat up = [self aacSnap:14];
+        [UIView animateWithDuration:0.18 delay:0 options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionAllowUserInteraction animations:^{
+            b.transform = CGAffineTransformMakeTranslation(0, -up);
+            [self aacShadowAir:0.8];
         } completion:nil];
         return;
     }
@@ -10169,8 +10301,7 @@ static void AACPixelate(UIImageView *iv) {
         if (fabs(v) > 3) _swing = v;
         _lastDX = dx;
         if (dy < -45 && !_sweat) { _sweat = YES; [self aacEmote:AACEmoteDrop dx:-10 rise:-8 life:1.0]; }
-        CGFloat ang = MAX(-0.5, MIN(0.5, -v * 0.05));
-        b.transform = CGAffineTransformScale(CGAffineTransformRotate(CGAffineTransformMakeTranslation(dx, dy - 14), ang), 0.96, 1.08);
+        b.transform = CGAffineTransformMakeTranslation([self aacSnap:dx], [self aacSnap:dy - 14]);
         self.shadowV.transform = CGAffineTransformTranslate(CGAffineTransformMakeScale(0.6, 0.6), dx / 0.6, 0);
         return;
     }
@@ -10178,24 +10309,32 @@ static void AACPixelate(UIImageView *iv) {
         _held = NO;
         [self aacLockScroll:NO];
         BOOL dizzy = _flips >= 4;
-        // rơi xuống: bẹp khi chạm đất rồi nảy lại
-        [UIView animateKeyframesWithDuration:0.55 delay:0 options:UIViewKeyframeAnimationOptionAllowUserInteraction animations:^{
-            [UIView addKeyframeWithRelativeStartTime:0 relativeDuration:0.45 animations:^{
-                b.transform = CGAffineTransformMakeScale(0.94, 1.06);
-                self.shadowV.transform = CGAffineTransformIdentity;
-                self.shadowV.alpha = 1;
+        // rơi xuống, cúi người khi chạm đất rồi nảy nhẹ
+        CGFloat k = [self aacScale];
+        [UIView animateWithDuration:0.24 delay:0 options:UIViewAnimationOptionCurveEaseIn | UIViewAnimationOptionAllowUserInteraction animations:^{
+            b.transform = CGAffineTransformIdentity;
+            [self aacShadowAir:0];
+            self.shadowV.transform = CGAffineTransformIdentity;
+        } completion:^(BOOL f) {
+            [self aacCrouch:2];
+            [UIView animateWithDuration:0.12 delay:0.12 options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionAllowUserInteraction animations:^{
+                b.transform = CGAffineTransformMakeTranslation(0, -k * 2);
+            } completion:^(BOOL g2) {
+                [UIView animateWithDuration:0.12 delay:0 options:UIViewAnimationOptionCurveEaseIn | UIViewAnimationOptionAllowUserInteraction animations:^{
+                    b.transform = CGAffineTransformIdentity;
+                } completion:nil];
             }];
-            [UIView addKeyframeWithRelativeStartTime:0.45 relativeDuration:0.2 animations:^{ b.transform = CGAffineTransformMakeScale(1.15, 0.85); }];
-            [UIView addKeyframeWithRelativeStartTime:0.65 relativeDuration:0.35 animations:^{ b.transform = CGAffineTransformIdentity; }];
-        } completion:nil];
+        }];
         [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleSoft] impactOccurred];
         if (dizzy) {
             [self aacSetFace:6 ticks:24];
             [self aacEmote:AACEmoteSpark dx:-8 rise:12 life:1.0];
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [self aacEmote:AACEmoteSpark dx:10 rise:14 life:1.0]; });
-            CAKeyframeAnimation *a = [CAKeyframeAnimation animationWithKeyPath:@"transform.rotation.z"];
-            a.values = @[@0, @0.12, @-0.12, @0.08, @-0.08, @0];
-            a.duration = 1.0;
+            // lảo đảo: lắc ngang từng ô
+            CAKeyframeAnimation *a = [CAKeyframeAnimation animationWithKeyPath:@"transform.translation.x"];
+            a.values = @[@0, @(k * 2), @(-k * 2), @(k), @(-k), @0];
+            a.calculationMode = kCAAnimationDiscrete;
+            a.duration = 1.1;
             a.beginTime = CACurrentMediaTime() + 0.55;
             [b.layer addAnimation:a forKey:@"dizzy"];
         } else {
@@ -10213,7 +10352,64 @@ static void AACPixelate(UIImageView *iv) {
 }
 @end
 
-// ---- Trò chơi: 10 quả trứng, chọn một quả, chạm để giúp bé chui ra; bé mới thay pet ở chân trang.
+// ---- Bộ sưu tập: các bé đã mở, chạm để đặt ở chân trang
+@interface AACPetCollectionVC : AACBaseTableVC
+@property (nonatomic, copy) NSArray<NSString *> *items;
+@end
+
+@implementation AACPetCollectionVC
+- (instancetype)init { return [super initWithStyle:UITableViewStyleInsetGrouped]; }
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title = AACL(@"Bộ sưu tập");
+    self.tableView.rowHeight = 78;
+    self.items = AACPetOwned();
+}
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return 2; }
+- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s { return s == 0 ? 1 : (NSInteger)self.items.count; }
+- (NSString *)tableView:(UITableView *)tv titleForHeaderInSection:(NSInteger)s {
+    return s == 1 ? [NSString stringWithFormat:AACL(@"Đã mở %lu bé"), (unsigned long)self.items.count] : nil;
+}
+- (NSString *)tableView:(UITableView *)tv titleForFooterInSection:(NSInteger)s {
+    return s == 1 ? AACL(@"Chạm một bé để đặt ở chân trang. Mỗi ngày có 10 quả trứng mới trong mục Trò chơi.") : nil;
+}
+- (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
+    UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
+    if (ip.section == 0) {
+        c.tag = 9002;
+        c.textLabel.text = AACL(@"Mỗi ngày một bé");
+        c.detailTextLabel.text = AACL(@"Sang ngày mới, chân trang tự đổi sang một bé ngẫu nhiên trong bộ sưu tập.");
+        c.selectionStyle = UITableViewCellSelectionStyleNone;
+        UISwitch *sw = [UISwitch new];
+        sw.on = [NSUserDefaults.standardUserDefaults boolForKey:kPetDailyKey];
+        [sw addTarget:self action:@selector(aacDaily:) forControlEvents:UIControlEventValueChanged];
+        c.accessoryView = sw;
+        return c;
+    }
+    AACPetSpec s = AACPetFromKey(self.items[(NSUInteger)ip.row]);
+    c.tag = 9002;
+    c.imageView.image = AACPetThumb(s, AACSnapCell(1.7, AACScreenScale(tv)), 0);
+    c.imageView.layer.magnificationFilter = kCAFilterNearest;
+    c.textLabel.text = AACPetName(s);
+    c.detailTextLabel.text = AACPetAccName(s.acc);
+    BOOL cur = [AACPetKey(AACPetCurrent()) isEqualToString:self.items[(NSUInteger)ip.row]];
+    c.accessoryType = cur ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
+    return c;
+}
+- (void)aacDaily:(UISwitch *)sw {
+    [NSUserDefaults.standardUserDefaults setBool:sw.isOn forKey:kPetDailyKey];
+    [NSUserDefaults.standardUserDefaults setInteger:AACToday() forKey:kPetDailyDay];
+}
+- (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
+    [tv deselectRowAtIndexPath:ip animated:YES];
+    if (ip.section != 1) return;
+    AACPetSave(AACPetFromKey(self.items[(NSUInteger)ip.row]));
+    [[UISelectionFeedbackGenerator new] selectionChanged];
+    [tv reloadSections:[NSIndexSet indexSetWithIndex:1] withRowAnimation:UITableViewRowAnimationNone];
+}
+@end
+
+// ---- Trò chơi: mỗi ngày 10 quả trứng (bé cũ + bé mới, vị trí xáo trộn), chọn một quả, chạm để giúp bé chui ra.
 @interface AACEggGameVC : AACBaseTableVC
 @end
 
@@ -10221,12 +10417,15 @@ static void AACPixelate(UIImageView *iv) {
     UIView *_stage;
     UILabel *_pill, *_titleL, *_subL, *_hintL, *_nameL;
     NSMutableArray<UIButton *> *_eggs;
+    NSMutableArray<UIImageView *> *_eggImgs;
     UIImageView *_big;
+    UIView *_bigShadow;
     UIView *_dots[3];
     UIView *_glow;
     AACPetView *_pet;
     UIButton *_again;
-    int _state, _chosen, _taps, _spots[10];
+    NSArray<NSString *> *_specs;
+    int _state, _chosen, _taps, _spots[10], _slot[10];
 }
 
 - (instancetype)init { return [super initWithStyle:UITableViewStyleInsetGrouped]; }
@@ -10235,6 +10434,7 @@ static void AACPixelate(UIImageView *iv) {
 
 - (NSUInteger)aacUsed { return (NSUInteger)[NSUserDefaults.standardUserDefaults integerForKey:kEggUsedKey] & 0x3FF; }
 - (int)aacLeft { int n = 0; NSUInteger u = [self aacUsed]; for (int i = 0; i < 10; i++) if (!((u >> i) & 1)) n++; return n; }
+- (CGFloat)aacCell:(CGFloat)want { return AACSnapCell(want, AACScreenScale(self.view)); }
 
 - (UILabel *)aacLabel:(UIFont *)f color:(UIColor *)c {
     UILabel *l = [UILabel new];
@@ -10246,18 +10446,31 @@ static void AACPixelate(UIImageView *iv) {
     return l;
 }
 
+- (UIView *)aacShadow {
+    UIView *v = [UIView new];
+    v.backgroundColor = [UIColor colorWithWhite:0 alpha:0.08];
+    v.userInteractionEnabled = NO;
+    objc_setAssociatedObject(v, kNoTouch, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    return v;
+}
+
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title = AACL(@"Trò chơi");
     self.tableView.scrollEnabled = NO;
+    self.navigationItem.rightBarButtonItem = AACGlassItem(AACCircleButton(@"square.grid.2x2.fill", self, @selector(aacOpenCollection)));
     _stage = [UIView new];
     self.tableView.backgroundView = _stage;
-    _pill = [self aacLabel:AACRoundedFont(12.5, UIFontWeightBold) color:UIColor.secondaryLabelColor];
+    _specs = AACEggDailySpecs();
+    NSInteger day = AACToday();
+    for (int i = 0; i < 10; i++) _spots[i] = 1 + (int)((day * 7 + i * 13) % 31);
+    [self aacShuffleSlots];
+    _pill = [self aacLabel:AACRoundedFont(13, UIFontWeightBold) color:UIColor.labelColor];
     _pill.backgroundColor = AACChipColor();
-    _pill.layer.cornerRadius = 12;
+    _pill.layer.cornerRadius = 15;
     _pill.layer.masksToBounds = YES;
-    _titleL = [self aacLabel:AACRoundedFont(26, UIFontWeightBold) color:UIColor.labelColor];
-    _subL = [self aacLabel:[UIFont systemFontOfSize:14] color:UIColor.secondaryLabelColor];
+    _titleL = [self aacLabel:AACRoundedFont(28, UIFontWeightHeavy) color:UIColor.labelColor];
+    _subL = [self aacLabel:[UIFont systemFontOfSize:15] color:UIColor.secondaryLabelColor];
     _hintL = [self aacLabel:[UIFont systemFontOfSize:13] color:UIColor.secondaryLabelColor];
     _nameL = [self aacLabel:AACRoundedFont(20, UIFontWeightBold) color:UIColor.labelColor];
     _glow = [UIView new];
@@ -10266,21 +10479,29 @@ static void AACPixelate(UIImageView *iv) {
     objc_setAssociatedObject(_glow, kNoTouch, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     [_stage addSubview:_glow];
     _eggs = [NSMutableArray array];
+    _eggImgs = [NSMutableArray array];
     for (int i = 0; i < 10; i++) {
-        _spots[i] = 1 + (int)arc4random_uniform(31);
         UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
         b.tag = i;
-        AACPixelate(b.imageView);
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-        b.adjustsImageWhenHighlighted = NO;
-#pragma clang diagnostic pop
+        UIView *sh = [self aacShadow];
+        sh.tag = 77;
+        [b addSubview:sh];
+        UIImageView *iv = [UIImageView new];
+        AACPixelate(iv);
+        iv.contentMode = UIViewContentModeScaleToFill;
+        iv.userInteractionEnabled = NO;
+        [b addSubview:iv];
         [b addTarget:self action:@selector(aacPick:) forControlEvents:UIControlEventTouchUpInside];
         [_stage addSubview:b];
         [_eggs addObject:b];
+        [_eggImgs addObject:iv];
     }
+    _bigShadow = [self aacShadow];
+    _bigShadow.hidden = YES;
+    [_stage addSubview:_bigShadow];
     _big = [UIImageView new];
     AACPixelate(_big);
+    _big.contentMode = UIViewContentModeScaleToFill;
     _big.userInteractionEnabled = YES;
     _big.hidden = YES;
     [_big addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(aacCrack)]];
@@ -10291,6 +10512,7 @@ static void AACPixelate(UIImageView *iv) {
         [_stage addSubview:_dots[i]];
     }
     _pet = [AACPetView new];
+    _pet.cell = 5;
     _pet.hidden = YES;
     [_stage addSubview:_pet];
     _again = [UIButton buttonWithType:UIButtonTypeSystem];
@@ -10304,16 +10526,53 @@ static void AACPixelate(UIImageView *iv) {
     [self aacShowChoose:NO];
 }
 
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    // qua ngày mới khi đang mở: nạp lứa trứng mới
+    if (_state == 0 && [NSUserDefaults.standardUserDefaults integerForKey:kEggDayKey] != AACToday()) {
+        _specs = AACEggDailySpecs();
+        [self aacShuffleSlots];
+        [self aacShowChoose:NO];
+    }
+}
+
+// Mỗi lần mở: xáo vị trí 10 quả trứng
+- (void)aacShuffleSlots {
+    for (int i = 0; i < 10; i++) _slot[i] = i;
+    for (int i = 9; i > 0; i--) { int j = (int)arc4random_uniform((uint32_t)(i + 1)); int t = _slot[i]; _slot[i] = _slot[j]; _slot[j] = t; }
+}
+
+- (void)aacOpenCollection { [self.navigationController pushViewController:[AACPetCollectionVC new] animated:YES]; }
+
+// Trứng 16×20 ô, mỗi ô 3 điểm (khớp điểm ảnh) như ổ trứng 3 – 4 – 3
 - (CGRect)aacEggFrame:(int)i in:(CGSize)s {
-    // 3 – 4 – 3 như trong ổ
     static const int row[10] = {0, 0, 0, 1, 1, 1, 1, 2, 2, 2}, col[10] = {0, 1, 2, 0, 1, 2, 3, 0, 1, 2};
-    // trứng to: 4 quả/hàng vừa khít chiều ngang, tỉ lệ 4:5 theo lưới 16×20
-    CGFloat ew = floor(MIN(80.0, (s.width - 40 - 3 * 12) / 4) / 4) * 4, eh = ew * 1.25;
-    CGFloat gx = MIN(22.0, (s.width - 4 * ew - 40) / 3), gy = 14;
+    CGFloat k = [self aacCell:3];
+    CGFloat ew = AACEGG_W * k, eh = AACEGG_H * k;
+    CGFloat dx = MIN(95.0, (s.width - ew - 32) / 3), dy = eh + 50;
+    CGFloat midY = MAX(self.tableView.adjustedContentInset.top + 230 + dy, s.height * 0.57);
     int n = row[i] == 1 ? 4 : 3;
-    CGFloat rowW = n * ew + (n - 1) * gx;
-    CGFloat top = MAX(self.tableView.adjustedContentInset.top + 150, (s.height - 3 * eh - 2 * gy) * 0.5 + 20);
-    return CGRectMake((s.width - rowW) / 2 + col[i] * (ew + gx), top + row[i] * (eh + gy), ew, eh);
+    CGFloat cx = s.width / 2 + (col[i] - (n - 1) / 2.0) * dx;
+    CGFloat cy = midY + (row[i] - 1) * dy;
+    CGFloat sc = AACScreenScale(self.view);
+    return CGRectMake(round((cx - ew / 2) * sc) / sc, round((cy - eh / 2) * sc) / sc, ew, eh + 12);
+}
+
+- (void)aacLayoutEgg:(UIButton *)b frame:(CGRect)f {
+    b.frame = f;
+    UIImageView *iv = _eggImgs[(NSUInteger)b.tag];
+    CGFloat eh = f.size.height - 12;
+    iv.frame = CGRectMake(0, 0, f.size.width, eh);
+    UIView *sh = [b viewWithTag:77];
+    sh.frame = CGRectMake(f.size.width * 0.12, eh - 2, f.size.width * 0.76, 9);
+    sh.layer.cornerRadius = 4.5;
+}
+
+- (CGRect)aacBigFrame:(CGSize)s {
+    CGFloat k = [self aacCell:8];
+    CGFloat bw = AACEGG_W * k, bh = AACEGG_H * k, cy = s.height * 0.52;
+    CGFloat sc = AACScreenScale(self.view);
+    return CGRectMake(round((s.width - bw) / 2 * sc) / sc, round((cy - bh / 2) * sc) / sc, bw, bh);
 }
 
 - (void)viewDidLayoutSubviews {
@@ -10321,19 +10580,21 @@ static void AACPixelate(UIImageView *iv) {
     CGSize s = _stage.bounds.size;
     if (s.width < 10) return;
     CGFloat top = self.tableView.adjustedContentInset.top;
-    CGSize ps = [_pill sizeThatFits:CGSizeMake(200, 24)];
-    _pill.frame = CGRectMake(20, top + 8, ps.width + 22, 24);
-    _titleL.frame = CGRectMake(24, top + 44, s.width - 48, 64);
-    _subL.frame = CGRectMake(32, CGRectGetMaxY(_titleL.frame), s.width - 64, 40);
-    if (_state == 0) for (int i = 0; i < 10; i++) _eggs[(NSUInteger)i].frame = [self aacEggFrame:i in:s];
-    CGFloat bw = 176, bh = 220, cy = s.height * 0.50;
-    if (_state == 1 && CGAffineTransformIsIdentity(_big.transform)) _big.frame = CGRectMake((s.width - bw) / 2, cy - bh / 2, bw, bh);
-    for (int i = 0; i < 3; i++) _dots[i].frame = CGRectMake(s.width / 2 - 26 + i * 18, cy + bh / 2 + 26, 14, 8);
-    _hintL.frame = CGRectMake(32, cy + bh / 2 + 44, s.width - 64, 40);
-    CGFloat gs = MIN(s.width * 0.72, 300.0);
+    CGSize ps = [_pill sizeThatFits:CGSizeMake(220, 30)];
+    _pill.frame = CGRectMake(20, top + 6, ps.width + 28, 30);
+    _titleL.frame = CGRectMake(24, top + 52, s.width - 48, 76);
+    _subL.frame = CGRectMake(36, CGRectGetMaxY(_titleL.frame) + 2, s.width - 72, 44);
+    if (_state == 0) for (int i = 0; i < 10; i++) [self aacLayoutEgg:_eggs[(NSUInteger)i] frame:[self aacEggFrame:_slot[i] in:s]];
+    CGRect bf = [self aacBigFrame:s];
+    if (_state == 1 && CGAffineTransformIsIdentity(_big.transform)) _big.frame = bf;
+    _bigShadow.frame = CGRectMake(CGRectGetMidX(bf) - bf.size.width * 0.38, CGRectGetMaxY(bf) - 6, bf.size.width * 0.76, 16);
+    _bigShadow.layer.cornerRadius = 8;
+    for (int i = 0; i < 3; i++) _dots[i].frame = CGRectMake(s.width / 2 - 26 + i * 18, CGRectGetMaxY(bf) + 30, 14, 8);
+    _hintL.frame = CGRectMake(32, CGRectGetMaxY(bf) + 48, s.width - 64, 40);
+    CGFloat gs = MIN(s.width * 0.78, 320.0), cy = CGRectGetMidY(bf);
     _glow.frame = CGRectMake((s.width - gs) / 2, cy - gs / 2, gs, gs);
     _glow.layer.cornerRadius = gs / 2;
-    _pet.frame = CGRectMake((s.width - 160) / 2, cy - 104, 160, 184);
+    _pet.frame = CGRectMake((s.width - 200) / 2, cy - 110, 200, 200);
     _nameL.frame = CGRectMake(24, cy + gs / 2 + 4, s.width - 48, 28);
     _again.frame = CGRectMake(32, s.height - self.tableView.adjustedContentInset.bottom - 76, s.width - 64, 50);
 }
@@ -10352,11 +10613,12 @@ static void AACPixelate(UIImageView *iv) {
     _taps = 0;
     NSUInteger used = [self aacUsed];
     int left = [self aacLeft];
-    _titleL.text = left ? AACL(@"Chọn một quả trứng") : AACL(@"Hết trứng rồi");
-    _subL.text = left ? AACL(@"Mỗi quả nở ra một bé ngựa có hình dạng khác nhau. Bé mới sẽ thay pet ở chân trang.")
-                      : AACL(@"Ấp lứa trứng mới để tiếp tục.");
+    _titleL.text = left ? AACL(@"Chọn một quả trứng") : AACL(@"Hết trứng hôm nay");
+    _subL.text = left ? AACL(@"Mỗi quả là một bé ngựa, có bé mới và bé đã gặp. Ngày mai sẽ có lứa trứng khác.")
+                      : AACL(@"Ngày mai sẽ có 10 quả trứng mới. Xem các bé đã mở trong Bộ sưu tập.");
     [self aacSetPill];
     _big.hidden = YES;
+    _bigShadow.hidden = YES;
     _big.transform = CGAffineTransformIdentity;
     [_big.layer removeAllAnimations];
     _pet.hidden = YES;
@@ -10364,21 +10626,22 @@ static void AACPixelate(UIImageView *iv) {
     _hintL.alpha = 0;
     for (int i = 0; i < 3; i++) _dots[i].alpha = 0;
     _again.hidden = left > 0;
-    [_again setTitle:AACL(@"Ấp lứa trứng mới") forState:UIControlStateNormal];
+    [_again setTitle:AACL(@"Bộ sưu tập") forState:UIControlStateNormal];
     [UIView animateWithDuration:anim ? 0.3 : 0 animations:^{ self->_glow.alpha = 0; }];
     CGSize s = _stage.bounds.size;
     for (int i = 0; i < 10; i++) {
         UIButton *b = _eggs[(NSUInteger)i];
+        UIImageView *iv = _eggImgs[(NSUInteger)i];
         BOOL u = (used >> i) & 1;
-        [b setImage:AACEggImage(u ? 2 : 0, _spots[i]) forState:UIControlStateNormal];
+        iv.image = AACEggImage(u ? 2 : 0, _spots[i]);
         b.enabled = !u;
         b.hidden = NO;
-        if (s.width > 10) b.frame = [self aacEggFrame:i in:s];
-        CGFloat a = u ? 0.25 : 1;
+        if (s.width > 10) [self aacLayoutEgg:b frame:[self aacEggFrame:_slot[i] in:s]];
+        CGFloat a = u ? 0.22 : 1;
         if (anim) {
             b.alpha = 0;
-            b.transform = CGAffineTransformMakeScale(0.5, 0.5);
-            [UIView animateWithDuration:0.5 delay:0.03 * i usingSpringWithDamping:0.6 initialSpringVelocity:0.6 options:UIViewAnimationOptionAllowUserInteraction animations:^{
+            b.transform = CGAffineTransformMakeTranslation(0, 24);
+            [UIView animateWithDuration:0.45 delay:0.03 * i usingSpringWithDamping:0.7 initialSpringVelocity:0.5 options:UIViewAnimationOptionAllowUserInteraction animations:^{
                 b.alpha = a;
                 b.transform = CGAffineTransformIdentity;
             } completion:nil];
@@ -10386,19 +10649,23 @@ static void AACPixelate(UIImageView *iv) {
             b.alpha = a;
             b.transform = CGAffineTransformIdentity;
         }
-        if (!u) [self aacWobble:b.layer delay:(double)arc4random_uniform(30) / 10.0 strong:NO];
+        [iv.layer removeAnimationForKey:@"wiggle"];
+        if (!u) [self aacWiggle:iv.layer delay:(double)arc4random_uniform(30) / 10.0 strong:NO];
     }
 }
 
-- (void)aacWobble:(CALayer *)l delay:(double)d strong:(BOOL)strong {
-    CAKeyframeAnimation *a = [CAKeyframeAnimation animationWithKeyPath:@"transform.rotation.z"];
-    double k = strong ? 0.12 : 0.06;
-    a.values = @[@0, @(-k), @(k), @(-k * 0.6), @(k * 0.4), @0, @0];
-    a.keyTimes = @[@0, @0.08, @0.16, @0.24, @0.32, @0.4, @1];
+// Lắc lư bằng cách dịch ngang từng nấc (không xoay → trứng pixel không bị méo)
+- (void)aacWiggle:(CALayer *)l delay:(double)d strong:(BOOL)strong {
+    CGFloat sc = AACScreenScale(self.view);
+    CGFloat k = strong ? round(4 * sc) / sc : round(2 * sc) / sc;
+    CAKeyframeAnimation *a = [CAKeyframeAnimation animationWithKeyPath:@"transform.translation.x"];
+    a.values = @[@0, @(-k), @(k), @(-k), @(k), @0, @0];
+    a.keyTimes = @[@0, @0.06, @0.12, @0.18, @0.24, @0.3, @1];
+    a.calculationMode = kCAAnimationDiscrete;
     a.duration = strong ? 1.4 : 3.2;
     a.repeatCount = HUGE_VALF;
     a.beginTime = CACurrentMediaTime() + d;
-    [l addAnimation:a forKey:@"wobble"];
+    [l addAnimation:a forKey:@"wiggle"];
 }
 
 - (void)aacPick:(UIButton *)b {
@@ -10408,21 +10675,26 @@ static void AACPixelate(UIImageView *iv) {
     _taps = 0;
     [[UISelectionFeedbackGenerator new] selectionChanged];
     for (UIButton *e in _eggs) {
-        [e.layer removeAnimationForKey:@"wobble"];
-        [UIView animateWithDuration:0.3 animations:^{
+        [_eggImgs[(NSUInteger)e.tag].layer removeAnimationForKey:@"wiggle"];
+        [UIView animateWithDuration:0.25 animations:^{
             e.alpha = 0;
-            e.transform = CGAffineTransformMakeScale(e == b ? 1.4 : 0.6, e == b ? 1.4 : 0.6);
+            e.transform = CGAffineTransformMakeTranslation(0, e == b ? 0 : 20);
         } completion:^(BOOL f) { e.hidden = YES; }];
     }
     CGSize s = _stage.bounds.size;
-    CGFloat bw = 176, bh = 220, cy = s.height * 0.50;
+    CGRect bf = [self aacBigFrame:s];
     _big.image = AACEggImage(0, _spots[_chosen]);
-    _big.frame = b.frame;
+    _big.frame = bf;
     _big.hidden = NO;
-    _big.alpha = 1;
-    [UIView animateWithDuration:0.55 delay:0 usingSpringWithDamping:0.72 initialSpringVelocity:0.4 options:0 animations:^{
-        self->_big.frame = CGRectMake((s.width - bw) / 2, cy - bh / 2, bw, bh);
-    } completion:^(BOOL f) { [self aacWobble:self->_big.layer delay:0.2 strong:YES]; }];
+    _big.alpha = 0;
+    _big.transform = CGAffineTransformMakeTranslation(0, 30);
+    _bigShadow.hidden = NO;
+    _bigShadow.alpha = 0;
+    [UIView animateWithDuration:0.45 delay:0.1 usingSpringWithDamping:0.75 initialSpringVelocity:0.4 options:0 animations:^{
+        self->_big.alpha = 1;
+        self->_big.transform = CGAffineTransformIdentity;
+        self->_bigShadow.alpha = 1;
+    } completion:^(BOOL f) { [self aacWiggle:self->_big.layer delay:0.2 strong:YES]; }];
     [UIView transitionWithView:_titleL duration:0.25 options:UIViewAnimationOptionTransitionCrossDissolve animations:^{
         self->_titleL.text = AACL(@"Nó đang động đậy…");
         self->_subL.text = nil;
@@ -10440,8 +10712,10 @@ static void AACPixelate(UIImageView *iv) {
     _taps++;
     [self aacSetDots:_taps];
     [[[UIImpactFeedbackGenerator alloc] initWithStyle:_taps >= 3 ? UIImpactFeedbackStyleHeavy : UIImpactFeedbackStyleMedium] impactOccurred];
+    CGFloat sc = AACScreenScale(self.view), k = round(6 * sc) / sc;
     CAKeyframeAnimation *sh = [CAKeyframeAnimation animationWithKeyPath:@"transform.translation.x"];
-    sh.values = @[@0, @-7, @7, @-5, @5, @0];
+    sh.values = @[@0, @(-k), @(k), @(-k), @(k), @0];
+    sh.calculationMode = kCAAnimationDiscrete;
     sh.duration = 0.3;
     [_big.layer addAnimation:sh forKey:@"shake"];
     if (_taps < 3) {
@@ -10464,7 +10738,6 @@ static void AACPixelate(UIImageView *iv) {
         CGFloat r = d * (0.6 + (CGFloat)arc4random_uniform(40) / 100.0);
         [UIView animateWithDuration:0.7 delay:0 options:UIViewAnimationOptionCurveEaseOut animations:^{
             p.center = CGPointMake(c.x + cos(ang) * r, c.y + sin(ang) * r);
-            p.transform = CGAffineTransformMakeRotation((CGFloat)ang);
             p.alpha = 0;
         } completion:^(BOOL f) { [p removeFromSuperview]; }];
     }
@@ -10472,60 +10745,63 @@ static void AACPixelate(UIImageView *iv) {
 
 - (void)aacHatch {
     _state = 2;
-    AACPetSpec ns = AACPetRandomNew();
+    AACPetSpec ns = AACPetFromKey(_chosen < (int)_specs.count ? _specs[(NSUInteger)_chosen] : nil);
     NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
     [d setInteger:(NSInteger)([self aacUsed] | (1u << _chosen)) forKey:kEggUsedKey];
+    BOOL isNew = AACPetAddOwned(ns);
     [_big.layer removeAllAnimations];
     CGPoint c = _big.center;
-    [self aacBurst:c color:AACHexColor(0xF7F0DC, 1) count:14 dist:110 size:9];
-    [self aacBurst:c color:AACHexColor(0xDCCFAE, 1) count:8 dist:80 size:7];
-    [UIView animateWithDuration:0.25 animations:^{
-        self->_big.transform = CGAffineTransformMakeScale(1.25, 1.25);
+    CGFloat sc = AACScreenScale(self.view);
+    CGFloat px = round(8 * sc) / sc;
+    [self aacBurst:c color:AACHexColor(0xF7F0DC, 1) count:14 dist:120 size:px * 1.5];
+    [self aacBurst:c color:AACHexColor(0xDCCFAE, 1) count:8 dist:90 size:px];
+    [UIView animateWithDuration:0.22 animations:^{
         self->_big.alpha = 0;
+        self->_bigShadow.alpha = 0;
         self->_hintL.alpha = 0;
         for (int i = 0; i < 3; i++) self->_dots[i].alpha = 0;
-    } completion:^(BOOL f) { self->_big.hidden = YES; }];
+    } completion:^(BOOL f) { self->_big.hidden = YES; self->_bigShadow.hidden = YES; }];
     [[UINotificationFeedbackGenerator new] notificationOccurred:UINotificationFeedbackTypeSuccess];
-    _glow.backgroundColor = AACHexColor(kAACPetPal[ns.pal][0], 0.32);
+    _glow.backgroundColor = AACHexColor(kAACPetPal[ns.pal][0], 0.30);
     _glow.transform = CGAffineTransformMakeScale(0.2, 0.2);
     _pet.followCurrent = NO;
     _pet.spec = ns;
     _pet.hidden = NO;
     _pet.alpha = 0;
-    _pet.transform = CGAffineTransformMakeScale(0.3, 0.3);
-    [UIView animateWithDuration:0.7 delay:0.1 usingSpringWithDamping:0.55 initialSpringVelocity:0.7 options:UIViewAnimationOptionAllowUserInteraction animations:^{
+    _pet.transform = CGAffineTransformMakeTranslation(0, 24);
+    [UIView animateWithDuration:0.6 delay:0.1 usingSpringWithDamping:0.6 initialSpringVelocity:0.6 options:UIViewAnimationOptionAllowUserInteraction animations:^{
         self->_glow.alpha = 1;
         self->_glow.transform = CGAffineTransformIdentity;
         self->_pet.alpha = 1;
         self->_pet.transform = CGAffineTransformIdentity;
     } completion:^(BOOL f) { [self->_pet celebrate]; }];
-    [self aacBurst:c color:[UIColor colorWithRed:1 green:0.8 blue:0.25 alpha:1] count:10 dist:150 size:5];
+    [self aacBurst:c color:[UIColor colorWithRed:1 green:0.8 blue:0.25 alpha:1] count:10 dist:160 size:px * 0.75];
     AACPetSave(ns);
     NSString *acc = AACPetAccName(ns.acc);
     [UIView transitionWithView:_titleL duration:0.3 options:UIViewAnimationOptionTransitionCrossDissolve animations:^{
-        self->_titleL.text = AACL(@"Chúc mừng!");
-        self->_subL.text = AACL(@"Bé mới đã thay pet ở chân trang. Chạm, giữ hoặc chạm liên tục để chơi với bé.");
+        self->_titleL.text = isNew ? AACL(@"Bé mới!") : AACL(@"Gặp lại bạn cũ!");
+        self->_subL.text = isNew ? AACL(@"Đã thêm vào Bộ sưu tập và đặt ở chân trang. Chạm, giữ hoặc chạm liên tục để chơi với bé.")
+                                 : AACL(@"Bé đã có trong Bộ sưu tập, giờ đang ở chân trang.");
     } completion:nil];
     _nameL.text = acc ? [NSString stringWithFormat:@"%@ · %@", AACPetName(ns), acc] : AACPetName(ns);
     [UIView animateWithDuration:0.35 delay:0.45 options:0 animations:^{ self->_nameL.alpha = 1; } completion:nil];
     [self aacSetPill];
-    [_again setTitle:([self aacLeft] ? AACL(@"Chọn quả khác") : AACL(@"Ấp lứa trứng mới")) forState:UIControlStateNormal];
+    [_again setTitle:([self aacLeft] ? AACL(@"Chọn quả khác") : AACL(@"Bộ sưu tập")) forState:UIControlStateNormal];
     _again.hidden = NO;
     _again.alpha = 0;
     [UIView animateWithDuration:0.3 delay:0.6 options:UIViewAnimationOptionAllowUserInteraction animations:^{ self->_again.alpha = 1; } completion:nil];
 }
 
 - (void)aacAgain {
-    if ([self aacLeft] == 0) {
-        [NSUserDefaults.standardUserDefaults setInteger:0 forKey:kEggUsedKey];
-        for (int i = 0; i < 10; i++) _spots[i] = 1 + (int)arc4random_uniform(31);
-    }
+    if ([self aacLeft] == 0) { [self aacOpenCollection]; if (_state == 2) [self aacShowChoose:NO]; return; }
     [[UISelectionFeedbackGenerator new] selectionChanged];
     [UIView animateWithDuration:0.2 animations:^{ self->_pet.alpha = 0; self->_nameL.alpha = 0; } completion:^(BOOL f) {
+        [self aacShuffleSlots];
         [self aacShowChoose:YES];
     }];
 }
 @end
+
 
 @interface AACSettingsVC : AACBaseTableVC <UIColorPickerViewControllerDelegate, UIDocumentPickerDelegate>
 @property (nonatomic) BOOL aacPickDict;
@@ -10625,9 +10901,11 @@ static void AACPixelate(UIImageView *iv) {
 - (void)buildAuthorFooter {
     UIView *box = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, 150)];
     // Pet tương tác phía trên dòng giới thiệu (đổi bé khác trong mục Trò chơi)
-    AACPetView *pet = [[AACPetView alloc] initWithFrame:CGRectMake(0, 0, 64, 76)];
+    AACPetDailyRotate();
+    AACPetView *pet = [[AACPetView alloc] initWithFrame:CGRectMake(0, 0, 64, 70)];
     pet.followCurrent = YES;
     pet.wanders = YES;
+    pet.cell = 1.7;   // ≈ cỡ pet của Rex; làm tròn theo điểm ảnh màn hình
     pet.translatesAutoresizingMaskIntoConstraints = NO;
     [box addSubview:pet];
     UILabel *a = [UILabel new];
@@ -10642,7 +10920,7 @@ static void AACPixelate(UIImageView *iv) {
         [pet.centerXAnchor constraintEqualToAnchor:box.centerXAnchor],
         [pet.topAnchor constraintEqualToAnchor:box.topAnchor constant:18],
         [pet.widthAnchor constraintEqualToConstant:64],
-        [pet.heightAnchor constraintEqualToConstant:76],
+        [pet.heightAnchor constraintEqualToConstant:70],
         [a.centerXAnchor constraintEqualToAnchor:box.centerXAnchor],
         [a.topAnchor constraintEqualToAnchor:pet.bottomAnchor constant:8],
         [a.leadingAnchor constraintGreaterThanOrEqualToAnchor:box.leadingAnchor constant:24],
