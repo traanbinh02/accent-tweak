@@ -7210,7 +7210,36 @@ static UIView *AACCardBG(UIColor *c, BOOL top, BOOL bot) {
     return v;
 }
 
+// Phông chữ của ô theo Kiểu chữ Accent: áp ngay khi tạo ô để chiều cao tự tính khớp với chữ (trước đây đổi phông lúc hiển thị
+// nên ô cao dư, khoảng trống lớn khi dùng Google Sans Flex / Plus Jakarta Sans)
+static void AACStyleCellFonts(UITableViewCell *cell) {
+    if (cell.tag == 9002) {
+        cell.textLabel.font = AACRoundedFont(17, UIFontWeightBold);
+        cell.detailTextLabel.font = AACDescFont(12.5);
+        cell.detailTextLabel.textColor = UIColor.secondaryLabelColor;
+        cell.detailTextLabel.numberOfLines = 0;
+    } else if (cell.tag != 9001) {
+        cell.textLabel.font = AACRoundedFont(17, UIFontWeightBold);
+        cell.detailTextLabel.font = AACRoundedFont(15, UIFontWeightSemibold);
+    }
+}
+
+@interface AACCellStyleProxy : NSObject <UITableViewDataSource>
+@property (nonatomic, weak) id<UITableViewDataSource> target;
+@end
+@implementation AACCellStyleProxy
+- (BOOL)respondsToSelector:(SEL)sel { return [super respondsToSelector:sel] || [(NSObject *)self.target respondsToSelector:sel]; }
+- (id)forwardingTargetForSelector:(SEL)sel { return self.target; }
+- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s { return [self.target tableView:tv numberOfRowsInSection:s]; }
+- (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
+    UITableViewCell *c = [self.target tableView:tv cellForRowAtIndexPath:ip];
+    if (c) AACStyleCellFonts(c);
+    return c ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+}
+@end
+
 @interface AACBaseTableVC : UITableViewController <UIGestureRecognizerDelegate, UIPopoverPresentationControllerDelegate>
+@property (nonatomic, strong) AACCellStyleProxy *aacStyleProxy;
 - (UIView *)aacAccessoryInfo:(NSString *)info preview:(NSInteger)pv control:(UIView *)ctl;
 - (void)aacShowInfo:(UIButton *)b;
 @end
@@ -7224,6 +7253,9 @@ static UIView *AACCardBG(UIColor *c, BOOL top, BOOL bot) {
     self.tableView.separatorColor = AACSepColor();
     self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(aacPanelFontReady) name:kAACPanelFontReady object:nil];
+    self.aacStyleProxy = [AACCellStyleProxy new];
+    self.aacStyleProxy.target = self;
+    self.tableView.dataSource = self.aacStyleProxy;
     self.tableView.estimatedSectionHeaderHeight = 28;
     self.tableView.estimatedSectionFooterHeight = 8;
     if ([self.tableView respondsToSelector:@selector(setSectionHeaderTopPadding:)])   // iOS 15+
@@ -7262,15 +7294,7 @@ static UIView *AACCardBG(UIColor *c, BOOL top, BOOL bot) {
     cell.backgroundColor = UIColor.clearColor;
     cell.backgroundView = AACCardBG(AACCardColor(), top, bot);
     cell.selectedBackgroundView = AACCardBG(AACChipColor(), top, bot);
-    if (cell.tag == 9002) {
-        cell.textLabel.font = AACRoundedFont(17, UIFontWeightBold);
-        cell.detailTextLabel.font = AACDescFont(12.5);
-        cell.detailTextLabel.textColor = UIColor.secondaryLabelColor;
-        cell.detailTextLabel.numberOfLines = 0;
-    } else if (cell.tag != 9001) {
-        cell.textLabel.font = AACRoundedFont(17, UIFontWeightBold);
-        cell.detailTextLabel.font = AACRoundedFont(15, UIFontWeightSemibold);
-    }
+    AACStyleCellFonts(cell);
     AACTintSwitches(cell.contentView);
     if (cell.accessoryView) AACTintSwitches(cell.accessoryView);
 }
@@ -8134,13 +8158,16 @@ static void AACFontDeleteFamily(AACFontFamily *fam) {
         [[UIColor.labelColor colorWithAlphaComponent:(major ? 0.55 : 0.32) * fade] setFill];
         CGContextFillRect(ctx, CGRectMake(round(x * 2) / 2 - w / 2, mid - h / 2, w, h));
     }
-    // Mốc mặc định: chấm nhỏ phía trên vạch
-    if ([self aacHasDef]) {
-        CGFloat dx = cx + ((self.defaultValue - self.minValue) / st - pos) * sp;
+    // Mốc mặc định: chấm nhỏ ngay trên đầu vạch của nó, cùng trục với vạch; khi kim tới mốc thì kim che hẳn chấm
+    if ([self aacHasDef] && !_atDef) {
+        NSInteger di = lround((self.defaultValue - self.minValue) / st);
+        CGFloat dx = cx + (di - pos) * sp;
         if (dx > -4 && dx < s.width + 4) {
             CGFloat fade = 1 - MIN(1, fabs(dx - cx) / (s.width / 2)) * 0.6;
-            [[UIColor.labelColor colorWithAlphaComponent:(_atDef ? 1 : 0.6) * fade] setFill];
-            CGContextFillEllipseInRect(ctx, CGRectMake(dx - 3, 1, 6, 6));
+            CGFloat th = di % 5 == 0 ? 17 : 11, d = 3.5;
+            CGFloat tx = round(dx * 2) / 2;
+            [[UIColor.labelColor colorWithAlphaComponent:0.55 * fade] setFill];
+            CGContextFillEllipseInRect(ctx, CGRectMake(tx - d / 2, mid - th / 2 - 2 - d, d, d));
         }
     }
     // Kim
@@ -10413,7 +10440,7 @@ static UIFont *AACSysFont(CGFloat size, UIFontWeight w);
     [super viewDidLoad];
     self.title = AACL(@"Ghi công");
     self.tableView.rowHeight = UITableViewAutomaticDimension;
-    self.tableView.estimatedRowHeight = 36;
+    self.tableView.estimatedRowHeight = 28;
     self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;   // không gạch giữa các dòng
 }
 // Không nền trắng, chữ nhỏ và mảnh
@@ -10422,8 +10449,8 @@ static UIFont *AACSysFont(CGFloat size, UIFontWeight w);
     cell.backgroundView = nil;
     cell.selectedBackgroundView = nil;
     cell.backgroundColor = UIColor.clearColor;
-    cell.textLabel.font = AACRoundedFont(15, UIFontWeightRegular);
-    cell.textLabel.textColor = UIColor.labelColor;
+    cell.textLabel.font = AACDescFont(13.5);
+    cell.textLabel.textColor = UIColor.secondaryLabelColor;
 }
 // Lời cảm ơn viết nghiêng
 - (void)tableView:(UITableView *)tv willDisplayFooterView:(UIView *)v forSection:(NSInteger)s {
@@ -10442,7 +10469,10 @@ static UIFont *AACSysFont(CGFloat size, UIFontWeight w);
 }
 - (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
     UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+    c.tag = 9001;   // giữ phông riêng (chữ xám, nhỏ)
     c.selectionStyle = UITableViewCellSelectionStyleNone;
+    c.textLabel.font = AACDescFont(13.5);
+    c.textLabel.textColor = UIColor.secondaryLabelColor;
     NSString *t = [AACCreditVC aacRows][(NSUInteger)ip.row];
     c.textLabel.text = [t stringByReplacingOccurrencesOfString:@" bởi " withString:[NSString stringWithFormat:@" %@ ", AACL(@"bởi")]];
     c.textLabel.numberOfLines = 0;
@@ -14687,6 +14717,7 @@ static void AACBgApplyAll(void) {
     [box addSubview:pet];
     UILabel *a = [UILabel new];
     a.text = AACL(@"Tinh chỉnh nhỏ, khác biệt lớn — dành cho mọi ứng dụng.");
+    a.tag = 77041;
     a.font = AACDescFont(13);
     a.textColor = UIColor.secondaryLabelColor;
     a.textAlignment = NSTextAlignmentCenter;
@@ -14709,6 +14740,11 @@ static void AACBgApplyAll(void) {
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
     UIView *f = self.tableView.tableFooterView;
+    // dòng giới thiệu ở chân trang đổi theo ngôn ngữ đang chọn
+    UILabel *tagline = nil;
+    for (UIView *v in f.subviews) if (v.tag == 77041 && [v isKindOfClass:UILabel.class]) tagline = (UILabel *)v;
+    NSString *tl = AACL(@"Tinh chỉnh nhỏ, khác biệt lớn — dành cho mọi ứng dụng.");
+    if (tagline && ![tagline.text isEqualToString:tl]) tagline.text = tl;
     CGFloat w = self.tableView.bounds.size.width;
     if (f && w > 0 && fabs(f.frame.size.width - w) > 0.5) {
         f.frame = CGRectMake(0, 0, w, f.frame.size.height);
