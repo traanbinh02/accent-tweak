@@ -694,6 +694,21 @@ static NSDictionary *AACLangEnglish(void) {
         @"Mỗi kiểu chữ sẽ dùng kiểu tương ứng trong họ này. Đóng hẳn và mở lại ứng dụng để áp dụng.": @"Each text style will use the matching style of this family. Fully close and reopen the app to apply.",
         @"Đang nhập phông chữ…": @"Importing fonts…",
         @"Mới": @"New",
+        @"Chó": @"Dog",
+        @"Mèo": @"Cat",
+        @"Khủng long": @"Dinosaur",
+        @"Rồng": @"Dragon",
+        @"Lợn": @"Pig",
+        @"Gấu": @"Bear",
+        @"Thỏ": @"Rabbit",
+        @"Gà": @"Chicken",
+        @"Ngỗng": @"Goose",
+        @"Thiên nga": @"Swan",
+        @"Chim": @"Bird",
+        @"Cáo": @"Fox",
+        @"Gấu trúc": @"Panda",
+        @"Vịt": @"Duck",
+        @"Chim cánh cụt": @"Penguin",
         @"Bong bóng": @"Bubbles",
         @"Bé ở chân trang đổi hiệu ứng và bạn đồng hành mỗi 5 giây; skin giữ nguyên.": @"The footer pet changes its effect and companion every 5 seconds; its skin stays the same.",
         @"Chạm bé đã mở để xem, đổi skin, vật phẩm, bạn đồng hành, hiệu ứng hoặc đặt ở chân trang. Mỗi ngày có 10 quả trứng mới trong mục Thú cưng.": @"Tap an unlocked pet to view it, change its skin, item, companion or effect, or put it in the footer. There are 10 new eggs every day in Pets.",
@@ -990,7 +1005,7 @@ static NSDictionary *AACLangEnglish(void) {
         @"Tặng bát phở": @"Buy me a bowl of pho",
         @"Tặng bữa buffet": @"Buy me a buffet",
         @"Nội dung": @"Message",
-        @"Accent luôn miễn phí. Mỗi món quà nhỏ là động lực để mình làm thêm tính năng mới. Cảm ơn bạn rất nhiều ♡": @"Accent is always free. Every little gift motivates me to build new features. Thank you so much ♡",
+        @"Accent luôn miễn phí. Mỗi món quà nhỏ là động lực để mình làm thêm tính năng mới. Cảm ơn bạn rất nhiều ♥": @"Accent is always free. Every little gift motivates me to build new features. Thank you so much ♥",
         @"Kiểu chữ của Accent": @"Accent text style",
         @"Chữ trong bảng cài đặt này.": @"Text in this settings panel.",
         @"Thường": @"Regular",
@@ -1096,7 +1111,7 @@ static NSDictionary *AACLangEnglish(void) {
         @"Bật phông chữ tuỳ chỉnh": @"Enable custom font",
         @"Nhập phông chữ…": @"Import font…",
         @"Chọn tệp OTF, TTF hoặc TTC trong Tệp": @"Choose an OTF, TTF or TTC file from Files",
-        @"Chạy nền (Keep-Alive)": @"Background running (Keep-Alive)",
+        @"Chạy nền": @"Background running",
         @"Giữ ứng dụng hoạt động khi chạy nền hoặc khoá màn hình.": @"Keeps the app active in the background or when the screen is locked.",
         @"Giữ ứng dụng hoạt động khi chạy nền (khai báo tự động).": @"Keeps the app active in the background (auto-declared).",
         @"Chưa khai báo nền âm thanh trong Info.plist.": @"No audio background mode declared in Info.plist.",
@@ -6300,7 +6315,7 @@ static UIFont *AACPanelWebFont(int mode, CGFloat size, UIFontWeight w) {
     }
     int want = w >= UIFontWeightHeavy - 0.01 ? 800 : w >= UIFontWeightBold - 0.01 ? 700 : w >= UIFontWeightSemibold - 0.01 ? 600
              : w >= UIFontWeightMedium - 0.01 ? 500 : 400;
-    if (mode == 2) want = w > UIFontWeightRegular + 0.01 ? 500 : 400;   // Google Sans Flex: chữ thường dùng Medium, mô tả dùng Regular
+    if (mode == 2) want = w >= UIFontWeightHeavy - 0.01 ? 700 : (w > UIFontWeightRegular + 0.01 ? 500 : 400);   // Google Sans Flex: chữ thường Medium, mô tả Regular, tiêu đề lớn Bold
     NSString *ps = nil;
     for (int d = 0; d <= 400 && !ps; d += 100) {
         ps = gPanelPS[[NSString stringWithFormat:@"%d-%d", mode, want - d]] ?: gPanelPS[[NSString stringWithFormat:@"%d-%d", mode, want + d]];
@@ -6909,6 +6924,20 @@ static NSDictionary<NSString *, NSString *> *AACPhosphorPaths(void) {
         @"text-t": @"M208,32H48A16,16,0,0,0,32,48V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V48A16,16,0,0,0,208,32ZM184,96a8,8,0,0,1-16,0V88H136v88h12a8,8,0,0,1,0,16H108a8,8,0,0,1,0-16h12V88H88v8a8,8,0,0,1-16,0V80a8,8,0,0,1,8-8h96a8,8,0,0,1,8,8Z",
         @"star": @"M234.29,114.85l-45,38.83L203,211.75a16.4,16.4,0,0,1-24.5,17.82L128,198.49,77.47,229.57A16.4,16.4,0,0,1,53,211.75l13.76-58.07-45-38.83A16.46,16.46,0,0,1,31.08,86l59-4.76,22.76-55.08a16.36,16.36,0,0,1,30.27,0l22.75,55.08,59,4.76a16.46,16.46,0,0,1,9.37,28.86Z",
         @"paw-print": @"M240,108a28,28,0,1,1-28-28A28,28,0,0,1,240,108ZM72,108a28,28,0,1,0-28,28A28,28,0,0,0,72,108ZM92,88A28,28,0,1,0,64,60,28,28,0,0,0,92,88Zm72,0a28,28,0,1,0-28-28A28,28,0,0,0,164,88Zm23.12,60.86a35.3,35.3,0,0,1-16.87-21.14,44,44,0,0,0-84.5,0A35.25,35.25,0,0,1,69,148.82,40,40,0,0,0,88,224a39.48,39.48,0,0,0,15.52-3.13,64.09,64.09,0,0,1,48.87,0,40,40,0,0,0,34.73-72Z",
+        @"number-one": @"M200,24H56A16,16,0,0,0,40,40V216a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V40A16,16,0,0,0,200,24ZM144,184a8,8,0,0,1-16,0V84.94L107.58,95.16a8,8,0,1,1-7.16-14.32l32-16A8,8,0,0,1,144,72Z",
+        @"number-two": @"M200,24H56A16,16,0,0,0,40,40V216a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V40A16,16,0,0,0,200,24ZM160,176a8,8,0,0,1,0,16H96a8,8,0,0,1-5.79-13.52L145.9,120a24,24,0,0,0-35.73-32A23.33,23.33,0,0,0,107,92.38a8,8,0,0,1-14-7.77,40.22,40.22,0,0,1,5.28-7.38,40,40,0,0,1,59.45,53.54l-.16.16L114.66,176Z",
+        @"number-three": @"M200,24H56A16,16,0,0,0,40,40V216a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V40A16,16,0,0,0,200,24ZM124,192a43.85,43.85,0,0,1-34.22-16.34,8,8,0,0,1,12.44-10.06A28,28,0,1,0,126,120.07a8,8,0,0,1-5.58-13.1l22.48-27H96a8,8,0,0,1,0-16h64a8,8,0,0,1,6.15,13.12l-25.23,30.27A44,44,0,0,1,124,192Z",
+        @"number-four": @"M104.65,144,144,94.81V144ZM216,40V216a16,16,0,0,1-16,16H56a16,16,0,0,1-16-16V40A16,16,0,0,1,56,24H200A16,16,0,0,1,216,40ZM184,152a8,8,0,0,0-8-8H160V72a8,8,0,0,0-14.25-5l-64,80A8,8,0,0,0,88,160h56v24a8,8,0,0,0,16,0V160h16A8,8,0,0,0,184,152Z",
+        @"number-five": @"M200,24H56A16,16,0,0,0,40,40V216a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V40A16,16,0,0,0,200,24Zm-76,80a44,44,0,1,1-34.22,71.66,8,8,0,0,1,12.44-10.06,28,28,0,1,0,.35-35.62,8,8,0,0,1-14-6.29l7.55-52.82A8,8,0,0,1,104,64h56a8,8,0,0,1,0,16H110.94L107,107.4A44,44,0,0,1,124,104Z",
+        @"finn-the-human": @"M176,148a12,12,0,1,1-12-12A12,12,0,0,1,176,148ZM92,136a12,12,0,1,0,12,12A12,12,0,0,0,92,136ZM240,72v80a72.08,72.08,0,0,1-72,72H88a72.08,72.08,0,0,1-72-72V72a32,32,0,0,1,63-8h98a32,32,0,0,1,63,8Zm-40,72a32,32,0,0,0-32-32H88a32,32,0,0,0-32,32v8a32,32,0,0,0,32,32h80a32,32,0,0,0,32-32Z",
+        @"horse": @"M202.05,55A103.24,103.24,0,0,0,128,24h-8a8,8,0,0,0-8,8V59.53L11.81,121.19a8,8,0,0,0-2.59,11.05l13.78,22,.3.43a31.84,31.84,0,0,0,31.34,12.83c13.93-2.36,38.62-6.54,61.4,3.29l-26.6,36.57A84.71,84.71,0,0,1,69.34,194,8,8,0,1,0,58.67,206a103.32,103.32,0,0,0,69.26,26l2.17,0a104,104,0,0,0,72-177ZM124,112a12,12,0,1,1,12-12A12,12,0,0,1,124,112Z",
+        @"dog": @"M239.71,125l-16.42-88a16,16,0,0,0-19.61-12.58l-.31.09L150.85,40h-45.7L52.63,24.56l-.31-.09A16,16,0,0,0,32.71,37.05L16.29,125a15.77,15.77,0,0,0,9.12,17.52A16.26,16.26,0,0,0,32.12,144,15.48,15.48,0,0,0,40,141.84V184a40,40,0,0,0,40,40h96a40,40,0,0,0,40-40V141.85a15.5,15.5,0,0,0,7.87,2.16,16.31,16.31,0,0,0,6.72-1.47A15.77,15.77,0,0,0,239.71,125ZM176,208H136V195.31l13.66-13.65a8,8,0,0,0-11.32-11.32L128,180.69l-10.34-10.35a8,8,0,0,0-11.32,11.32L120,195.31V208H80a24,24,0,0,1-24-24V123.11L107.93,56h40.14L200,123.11V184A24,24,0,0,1,176,208Zm-72-68a12,12,0,1,1-12-12A12,12,0,0,1,104,140Zm72,0a12,12,0,1,1-12-12A12,12,0,0,1,176,140Z",
+        @"fish": @"M168,76a12,12,0,1,1-12-12A12,12,0,0,1,168,76Zm48.72,67.64c-19.37,34.9-55.44,53.76-107.24,56.1l-22,51.41A8,8,0,0,1,80.1,256l-.51,0a8,8,0,0,1-7.19-5.78L57.6,198.39,5.8,183.56a8,8,0,0,1-1-15.05l51.41-22c2.35-51.78,21.21-87.84,56.09-107.22,24.75-13.74,52.74-15.84,71.88-15.18,18.64.64,36,4.27,38.86,6a8,8,0,0,1,2.83,2.83c1.69,2.85,5.33,20.21,6,38.85C232.55,90.89,230.46,118.89,216.72,143.64Zm-4.3-100.07c-14.15-3-64.1-11-100.3,14.75a81.21,81.21,0,0,0-16,15.07,36,36,0,0,0,39.35,38.44,8,8,0,0,1,8.73,8.73,36,36,0,0,0,38.47,39.34,80.81,80.81,0,0,0,15-16C223.42,107.73,215.42,57.74,212.42,43.57Z",
+        @"cat": @"M222.83,33.54a16,16,0,0,0-18.14,3.15c-.14.14-.26.27-.38.41L187.05,57A111.28,111.28,0,0,0,69,57L51.69,37.1c-.12-.14-.24-.27-.38-.41a16,16,0,0,0-18.14-3.15A16.4,16.4,0,0,0,24,48.46V136c0,49,40.06,89.63,91.56,95.32a4,4,0,0,0,4.44-4v-32l-13.42-13.43a8.22,8.22,0,0,1-.41-11.37,8,8,0,0,1,11.49-.18L128,180.68l10.34-10.35a8,8,0,0,1,11.49.18,8.22,8.22,0,0,1-.41,11.37L136,195.31v32a4,4,0,0,0,4.44,4C191.94,225.62,232,185,232,136V48.46A16.4,16.4,0,0,0,222.83,33.54ZM84,152a12,12,0,1,1,12-12A12,12,0,0,1,84,152Zm20-64a8,8,0,1,1-16,0V69a8,8,0,0,1,16,0Zm32,0a8,8,0,1,1-16,0V64a8,8,0,0,1,16,0Zm16,0V69a8,8,0,0,1,16,0V88a8,8,0,1,1-16,0Zm20,64a12,12,0,1,1,12-12A12,12,0,0,1,172,152Z",
+        @"bird": @"M236.44,73.34,213.21,57.86A60,60,0,0,0,156,16h-.29C122.79,16.16,96,43.47,96,76.89V96.63L11.63,197.88l-.1.12A16,16,0,0,0,24,224h88A104.11,104.11,0,0,0,216,120V100.28l20.44-13.62a8,8,0,0,0,0-13.32ZM126.15,133.12l-60,72a8,8,0,1,1-12.29-10.24l60-72a8,8,0,1,1,12.29,10.24ZM164,80a12,12,0,1,1,12-12A12,12,0,0,1,164,80Z",
+        @"rabbit": @"M199.28,149.8A71.58,71.58,0,0,0,193,129c19-37.94,30.45-88.28,17.34-110A22,22,0,0,0,190.94,8c-14.12,0-26,11.89-36.44,36.36-6.22,14.62-10.85,31.32-14,44.74a71.8,71.8,0,0,0-25,0c-3.13-13.42-7.76-30.12-14-44.74C91.1,19.89,79.18,8,65.06,8A22,22,0,0,0,45.64,19.08C32.53,40.76,44,91.1,63,129a71.58,71.58,0,0,0-6.26,20.76A52,52,0,1,0,128,225.52l-21.12-19.37a8,8,0,1,1,10.24-12.3L128,202.9l10.88-9.05a8,8,0,0,1,10.24,12.3L128,225.52a52,52,0,1,0,71.28-75.72Zm-126-36.53A218.45,218.45,0,0,1,58.4,67.08c-3.49-18.13-3.15-33,.93-39.72A6,6,0,0,1,65.06,24c6.61,0,14.52,9.7,21.72,26.62,5.93,13.94,10.35,30.12,13.33,43a71.72,71.72,0,0,0-26.88,19.64ZM100,176a12,12,0,1,1,12-12A12,12,0,0,1,100,176Zm56,0a12,12,0,1,1,12-12A12,12,0,0,1,156,176Zm20.55-69.17a71.89,71.89,0,0,0-20.66-13.2c3-12.89,7.4-29.07,13.33-43C176.42,33.7,184.33,24,190.94,24a6,6,0,0,1,5.73,3.36c4.08,6.74,4.42,21.59.93,39.72a218.45,218.45,0,0,1-14.83,46.19A72.6,72.6,0,0,0,176.55,106.83Z",
+        @"butterfly": @"M128,100.17a108.42,108.42,0,0,0-8-12.64V56a8,8,0,0,1,16,0V87.53A108.42,108.42,0,0,0,128,100.17ZM232.7,50.48C229,45.7,221.84,40,209,40c-16.85,0-38.46,11.28-57.81,30.16A140.07,140.07,0,0,0,136,87.53V180a8,8,0,0,1-16,0V87.53a140.07,140.07,0,0,0-15.15-17.37C85.49,51.28,63.88,40,47,40,34.16,40,27,45.7,23.3,50.48c-6.82,8.77-12.18,24.08-.21,71.2,6.05,23.83,19.51,33,30.63,36.42A44,44,0,0,0,128,205.27a44,44,0,0,0,74.28-47.17c11.12-3.4,24.57-12.59,30.63-36.42C239.63,95.24,244.85,66.1,232.7,50.48Z",
+        @"cow": @"M104,192a8,8,0,0,1-8,8H80a8,8,0,0,1,0-16H96A8,8,0,0,1,104,192Zm72-8H160a8,8,0,0,0,0,16h16a8,8,0,0,0,0-16Zm68.39-61.88A16,16,0,0,1,232,128H200v32a40,40,0,0,1-24,72H80a40,40,0,0,1-24-72V128H24A16,16,0,0,1,8.31,109,56.13,56.13,0,0,1,63.22,64h1.64A55.83,55.83,0,0,1,48,24a8,8,0,0,1,16,0,40,40,0,0,0,40,40h48a40,40,0,0,0,40-40,8,8,0,0,1,16,0,55.83,55.83,0,0,1-16.86,40h1.64a56.13,56.13,0,0,1,54.91,45A15.82,15.82,0,0,1,244.39,122.12ZM144,124a12,12,0,1,0,12-12A12,12,0,0,0,144,124Zm-56,0a12,12,0,1,0,12-12A12,12,0,0,0,88,124ZM56,112v-8a39.81,39.81,0,0,1,8-24h-.8A40.09,40.09,0,0,0,24,112Zm144,80a24,24,0,0,0-24-24H80a24,24,0,0,0,0,48h96A24,24,0,0,0,200,192Zm32-80a40.08,40.08,0,0,0-39.2-32H192a39.81,39.81,0,0,1,8,24v8Z",
         @"bug": @"M168,92a12,12,0,1,1-12-12A12,12,0,0,1,168,92ZM100,80a12,12,0,1,0,12,12A12,12,0,0,0,100,80Zm116,64A87.76,87.76,0,0,1,213,167l22.24,9.72A8,8,0,0,1,232,192a7.89,7.89,0,0,1-3.2-.67L207.38,182a88,88,0,0,1-158.76,0L27.2,191.33A7.89,7.89,0,0,1,24,192a8,8,0,0,1-3.2-15.33L43,167A87.76,87.76,0,0,1,40,144v-8H16a8,8,0,0,1,0-16H40v-8a87.76,87.76,0,0,1,3-23L20.8,79.33a8,8,0,1,1,6.4-14.66L48.62,74a88,88,0,0,1,158.76,0l21.42-9.36a8,8,0,0,1,6.4,14.66L213,89.05a87.76,87.76,0,0,1,3,23v8h24a8,8,0,0,1,0,16H216Zm-80,0a8,8,0,0,0-16,0v64a8,8,0,0,0,16,0Zm64-32a72,72,0,0,0-144,0v8H200Z",
     }; });
     return d;
@@ -6930,7 +6959,8 @@ static NSString *AACPhosphorFor(NSString *sf) {
         @"iphone.radiowaves.left.and.right": @"vibrate", @"hand.wave": @"hand-waving", @"arrow.down.circle": @"arrow-circle-down",
         @"arrow.up.circle": @"arrow-circle-up", @"ladybug": @"bug", @"heart.hand": @"hand-heart",
         @"circle.hexagonpath": @"circles-three", @"scribble.variable": @"scribble-loop", @"arrow.triangle.2.circlepath": @"arrows-clockwise",
-        @"doc.on.doc": @"copy", @"pawprint": @"paw-print", @"chevron.down.circle": @"caret-circle-down", @"chevron.up.circle": @"caret-circle-up",
+        @"doc.on.doc": @"copy", @"pawprint": @"paw-print",
+        @"1.square": @"number-one", @"2.square": @"number-two", @"3.square": @"number-three", @"4.square": @"number-four", @"5.square": @"number-five", @"chevron.down.circle": @"caret-circle-down", @"chevron.up.circle": @"caret-circle-up",
         @"chevron.left.circle": @"caret-circle-left", @"chevron.right.circle": @"caret-circle-right", @"arrow.left.circle": @"arrow-circle-left",
         @"arrow.right.circle": @"arrow-circle-right", @"arrow.clockwise.circle": @"arrow-clockwise",
         @"chevron.left.forwardslash.chevron.right": @"code", @"heart": @"heart", @"star": @"star",
@@ -6976,6 +7006,14 @@ static UIImage *AACPhosphorImage(NSString *name, CGFloat canvas, CGFloat glyph, 
     objc_setAssociatedObject(img, kNoTouch, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     [cache setObject:img forKey:key];
     return img;
+}
+
+// Màu ngẫu nhiên thật (mỗi lần mở một màu khác)
+static UIColor *AACIconShuffleColor(void) {
+    static const uint32_t pal[14] = {0xFF5C8A, 0xFF8A3D, 0xF5B800, 0x34C759, 0x1EB8A6, 0x2F9BFF, 0x5B6CFF,
+                                     0x9B5CFF, 0xD65CF0, 0xFF4F6E, 0x00B3D6, 0x7AC70C, 0xFF7A59, 0x8E7CFF};
+    uint32_t v = pal[arc4random_uniform(14)];
+    return [UIColor colorWithRed:((v >> 16) & 255) / 255.0 green:((v >> 8) & 255) / 255.0 blue:(v & 255) / 255.0 alpha:1];
 }
 
 // Màu ngẫu nhiên cố định theo tên icon
@@ -7304,6 +7342,29 @@ static void AACStyleCellFonts(UITableViewCell *cell) {
     NSString *t = [self respondsToSelector:@selector(tableView:titleForHeaderInSection:)] ? [self tableView:tv titleForHeaderInSection:s] : nil;
     return t.length ? UITableViewAutomaticDimension : (s == 0 ? 12 : 8);
 }
+- (UIView *)tableView:(UITableView *)tv viewForFooterInSection:(NSInteger)s {
+    NSString *t = [self respondsToSelector:@selector(tableView:titleForFooterInSection:)] ? [self tableView:tv titleForFooterInSection:s] : nil;
+    if (!t.length) return nil;
+    UITableViewHeaderFooterView *h = [[UITableViewHeaderFooterView alloc] initWithReuseIdentifier:nil];
+    UILabel *l = [UILabel new];
+    l.tag = 77051;
+    l.numberOfLines = 0;
+    l.text = t;
+    l.font = AACDescFont(12.5);
+    l.textColor = UIColor.secondaryLabelColor;
+    l.translatesAutoresizingMaskIntoConstraints = NO;
+    [h.contentView addSubview:l];
+    UILayoutGuide *g = h.contentView.layoutMarginsGuide;
+    NSLayoutConstraint *b = [l.bottomAnchor constraintEqualToAnchor:h.contentView.bottomAnchor constant:-10];
+    b.priority = 999;
+    [NSLayoutConstraint activateConstraints:@[
+        [l.leadingAnchor constraintEqualToAnchor:g.leadingAnchor],
+        [l.trailingAnchor constraintEqualToAnchor:g.trailingAnchor],
+        [l.topAnchor constraintEqualToAnchor:h.contentView.topAnchor constant:6],
+        b,
+    ]];
+    return h;
+}
 - (CGFloat)tableView:(UITableView *)tv heightForFooterInSection:(NSInteger)s {
     NSString *t = [self respondsToSelector:@selector(tableView:titleForFooterInSection:)] ? [self tableView:tv titleForFooterInSection:s] : nil;
     return t.length ? UITableViewAutomaticDimension : 8;
@@ -7319,6 +7380,8 @@ static void AACStyleCellFonts(UITableViewCell *cell) {
 - (void)tableView:(UITableView *)tv willDisplayFooterView:(UIView *)v forSection:(NSInteger)s {
     if (![v isKindOfClass:UITableViewHeaderFooterView.class]) return;
     UITableViewHeaderFooterView *h = (UITableViewHeaderFooterView *)v;
+    UILabel *own = [h.contentView viewWithTag:77051];
+    if ([own isKindOfClass:UILabel.class]) { own.font = AACDescFont(12.5); return; }
     h.textLabel.font = AACDescFont(12.5);
     h.textLabel.textColor = UIColor.secondaryLabelColor;
 }
@@ -9735,11 +9798,11 @@ static BOOL gTrigHold2, gTrigSw2Down, gTrigSw2Up, gTrigSw2Left, gTrigSw2Right, g
 // Danh sách cử chỉ (đã bỏ Lắc): tiêu đề · khoá · biểu tượng · màu
 static NSArray<NSArray *> *AACTriggerRows(void) {
     return @[
-        @[AACL(@"Nhấn 2 lần bằng 2 ngón"), kTrigTap2Key, @"hand.tap", [UIColor colorWithRed:1.00 green:0.58 blue:0.00 alpha:1]],
-        @[AACL(@"Giữ bằng ba ngón tay"), kTrigHold3Key, @"hand.raised", [UIColor colorWithRed:1.00 green:0.22 blue:0.45 alpha:1]],
-        @[AACL(@"Nhấn 2 lần bằng 3 ngón"), kTrigTap3Key, @"hand.wave", [UIColor colorWithRed:0.62 green:0.36 blue:0.96 alpha:1]],
-        @[AACL(@"Vuốt xuống bằng 3 ngón"), kTrigSwDownKey, @"arrow.down.circle", [UIColor colorWithRed:0.00 green:0.48 blue:1.00 alpha:1]],
-        @[AACL(@"Vuốt lên bằng 3 ngón"), kTrigSwUpKey, @"arrow.up.circle", [UIColor colorWithRed:0.07 green:0.70 blue:0.76 alpha:1]],
+        @[AACL(@"Nhấn 2 lần bằng 2 ngón"), kTrigTap2Key, @"1.square.fill", [UIColor colorWithRed:1.00 green:0.58 blue:0.00 alpha:1]],
+        @[AACL(@"Giữ bằng ba ngón tay"), kTrigHold3Key, @"2.square.fill", [UIColor colorWithRed:1.00 green:0.22 blue:0.45 alpha:1]],
+        @[AACL(@"Nhấn 2 lần bằng 3 ngón"), kTrigTap3Key, @"3.square.fill", [UIColor colorWithRed:0.62 green:0.36 blue:0.96 alpha:1]],
+        @[AACL(@"Vuốt xuống bằng 3 ngón"), kTrigSwDownKey, @"4.square.fill", [UIColor colorWithRed:0.00 green:0.48 blue:1.00 alpha:1]],
+        @[AACL(@"Vuốt lên bằng 3 ngón"), kTrigSwUpKey, @"5.square.fill", [UIColor colorWithRed:0.07 green:0.70 blue:0.76 alpha:1]],
     ];
 }
 
@@ -9900,7 +9963,10 @@ static void AACTriggerHandle(UIWindow *win, UIEvent *ev) {
     NSArray *r = [AACTriggerVC aacRows][(NSUInteger)ip.row];
     UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
     c.selectionStyle = UITableViewCellSelectionStyleNone;
-    c.imageView.image = AACRowIconFixed(r[2], r[3]);
+    // Icon số 1–5, màu ngẫu nhiên mỗi lần mở trang
+    static NSMutableArray<UIColor *> *cols;
+    if (!cols || ip.row == 0) { cols = [NSMutableArray array]; for (int i = 0; i < 8; i++) [cols addObject:AACIconShuffleColor()]; }
+    c.imageView.image = AACRowIconFixed(r[2], cols[(NSUInteger)ip.row % cols.count]);
     c.textLabel.text = r[0];
     UISwitch *sw = [UISwitch new];
     sw.on = [NSUserDefaults.standardUserDefaults boolForKey:r[1]];
@@ -10132,7 +10198,7 @@ static NSString *AACVND(NSUInteger v) {
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return 3; }
 - (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s { return s == 2 ? 4 : 1; }
 - (NSString *)tableView:(UITableView *)tv titleForFooterInSection:(NSInteger)s {
-    return s == 2 ? AACL(@"Accent luôn miễn phí. Mỗi món quà nhỏ là động lực để mình làm thêm tính năng mới. Cảm ơn bạn rất nhiều ♡") : nil;
+    return s == 2 ? AACL(@"Accent luôn miễn phí. Mỗi món quà nhỏ là động lực để mình làm thêm tính năng mới. Cảm ơn bạn rất nhiều ♥") : nil;
 }
 
 - (UITableViewCell *)aacInfoRow:(NSString *)k value:(NSString *)v copy:(BOOL)cp {
@@ -10452,14 +10518,17 @@ static UIFont *AACSysFont(CGFloat size, UIFontWeight w);
     cell.textLabel.font = AACDescFont(13.5);
     cell.textLabel.textColor = UIColor.secondaryLabelColor;
 }
-// Lời cảm ơn viết nghiêng
+// Các dòng tên sát nhau
+- (CGFloat)tableView:(UITableView *)tv heightForRowAtIndexPath:(NSIndexPath *)ip { return 24; }
+// Lời cảm ơn viết nghiêng, nhạt hơn tên các nhà phát triển
 - (void)tableView:(UITableView *)tv willDisplayFooterView:(UIView *)v forSection:(NSInteger)s {
     [super tableView:tv willDisplayFooterView:v forSection:s];
     if (![v isKindOfClass:UITableViewHeaderFooterView.class]) return;
-    UILabel *l = ((UITableViewHeaderFooterView *)v).textLabel;
+    UILabel *l = [((UITableViewHeaderFooterView *)v).contentView viewWithTag:77051];
+    if (![l isKindOfClass:UILabel.class]) l = ((UITableViewHeaderFooterView *)v).textLabel;
     NSString *t = l.text ?: @"";
     l.attributedText = [[NSAttributedString alloc] initWithString:t attributes:@{
-        NSFontAttributeName: AACDescFont(12.5), NSForegroundColorAttributeName: UIColor.secondaryLabelColor, NSObliquenessAttributeName: @0.18 }];
+        NSFontAttributeName: AACDescFont(12.5), NSForegroundColorAttributeName: UIColor.tertiaryLabelColor, NSObliquenessAttributeName: @0.18 }];
 }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return 1; }
 - (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s { return (NSInteger)[AACCreditVC aacRows].count; }
@@ -10578,7 +10647,7 @@ static UIFont *AACSysFont(CGFloat size, UIFontWeight w) {
 
     UILabel *title = [UILabel new];
     title.text = AACL(@"Bạn thích Accent chứ?");
-    title.font = AACRoundedFont(28, UIFontWeightBold);
+    title.font = AACRoundedFont(28, UIFontWeightHeavy);   // đậm (Google Sans Flex: Bold)
     title.textColor = white;
     title.textAlignment = NSTextAlignmentCenter;
     title.numberOfLines = 0;
@@ -10727,10 +10796,11 @@ static UIFont *AACSysFont(CGFloat size, UIFontWeight w) {
 }
 @end
 
-// ---- Pet pixel: ngựa nhìn nghiêng (thiết kế riêng của Accent), 21 loài × 100 skin × 24 vật phẩm, lưới 32×36.
+// ---- Pet pixel (thiết kế riêng của Accent): 21 dáng ngựa + 15 loài khác (chó, mèo, khủng long, rồng, lợn, gấu, thỏ, gà, ngỗng,
+// thiên nga, chim, cáo, gấu trúc, vịt, chim cánh cụt) × 100 skin × 24 vật phẩm, lưới 32×36.
 #define AACPET_W 32
 #define AACPET_H 36
-#define AACPET_SPECIES 21
+#define AACPET_SPECIES 36
 #define AACPET_PALS 100
 #define AACPET_ACCS 24
 #define AACPET_FACES 15
@@ -10843,7 +10913,7 @@ static void AACPetStamp(AACPetBuf *o, int acc, int ax, int ay) {
 }
 
 // Lớp tô: 0 trống · 1 thân · 2 bóng · 3 sáng · 4 mõm · 5 bờm · 6 bờm tối · 7 móng · 8 tai trong · 9 sừng · 10 sừng tối · 11 cánh · 12 cánh tối · 13 sọc
-enum { HP_NONE, HP_B, HP_S, HP_H, HP_C, HP_M, HP_MD, HP_F, HP_EAR, HP_HORN, HP_HORND, HP_WING, HP_WINGD, HP_STRIPE, HP_WHITE, HP_ANT, HP_RED, HP_METAL };
+enum { HP_NONE, HP_B, HP_S, HP_H, HP_C, HP_M, HP_MD, HP_F, HP_EAR, HP_HORN, HP_HORND, HP_WING, HP_WINGD, HP_STRIPE, HP_WHITE, HP_ANT, HP_RED, HP_METAL, HP_BEAK, HP_BEAKD, HP_BLACK };
 
 static unsigned char gHorse[AACPET_H][AACPET_W];
 static inline void HSet(int x, int y, unsigned char v) { if (x >= 0 && x < AACPET_W && y >= 0 && y < AACPET_H) gHorse[y][x] = v; }
@@ -10853,6 +10923,227 @@ static void HEll(double cx, double cy, double rx, double ry, unsigned char v) {
 static void HRect(int x0, int y0, int x1, int y1, unsigned char v) { for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) HSet(x, y, v); }
 static void HBlob(double x0, double y0, double x1, double y1, double r0, double r1, int n, unsigned char v) {
     for (int i = 0; i <= n; i++) { double t = (double)i / n; HEll(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, r0 + (r1 - r0) * t, r0 + (r1 - r0) * t, v); }
+}
+
+// ---- Các loài thú cưng khác ngoài ngựa (thiết kế pixel riêng của Accent), cùng lưới 32×36, quay mặt sang trái.
+// 21 chó · 22 mèo · 23 khủng long · 24 rồng · 25 lợn · 26 gấu · 27 thỏ · 28 gà · 29 ngỗng · 30 thiên nga
+// 31 chim · 32 cáo · 33 gấu trúc · 34 vịt · 35 chim cánh cụt
+typedef struct { double hx, hy, hrx, hry, bodyCX, bodyCY, bodyRX, bodyRY; int earX, earTop, lb, beak; } AACCritGeo;
+
+static void AACTri(int cx, int top, int h, int lean, unsigned char v, unsigned char inner) {   // tai nhọn tam giác
+    for (int r = 0; r < h; r++) {
+        int w = r / 2;
+        int x0 = cx - w + (lean * (h - r)) / h;
+        for (int x = x0; x <= x0 + 2 * w; x++) HSet(x, top + r, (inner && r >= 2 && x == x0 + w) ? inner : v);
+    }
+}
+
+static void AACLegs4(double bx, double brx, double bcy, int legH, int step, int ground, int paw) {
+    int lt = (int)(bcy + 2), lb = ground - 1;
+    int fxN = (int)(bx - brx + 2), fxF = fxN + 3, bxN = (int)(bx + brx - 4), bxF = bxN - 3;
+    int sN = step ? 1 : 0, sF = step ? -1 : 0;
+    if (lb - lt < legH - 1) lt = lb - legH + 1;
+    HRect(fxF + sF, lt, fxF + 1 + sF, lb, HP_S); HRect(bxF - sF, lt, bxF + 1 - sF, lb, HP_S);
+    HRect(fxN + sN, lt, fxN + 1 + sN, lb, HP_B); HRect(bxN - sN, lt, bxN + 1 - sN, lb, HP_B);
+    if (paw) { HRect(fxN + sN, lb, fxN + 1 + sN, lb, paw); HRect(bxN - sN, lb, bxN + 1 - sN, lb, paw); }
+}
+
+static void AACBirdLegs(int x, int top, int lb, int step, unsigned char v) {   // chân chim mảnh + ngón
+    int s = step ? 1 : 0;
+    for (int k = 0; k < 2; k++) {
+        int lx = x + k * 3 + (k ? -s : s);
+        for (int y = top; y <= lb; y++) HSet(lx, y, v);
+        HSet(lx - 1, lb, v); HSet(lx + 1, lb, v);
+    }
+}
+
+static void AACCritterShape(int sp, int hb, int step, AACCritGeo *g) {
+    int ground = 34, dy = hb;
+    memset(g, 0, sizeof *g);
+    g->lb = ground - 1;
+    switch (sp) {
+        case 21: case 22: case 32: {   // chó · mèo · cáo
+            int cat = sp == 22, fox = sp == 32;
+            double brx = cat ? 7.4 : 7.8, bry = cat ? 4.4 : 4.8, bcx = 19.5, bcy = ground - 5 - bry + 1.2 + (hb ? 0.3 : 0);
+            AACLegs4(bcx, brx, bcy, 5, step, ground, 0);
+            // đuôi
+            if (cat) { HBlob(bcx + brx - 1, bcy, bcx + brx + 3, bcy - 5, 1.0, 1.0, 6, HP_B); HBlob(bcx + brx + 3, bcy - 5, bcx + brx + 1.5, bcy - 9, 1.0, 1.0, 5, HP_B); }
+            else if (fox) { HBlob(bcx + brx - 1, bcy - 1, bcx + brx + 4, bcy + 2, 2.2, 3.0, 6, HP_B); HEll(bcx + brx + 4.4, bcy + 3.2, 1.8, 1.6, HP_WHITE); }
+            else HBlob(bcx + brx - 1, bcy - 1, bcx + brx + 3, bcy - 6, 1.3, 1.0, 5, HP_B);
+            HEll(bcx, bcy, brx, bry, HP_B);
+            if (fox) HEll(bcx - brx + 3, bcy + 1.5, 3.0, 2.4, HP_WHITE);   // ức trắng
+            double hx = cat ? 10.5 : 10.0, hy = bcy - bry - 0.5 + dy, hrx = cat ? 6.0 : 6.4, hry = cat ? 5.4 : 5.6;
+            HEll(hx, hy, hrx, hry, HP_B);
+            if (fox) { HBlob(hx - 2, hy + 1.5, hx - hrx - 1.5, hy + 2.2, 2.4, 1.0, 5, HP_WHITE); HSet((int)(hx - hrx - 1.5), (int)(hy + 1.5), HP_MD); }
+            else {
+                HEll(hx - 3.6, hy + 2.0, cat ? 2.6 : 3.2, cat ? 1.8 : 2.2, HP_C);
+                HSet((int)(hx - hrx + (cat ? 1.2 : 0.4)), (int)(hy + 0.8), cat ? HP_EAR : HP_MD);
+                HSet((int)(hx - hrx + (cat ? 2.2 : 1.4)), (int)(hy + 0.8), cat ? HP_EAR : HP_MD);
+            }
+            int top = (int)(hy - hry);
+            if (cat || fox) {
+                AACTri((int)hx - 2, top - (fox ? 4 : 3), fox ? 6 : 5, 0, HP_B, HP_EAR);
+                AACTri((int)hx + 3, top - (fox ? 4 : 3), fox ? 6 : 5, 1, HP_B, HP_EAR);
+                g->earX = (int)hx + 3; g->earTop = top - (fox ? 4 : 3);
+            } else {   // chó: tai cụp
+                HBlob(hx + 1.5, hy - hry + 1.5, hx + 4.2, hy + 1.5, 2.0, 1.6, 5, HP_M);
+                g->earX = (int)hx + 3; g->earTop = top;
+            }
+            g->hx = hx; g->hy = hy; g->hrx = hrx; g->hry = hry; g->bodyCX = bcx; g->bodyCY = bcy; g->bodyRX = brx; g->bodyRY = bry;
+            break;
+        }
+        case 26: case 33: {   // gấu · gấu trúc
+            double brx = 8.4, bry = 6.0, bcx = 19.5, bcy = ground - 4 - bry + 1.6 + (hb ? 0.3 : 0);
+            AACLegs4(bcx, brx, bcy, 4, step, ground, sp == 33 ? 0 : 0);
+            HEll(bcx + brx - 0.5, bcy - 2, 1.6, 1.4, HP_B);
+            HEll(bcx, bcy, brx, bry, HP_B);
+            double hx = 10.5, hy = bcy - bry + 0.5 + dy, hrx = 6.8, hry = 6.0;
+            int top = (int)(hy - hry);
+            HEll(hx - 3.5, top + 0.8, 2.0, 2.0, sp == 33 ? HP_MD : HP_B); HEll(hx + 3.8, top + 0.8, 2.0, 2.0, sp == 33 ? HP_MD : HP_B);
+            HSet((int)(hx - 3.5), top + 1, sp == 33 ? HP_MD : HP_EAR); HSet((int)(hx + 3.8), top + 1, sp == 33 ? HP_MD : HP_EAR);
+            HEll(hx, hy, hrx, hry, HP_B);
+            HEll(hx - 3.6, hy + 2.4, 3.0, 2.2, HP_C);
+            HSet((int)(hx - hrx + 0.6), (int)(hy + 1.2), HP_MD); HSet((int)(hx - hrx + 1.6), (int)(hy + 1.2), HP_MD);
+            if (sp == 33) HEll(hx - 1.8, hy - 0.4, 2.8, 2.4, HP_MD);   // quầng mắt gấu trúc
+            g->earX = (int)hx + 3; g->earTop = top - 1;
+            g->hx = hx; g->hy = hy; g->hrx = hrx; g->hry = hry; g->bodyCX = bcx; g->bodyCY = bcy; g->bodyRX = brx; g->bodyRY = bry;
+            break;
+        }
+        case 25: {   // lợn
+            double brx = 8.6, bry = 6.0, bcx = 19.5, bcy = ground - 3 - bry + 1.4 + (hb ? 0.3 : 0);
+            AACLegs4(bcx, brx, bcy, 3, step, ground, HP_F);
+            HSet((int)(bcx + brx), (int)bcy - 2, HP_B); HSet((int)(bcx + brx + 1), (int)bcy - 3, HP_B); HSet((int)(bcx + brx + 2), (int)bcy - 2, HP_B); HSet((int)(bcx + brx + 1), (int)bcy - 1, HP_B);   // đuôi xoăn
+            HEll(bcx, bcy, brx, bry, HP_B);
+            double hx = 11.0, hy = bcy - bry + 1.5 + dy, hrx = 6.4, hry = 5.6;
+            HEll(hx, hy, hrx, hry, HP_B);
+            HEll(hx - hrx + 0.6, hy + 1.8, 1.6, 2.0, HP_C);   // mõm lợn
+            HSet((int)(hx - hrx + 0.2), (int)(hy + 1.2), HP_MD); HSet((int)(hx - hrx + 0.2), (int)(hy + 2.6), HP_MD);
+            int top = (int)(hy - hry);
+            AACTri((int)hx - 1, top - 2, 4, -1, HP_B, HP_EAR); AACTri((int)hx + 3, top - 2, 4, 1, HP_B, HP_EAR);
+            g->earX = (int)hx + 3; g->earTop = top - 2;
+            g->hx = hx; g->hy = hy; g->hrx = hrx; g->hry = hry; g->bodyCX = bcx; g->bodyCY = bcy; g->bodyRX = brx; g->bodyRY = bry;
+            break;
+        }
+        case 27: {   // thỏ ngồi
+            double brx = 7.0, bry = 6.4, bcx = 19.0, bcy = ground - 1 - bry + 0.6 + (hb ? 0.3 : 0);
+            HEll(bcx + brx - 0.2, bcy, 2.0, 1.9, HP_WHITE);   // đuôi bông
+            HEll(bcx, bcy, brx, bry, HP_B);
+            int s = step ? 1 : 0;
+            HRect((int)(bcx - 3) - s, ground - 2, (int)(bcx + 1) - s, ground - 1, HP_B);   // bàn chân to
+            HRect((int)(bcx - brx + 1) + s, (int)(bcy + 1), (int)(bcx - brx + 2) + s, ground - 1, HP_B);   // chân trước
+            double hx = 12.0, hy = bcy - bry + 0.5 + dy, hrx = 5.6, hry = 5.0;
+            int top = (int)(hy - hry);
+            HEll(hx + 2.6, top - 4.0, 1.3, 4.6, HP_S);                   // tai sau
+            HEll(hx + 0.6, top - 4.4, 1.5, 4.8, HP_B);                   // tai trước
+            for (int y = top - 7; y <= top - 1; y++) HSet((int)(hx + 0.6), y, HP_EAR);
+            HEll(hx, hy, hrx, hry, HP_B);
+            HEll(hx - 3.0, hy + 2.0, 2.2, 1.6, HP_C);
+            HSet((int)(hx - hrx + 0.6), (int)(hy + 1.0), HP_EAR);
+            g->earX = (int)hx + 1; g->earTop = top - 8;
+            g->hx = hx; g->hy = hy; g->hrx = hrx; g->hry = hry; g->bodyCX = bcx; g->bodyCY = bcy; g->bodyRX = brx; g->bodyRY = bry;
+            break;
+        }
+        case 23: case 24: {   // khủng long · rồng (đi hai chân)
+            int dragon = sp == 24;
+            double brx = 7.2, bry = 6.0, bcx = 18.5, bcy = ground - 5 - bry + 1.8 + (hb ? 0.3 : 0);
+            int lt = (int)(bcy + 2), lb = ground - 1, s = step ? 1 : 0;
+            HRect((int)bcx + 1 - s, lt, (int)bcx + 3 - s, lb, HP_S);        // chân sau (xa)
+            HBlob(bcx + brx - 2, bcy - 1, 31.2, bcy + 3.5, 3.0, 0.9, 10, HP_B);   // đuôi dài
+            if (dragon) {   // cánh rồng
+                static const char *const W[7] = { "...MM...", "..MMMM..", ".MMDMMM.", "MMDMMDM.", "MDMMDM..", "MMMDM...", ".MM....." };
+                int wx = (int)(bcx - 1), wy = (int)(bcy - bry - 5) - dy;
+                for (int r = 0; r < 7; r++) for (int i = 0; W[r][i]; i++) {
+                    if (W[r][i] == 'M') HSet(wx + i, wy + r, HP_M);
+                    else if (W[r][i] == 'D') HSet(wx + i, wy + r, HP_MD);
+                }
+            }
+            HEll(bcx, bcy, brx, bry, HP_B);
+            HEll(bcx - 1.8, bcy + 2.0, 4.6, 3.2, HP_C);                        // bụng sáng
+            HRect((int)bcx - 4 + s, lt, (int)bcx - 2 + s, lb, HP_B);        // chân trước (gần)
+            HRect((int)bcx - 4 + s, lb, (int)bcx - 2 + s, lb, HP_F);
+            HRect((int)bcx + 1 - s, lb, (int)bcx + 3 - s, lb, HP_F);
+            double hx = 9.6, hy = bcy - bry - 1.5 + dy, hrx = 7.2, hry = 5.8;
+            HBlob(hx + 3, hy + 1, bcx - brx + 3, bcy - 2, 3.4, 3.8, 6, HP_B);
+            HEll(hx, hy, hrx, hry, HP_B);
+            HEll(hx - 3.0, hy + 2.6, 4.2, 2.2, HP_C);
+            HSet((int)(hx - hrx + 1), (int)(hy - 0.2), HP_MD);
+            HRect((int)(bcx - brx + 1), (int)(bcy - 1), (int)(bcx - brx + 2), (int)bcy, HP_B);   // tay nhỏ
+            // gai lưng
+            for (int k = 0; k < 4; k++) {
+                int x = (int)(hx + 3 + k * 3.2), y = (int)(k == 0 ? hy - hry + 1 : bcy - bry - (k == 3 ? 0 : 1));
+                HSet(x, y - 1, HP_M); HSet(x - 1, y, HP_M); HSet(x, y, HP_M); HSet(x + 1, y, HP_M);
+            }
+            int top = (int)(hy - hry);
+            if (dragon) {   // sừng nhỏ
+                HSet((int)hx + 1, top - 1, HP_HORN); HSet((int)hx + 2, top - 2, HP_HORN);
+                HSet((int)hx + 4, top, HP_HORN); HSet((int)hx + 5, top - 1, HP_HORN);
+            }
+            g->earX = (int)hx + 3; g->earTop = top - 1;
+            g->hx = hx; g->hy = hy; g->hrx = hrx; g->hry = hry; g->bodyCX = bcx; g->bodyCY = bcy; g->bodyRX = brx; g->bodyRY = bry;
+            break;
+        }
+        case 28: case 31: case 34: {   // gà · chim · vịt
+            int hen = sp == 28, duck = sp == 34;
+            double brx = hen ? 6.8 : (duck ? 7.2 : 6.2), bry = hen ? 5.6 : (duck ? 5.0 : 5.0);
+            double bcx = 19.0, bcy = ground - 4 - bry + 0.8 + (hb ? 0.3 : 0);
+            AACBirdLegs((int)bcx - 2, (int)(bcy + bry - 1), ground - 1, step, HP_BEAK);
+            if (hen) { HBlob(bcx + brx - 2, bcy - 1, bcx + brx + 2, bcy - 7, 1.8, 1.2, 5, HP_M); HBlob(bcx + brx - 1, bcy - 1, bcx + brx + 3, bcy - 4, 1.2, 0.8, 4, HP_MD); }
+            else HBlob(bcx + brx - 2, bcy - 1, bcx + brx + 2.5, bcy - (duck ? 4 : 2), 1.6, 0.9, 5, HP_M);
+            HEll(bcx, bcy, brx, bry, HP_B);
+            HEll(bcx + 1.2, bcy - 0.2, brx * 0.55, bry * 0.55, HP_M);   // cánh
+            double hx = duck ? 11.5 : 12.2, hy = bcy - bry - (hen ? 2.2 : 1.2) + dy, hrx = hen ? 4.6 : 4.4, hry = hen ? 4.6 : 4.2;
+            HBlob(hx + 1, hy + 2, bcx - brx + 2.5, bcy - 1, 2.6, 3.0, 4, HP_B);
+            HEll(hx, hy, hrx, hry, HP_B);
+            int bx = (int)(hx - hrx), by = (int)(hy + 0.6);
+            if (duck) { HRect(bx - 3, by, bx, by + 1, HP_BEAK); HSet(bx - 3, by + 1, HP_BEAKD); HSet(bx - 2, by + 1, HP_BEAKD); }
+            else { HSet(bx - 1, by, HP_BEAK); HSet(bx - 2, by, HP_BEAK); HSet(bx - 1, by + 1, HP_BEAKD); HSet(bx, by, HP_BEAK); HSet(bx, by + 1, HP_BEAKD); }
+            int top = (int)(hy - hry);
+            if (hen) {   // mào + yếm đỏ
+                HSet((int)hx - 1, top, HP_RED); HSet((int)hx, top - 1, HP_RED); HSet((int)hx + 1, top, HP_RED); HSet((int)hx + 2, top - 1, HP_RED); HSet((int)hx + 3, top, HP_RED);
+                HSet((int)hx - 1, top + 1, HP_RED); HSet((int)hx + 1, top + 1, HP_RED); HSet((int)hx + 3, top + 1, HP_RED);
+                HSet(bx, by + 2, HP_RED); HSet(bx + 1, by + 2, HP_RED); HSet(bx, by + 3, HP_RED);
+            } else if (!duck) { HSet((int)hx + 1, top, HP_M); HSet((int)hx + 2, top - 1, HP_M); }   // chỏm lông
+            g->earX = (int)hx + 2; g->earTop = top - 1; g->beak = 1;
+            g->hx = hx; g->hy = hy; g->hrx = hrx; g->hry = hry; g->bodyCX = bcx; g->bodyCY = bcy; g->bodyRX = brx; g->bodyRY = bry;
+            break;
+        }
+        case 29: case 30: {   // ngỗng · thiên nga (cổ dài)
+            int swan = sp == 30;
+            double brx = 8.4, bry = 5.0, bcx = 20.0, bcy = ground - 4 - bry + 1.0 + (hb ? 0.3 : 0);
+            AACBirdLegs((int)bcx - 2, (int)(bcy + bry - 1), ground - 1, step, swan ? HP_BLACK : HP_BEAK);
+            HBlob(bcx + brx - 2, bcy - 1, bcx + brx + 2, bcy - 3, 1.6, 0.9, 4, HP_B);
+            HEll(bcx, bcy, brx, bry, HP_B);
+            if (swan) HBlob(bcx - 3, bcy - bry + 1, bcx + brx - 1, bcy - bry - 2, 2.4, 1.4, 6, HP_WING);   // cánh khép nhô lên
+            else HEll(bcx + 1.5, bcy - 0.3, 4.6, 2.8, HP_M);
+            double hx = swan ? 11.0 : 10.0, hy = 9.0 + dy, hrx = 3.4, hry = 3.0;
+            // cổ: thiên nga cong chữ S, ngỗng thẳng
+            if (swan) { HBlob(bcx - brx + 2, bcy - 1, 12.5, 18, 1.6, 1.4, 8, HP_B); HBlob(12.5, 18, 13.5, hy + 1, 1.4, 1.3, 8, HP_B); HBlob(13.5, hy + 1, hx + 1, hy, 1.3, 1.3, 4, HP_B); }
+            else HBlob(bcx - brx + 2.5, bcy - 1, hx + 1.2, hy + 1, 1.8, 1.4, 10, HP_B);
+            HEll(hx, hy, hrx, hry, HP_B);
+            int bx = (int)(hx - hrx), by = (int)(hy + 0.4);
+            HRect(bx - 3, by, bx, by + 1, HP_BEAK); HSet(bx - 3, by + 1, HP_BEAKD);
+            if (swan) { HSet(bx, by, HP_BLACK); HSet(bx, by + 1, HP_BLACK); HSet(bx + 1, by, HP_BLACK); }
+            else { HSet(bx, by - 1, HP_BEAK); HSet(bx + 1, by - 1, HP_BEAK); }   // u trán ngỗng
+            g->earX = (int)hx + 1; g->earTop = (int)(hy - hry) - 1; g->beak = 1;
+            g->hx = hx; g->hy = hy; g->hrx = hrx; g->hry = hry; g->bodyCX = bcx; g->bodyCY = bcy; g->bodyRX = brx; g->bodyRY = bry;
+            break;
+        }
+        default: {   // 35 chim cánh cụt (đứng thẳng)
+            double bcx = 17.0, bcy = 23.5 + (hb ? 0.3 : 0), brx = 6.6, bry = 9.4;
+            int s = step ? 1 : 0;
+            HRect((int)bcx - 4 + s, ground - 1, (int)bcx - 1 + s, ground - 1, HP_BEAK); HRect((int)bcx + 1 - s, ground - 1, (int)bcx + 4 - s, ground - 1, HP_BEAK);
+            HEll(bcx, bcy, brx, bry, HP_B);
+            HEll(bcx - 1.4, bcy + 2.0, 4.4, 6.6, HP_WHITE);              // bụng trắng
+            HBlob(bcx + 4.5, bcy - 2, bcx + 7.5, bcy + 4, 1.4, 1.0, 5, HP_S);   // cánh
+            double hx = bcx - 1.0, hy = bcy - bry + 4.6 + dy, hrx = 5.0, hry = 4.4;
+            HEll(hx - 1.4, hy + 0.6, 3.2, 2.6, HP_WHITE);                  // mặt trắng
+            int bx = (int)(hx - hrx), by = (int)(hy + 1.0);
+            HSet(bx - 1, by, HP_BEAK); HSet(bx, by, HP_BEAK); HSet(bx, by + 1, HP_BEAKD);
+            g->earX = (int)hx + 2; g->earTop = (int)(bcy - bry); g->beak = 1;
+            g->hx = hx; g->hy = hy; g->hrx = hrx; g->hry = hry; g->bodyCX = bcx; g->bodyCY = bcy - 4; g->bodyRX = brx; g->bodyRY = bry;
+            break;
+        }
+    }
 }
 
 // face: 0 bình thường · 1 chớp mắt · 2 vui · 3 ngạc nhiên · 4 giận · 5 thương · 6 chóng mặt
@@ -10879,8 +11170,19 @@ static void AACPetRender(int sp, int pal, int acc, int breath, int face, AACPetB
     double bodyCY = ground - legH - 4.5 + (hb ? 0.3 : 0);
     double bodyRX = foal ? 7.6 : (draft ? 9.3 : 8.6), bodyRY = (foal ? 5.0 : (draft ? 6.1 : 5.6)) - (hb ? 0.3 : 0);
     double bodyCX = foal ? 20.0 : 20.8;
+    double hx = 9.2, hy = 12.8, hrx = 7.6, hry = 6.8;
+    int earX = 0, earTop = 0, lb = ground - 1, beak = 0;
+    (void)legH;
+    if (sp >= 21) {   // thú cưng khác (chó, mèo, khủng long, rồng, chim…)
+        AACCritGeo G;
+        AACCritterShape(sp, hb, step, &G);
+        hx = G.hx; hy = G.hy; hrx = G.hrx; hry = G.hry;
+        bodyCX = G.bodyCX; bodyCY = G.bodyCY; bodyRX = G.bodyRX; bodyRY = G.bodyRY;
+        earX = G.earX; earTop = G.earTop; lb = G.lb; beak = G.beak;
+    } else {
     // chân: gần (thân) + xa (bóng), bước chân lệch 1 ô
-    int lt = (int)(bodyCY + 2), lb = ground - 1;
+    int lt = (int)(bodyCY + 2);
+    lb = ground - 1;
     int fxN = (int)(bodyCX - bodyRX + 2), fxF = fxN + 3, bxN = (int)(bodyCX + bodyRX - 5), bxF = bxN - 3;
     int sN = step ? 1 : 0, sF = step ? -1 : 0;
     HRect(fxF + sF, lt, fxF + 1 + sF, lb, HP_S); HRect(fxF + sF, lb - 1, fxF + 1 + sF, lb, HP_F);
@@ -10910,15 +11212,15 @@ static void AACPetRender(int sp, int pal, int acc, int breath, int face, AACPetB
         HRect(fxN + sN, lb, fxN + 1 + sN, lb, HP_F); HRect(bxN - sN, lb, bxN + 1 - sN, lb, HP_F);
     }
     // cổ
-    double hx = foal ? 9.4 : 9.2, hy = (foal ? 13.6 : 12.8) + dy;
+    hx = foal ? 9.4 : 9.2; hy = (foal ? 13.6 : 12.8) + dy;
     HBlob(hx + 3.5, hy + 1.5, bodyCX - bodyRX + 4.5, bodyCY - 0.5, 3.6, 4.0, 8, HP_B);
     // đầu + mõm
-    double hrx = foal ? 7.8 : 7.6, hry = foal ? 7.2 : 6.8;
+    hrx = foal ? 7.8 : 7.6; hry = foal ? 7.2 : 6.8;
     HEll(hx, hy, hrx, hry, HP_B);
     HEll(hx - 4.2, hy + 3.0, foal ? 4.0 : 4.2, foal ? 3.2 : 3.2, HP_C);
     if (draft || pat == 2) { for (int y = (int)(hy - hry + 2); y <= (int)(hy + 1); y++) { HSet((int)hx - 3, y, HP_WHITE); HSet((int)hx - 2, y, HP_WHITE); } }   // vệt trắng trên mặt
     // tai
-    int earX = (int)(hx + 3), earTop = (int)(hy - hry - (donkey ? 6 : 3));
+    earX = (int)(hx + 3); earTop = (int)(hy - hry - (donkey ? 6 : 3));
     for (int y = earTop; y <= (int)(hy - hry + 2); y++) {
         int h = y - earTop, w = donkey ? 1 + (h > 1) : (h + 1) / 2;
         for (int x = earX - w; x <= earX + w; x++) HSet(x, y, (h >= 2 && x == earX && y < (int)(hy - hry + 1)) ? HP_EAR : HP_B);
@@ -10973,7 +11275,10 @@ static void AACPetRender(int sp, int pal, int acc, int breath, int face, AACPetB
         for (int i = 1; i <= 3; i++) HSet(ax0, ay0 - i, HP_METAL);
         HSet(ax0, ay0 - 4, HP_RED); HSet(ax0 - 1, ay0 - 4, HP_RED);
     }
+    }   // hết phần dáng ngựa
     uint32_t B = P6[0], S = P6[1], H = P6[2], C = P6[3], M = P6[4], MD = P6[5];
+    if (sp == 33) { B = 0xF6F4F2; S = 0xCFCAD2; H = 0xFFFFFF; C = 0xFFFFFF; M = 0x2A2630; MD = 0x2A2630; }   // gấu trúc trắng đen
+    if (sp == 35 && pal == 0) { B = 0x3A3646; S = 0x24202C; H = 0x5A5666; }                                 // cánh cụt mặc định đen
     if (zebra) { B = 0xF6F4F2; S = 0xCFCAD2; H = 0xFFFFFF; C = 0x5A5560; M = 0x2A2630; MD = 0x141218; }
     if (donkey) { C = 0xF2EEE8; }
     if (star) { M = 0x2B2F6E; MD = 0x1A1C48; }
@@ -11029,6 +11334,9 @@ static void AACPetRender(int sp, int pal, int acc, int breath, int face, AACPetB
             case HP_ANT: col = 0x9A6A3C; break;
             case HP_RED: col = 0xE0303A; break;
             case HP_METAL: col = 0x8A94A2; break;
+            case HP_BEAK: col = 0xFFA43C; break;
+            case HP_BEAKD: col = 0xE07A1E; break;
+            case HP_BLACK: col = 0x2A2632; break;
             case HP_WING: col = 0xFFFFFF; break;
             case HP_WINGD: col = 0xD6DCEA; break;
             default: col = B;
@@ -11094,7 +11402,8 @@ static void AACPetRender(int sp, int pal, int acc, int breath, int face, AACPetB
     }
     if (face != 4 && face != 9 && face != 14 && !zebra && !robot) { PX(ex + 1, ey + 3, AACPET_BL); PX(ex + 2, ey + 3, AACPET_BL); if (face == 5 || face == 10 || face == 12) PX(ex + 3, ey + 3, AACPET_BL); }
     if (face == 13) { PX(ex, ey + 3, 0xFF5C8A); PX(ex + 1, ey + 3, 0xFF5C8A); PX(ex + 2, ey + 3, 0xFF5C8A); PX(ex + 3, ey + 3, 0xFF5C8A); PX(ex + 1, ey + 2, 0xFF8AB0); PX(ex + 2, ey + 2, 0xFF8AB0); }
-    if (face == 12) { for (int xx = mx; xx <= mx + 4; xx++) PX(xx, my, AACPET_EYE); PX(mx + 1, my + 1, AACPET_EYE); PX(mx + 2, my + 1, 0xD8466A); PX(mx + 3, my + 1, 0xD8466A); PX(mx + 4, my + 1, AACPET_EYE); PX(mx + 2, my + 2, AACPET_EYE); PX(mx + 3, my + 2, AACPET_EYE); }
+    if (beak) { /* có mỏ: không vẽ miệng */ }
+    else if (face == 12) { for (int xx = mx; xx <= mx + 4; xx++) PX(xx, my, AACPET_EYE); PX(mx + 1, my + 1, AACPET_EYE); PX(mx + 2, my + 1, 0xD8466A); PX(mx + 3, my + 1, 0xD8466A); PX(mx + 4, my + 1, AACPET_EYE); PX(mx + 2, my + 2, AACPET_EYE); PX(mx + 3, my + 2, AACPET_EYE); }
     else if (face == 13) { PX(mx + 2, my + 1, AACPET_EYE); PX(mx + 3, my + 1, AACPET_EYE); }
     else if (face == 14) { PX(mx, my + 1, AACPET_EYE); PX(mx + 1, my, AACPET_EYE); PX(mx + 2, my + 1, AACPET_EYE); PX(mx + 3, my, AACPET_EYE); PX(mx + 4, my + 1, AACPET_EYE); }
     else if (face == 8) { for (int yy = my - 1; yy <= my + 1; yy++) for (int xx = mx + 1; xx <= mx + 3; xx++) PX(xx, yy, AACPET_EYE); PX(mx + 2, my + 1, 0xD8466A); PX(mx + 2, my, 0x5A1A2A); }
@@ -11199,7 +11508,7 @@ static NSString *const kPetCustomKey = @"AccentColorAll_PetCustom"; // tuỳ ch�
 static NSString *const kEggUsedKey  = @"AccentColorAll_EggUsed";    // bitmask 10 quả trứng đã mở
 static NSString *const kAACPetChanged = @"AACPetChangedNotification";
 static UIImage *AACGlyph(NSString *name, CGFloat pt, UIImageSymbolWeight w, UIColor *c);
-#define AACPET_COUNT 150
+#define AACPET_COUNT 225
 #define AACPET_COMPS 13
 #define AACPET_FX 10
 
@@ -11216,7 +11525,18 @@ static NSString *AACPetNick(int i) {
                                     @"Hoa Sứ", @"Hoa Giấy", @"Bằng Lăng", @"Phượng", @"Hoa Sữa", @"Thược Dược", @"Cẩm Tú Cầu", @"Bỉ Ngạn", @"Hồng Nhung", @"Trà My",
                                     @"Mây Hồng", @"Gió Xuân", @"Nắng Hạ", @"Thu Vàng", @"Đông Ấm", @"Sao Mai", @"Ánh Trăng", @"Cực Quang", @"Thiên Thạch", @"Tinh Vân",
                                     @"Bọt Biển", @"Vỏ Sò", @"Rong Biển", @"Hải Đăng", @"Cánh Diều", @"Bong Bóng", @"Lồng Đèn", @"Pháo Hoa", @"Chuông Gió", @"Hạt Mưa"]; });
+    static NSArray<NSString *> *n3;
+    static dispatch_once_t once3;
+    dispatch_once(&once3, ^{ n3 = @[@"Mực", @"Lu Lu", @"Bé Na", @"Tí Hon", @"Bông Gòn", @"Bánh Su", @"Mít Ướt", @"Cún Con", @"Miu Miu", @"Rex Nhí",
+                                    @"Lửa Hồng", @"Ủn Ỉn", @"Gấu Bông", @"Tai Dài", @"Cục Vàng", @"Ngỗng Béo", @"Ngọc Bích", @"Chíp Chíp", @"Cam Cam", @"Tròn Vo",
+                                    @"Vịt Bầu", @"Pingu", @"Lucky", @"Mimi", @"Khủng Long Xanh", @"Rồng Nhỏ", @"Heo Hồng", @"Gấu Mật", @"Thỏ Ngọc", @"Gà Ri",
+                                    @"Ngỗng Xám", @"Thiên Nga Trắng", @"Sẻ Nâu", @"Cáo Lửa", @"Trúc Xinh", @"Vịt Con", @"Cánh Cụt", @"Đốm", @"Nhọ", @"Bé Bự",
+                                    @"Sún", @"Tũn", @"Bin", @"Bon", @"Cốm Xanh", @"Kem Dâu", @"Bơ Sữa", @"Sữa Đậu", @"Hạt Tiêu", @"Lạc",
+                                    @"Bột", @"Mầm", @"Sao Sáng", @"Mây Trắng", @"Hạt Đậu", @"Bé Mỡ", @"Bánh Chưng", @"Nem", @"Chả Giò", @"Bánh Cuốn",
+                                    @"Phở", @"Bún", @"Bánh Xèo", @"Gỏi Cuốn", @"Chè Khúc Bạch", @"Trà Đá", @"Nước Mía", @"Sinh Tố", @"Kẹo Lạc", @"Bánh Đa",
+                                    @"Cốm Làng Vòng", @"Ô Mai", @"Me", @"Sấu", @"Cóc"]; });
     i = ((i % AACPET_COUNT) + AACPET_COUNT) % AACPET_COUNT;
+    if (i >= 150) return n3[(NSUInteger)(i - 150) % n3.count];
     return i < 100 ? n[(NSUInteger)i] : n2[(NSUInteger)(i - 100) % n2.count];
 }
 
@@ -11233,6 +11553,16 @@ static AACPetSpec AACPetCatalog(int i) {
         if (i % 7 == 3) s.acc = 0;
         s.comp = (i % 3 == 1) ? 1 + (i / 3) % 6 : 0;
         s.fx = (i % 4 == 2) ? 1 + (i / 4) % (AACPET_FX - 1) : 0;
+        return s;
+    }
+    if (i >= 150) {   // 75 bé thuộc 15 loài khác ngựa
+        static const int nat[15] = { 0, 9, 8, 6, 5, 0, 1, 1, 4, 1, 7, 9, 1, 3, 0 };   // màu tự nhiên của từng loài
+        int j = i - 150, k = j % 15;
+        s.sp = 21 + k;
+        s.pal = (j < 15 || j % 3 == 0) ? nat[k] : (j * 43 + 5) % AACPET_PALS;
+        s.acc = (j % 4 == 1) ? 0 : (j * 7 + 2) % AACPET_ACCS;
+        s.comp = (j % 3 == 0) ? 0 : 1 + (j * 5) % (AACPET_COMPS - 1);
+        s.fx = (j % 2) ? 1 + j % (AACPET_FX - 1) : 0;
         return s;
     }
     int j = i - 100;
@@ -11395,6 +11725,21 @@ static NSString *AACPetSpeciesName(int sp) {
         case 18: return AACL(@"Ngựa robot");
         case 19: return AACL(@"Kỳ lân bóng đêm");
         case 20: return AACL(@"Ngựa hoa");
+        case 21: return AACL(@"Chó");
+        case 22: return AACL(@"Mèo");
+        case 23: return AACL(@"Khủng long");
+        case 24: return AACL(@"Rồng");
+        case 25: return AACL(@"Lợn");
+        case 26: return AACL(@"Gấu");
+        case 27: return AACL(@"Thỏ");
+        case 28: return AACL(@"Gà");
+        case 29: return AACL(@"Ngỗng");
+        case 30: return AACL(@"Thiên nga");
+        case 31: return AACL(@"Chim");
+        case 32: return AACL(@"Cáo");
+        case 33: return AACL(@"Gấu trúc");
+        case 34: return AACL(@"Vịt");
+        case 35: return AACL(@"Chim cánh cụt");
         default: return AACL(@"Ngựa");
     }
 }
@@ -11478,7 +11823,7 @@ static NSString *AACPetFxName(int f) {
 }
 
 static NSString *AACPetName(AACPetSpec s) {
-    if (s.sp == 3) return AACPetSpeciesName(s.sp);
+    if (s.sp == 3 || s.sp == 33) return AACPetSpeciesName(s.sp);
     return [NSString stringWithFormat:@"%@ %@", AACPetSpeciesName(s.sp), AACPetColorName(s.pal).lowercaseString];
 }
 
@@ -11520,6 +11865,26 @@ static UIImage *AACPetImage(AACPetSpec s, int breath, int face) {
     if (im) [cache setObject:im forKey:key];
     return im;
 }
+
+// Hàng trên cùng của lưng ở một cột (để chim/bọ đậu đúng trên lưng mọi loài)
+static int AACPetTopRow(int sp, int col) {
+    static signed char top[AACPET_SPECIES][AACPET_W];
+    static BOOL done[AACPET_SPECIES];
+    sp = ((sp % AACPET_SPECIES) + AACPET_SPECIES) % AACPET_SPECIES;
+    col = MAX(0, MIN(AACPET_W - 1, col));
+    if (!done[sp]) {
+        static AACPetBuf b;
+        AACPetRender(sp, 0, 0, 0, 0, &b);
+        for (int x = 0; x < AACPET_W; x++) {
+            int y = 0;
+            while (y < AACPET_H && !b.px[y][x]) y++;
+            top[sp][x] = (signed char)MIN(y, AACPET_H - 1);
+        }
+        done[sp] = YES;
+    }
+    return top[sp][col];
+}
+static int AACPetPerchShift(int sp, int col) { return AACPetTopRow(sp, col) - AACPetTopRow(0, col); }
 
 static UIImage *AACEggImage(int stage, int spots) {
     static uint32_t px[AACEGG_H][AACEGG_W];
@@ -11804,8 +12169,8 @@ static CGFloat AACSnapCell(CGFloat want, CGFloat sc) {
     CGAffineTransform t = _compV.transform;
     _compV.transform = CGAffineTransformIdentity;
     _compV.bounds = CGRectMake(0, 0, is.width * k, is.height * k);
-    if (_compKind == 1 || _compKind == 2 || _compKind == 7) _compV.frame = CGRectMake(19 * k, 13 * k, is.width * k, is.height * k);        // đậu trên lưng
-    else if (_compKind == 6 || _compKind == 8) _compV.frame = CGRectMake((18 + _compBug) * k, 16 * k, is.width * k, is.height * k);      // bò trên lưng
+    if (_compKind == 1 || _compKind == 2 || _compKind == 7) _compV.frame = CGRectMake(19 * k, (13 + AACPetPerchShift(_spec.sp, 22)) * k, is.width * k, is.height * k);        // đậu trên lưng
+    else if (_compKind == 6 || _compKind == 8) _compV.frame = CGRectMake((18 + _compBug) * k, (16 + AACPetPerchShift(_spec.sp, 20 + _compBug)) * k, is.width * k, is.height * k);      // bò trên lưng
     else [self aacMoveFlyer:NO];
     _compV.transform = t;
 }
@@ -14247,7 +14612,7 @@ static void AACBgApplyAll(void) {
     [fr addSubview:mesh];
     if (sel) {
         UIImageView *chk = [[UIImageView alloc] initWithImage:AACGlyph(@"checkmark.circle.fill", 20, UIImageSymbolWeightBold, UIColor.labelColor)];
-        chk.center = CGPointMake(sz.width - 18, sz.height - 18);
+        chk.center = CGPointMake(sz.width - 26, sz.height - 26);   // cách mép phải/dưới thêm cho cân
         [fr addSubview:chk];
     }
     [box addSubview:fr];
@@ -14796,6 +15161,7 @@ static const NSInteger kAACHomeSecs[9] = {0, 12, 1, 2, 9, 3, 8, 5, 10};
     UIFont *tf = AACRoundedFont(17, UIFontWeightBold);
     NSString *title = nil, *sym = nil, *badge = nil, *val = nil;
     UIColor *col = nil;
+    BOOL petIcon = NO;
     if ([self aacRealSec:ip.section] == 11) {
         title = AACL(@"Muốn cảm ơn?"); sym = @"gift.fill"; col = [UIColor colorWithRed:0.93 green:0.45 blue:0.42 alpha:1];
     } else if ([self aacRealSec:ip.section] == 8 && ip.row == 2) {
@@ -14822,8 +15188,28 @@ static const NSInteger kAACHomeSecs[9] = {0, 12, 1, 2, 9, 3, 8, 5, 10};
             case 9: title = AACL(@"Cách mở Accent"); sym = @"wand.and.stars"; col = [UIColor colorWithRed:0.98 green:0.70 blue:0.16 alpha:1]; break;
             case 8: title = AACL(@"Hiển thị chạm"); sym = @"hand.tap.fill"; col = [UIColor colorWithRed:0.16 green:0.70 blue:0.76 alpha:1]; val = [NSUserDefaults.standardUserDefaults boolForKey:kTouchOnKey] ? AACL(@"Bật") : nil; break;
             case 12: title = AACL(@"Màu nền"); sym = @"drop.fill"; col = [UIColor colorWithRed:0.95 green:0.55 blue:0.70 alpha:1]; badge = AACL(@"Mới"); val = [NSUserDefaults.standardUserDefaults boolForKey:kBgOnKey] ? AACL(@"Bật") : nil; break;
-            case 10: title = AACL(@"Thú cưng"); sym = @"pawprint.fill"; col = [UIColor colorWithRed:0.96 green:0.42 blue:0.62 alpha:1]; badge = AACL(@"Mới"); val = AACPetSpeciesName(AACPetCurrent().sp); break;
+            case 10: title = AACL(@"Thú cưng"); sym = @"pawprint.fill"; petIcon = YES; col = [UIColor colorWithRed:0.96 green:0.42 blue:0.62 alpha:1]; badge = AACL(@"Mới"); val = AACPetSpeciesName(AACPetCurrent().sp); break;
             default: title = AACL(@"Dịch ngôn ngữ app, dylib ngoài"); sym = @"character.bubble.fill"; col = [UIColor colorWithRed:0.45 green:0.40 blue:0.92 alpha:1]; break;
+        }
+    }
+    if (petIcon && !AACIconStyleIOS()) {
+        // Thú cưng: icon con vật ngẫu nhiên (Finn, ngựa, chó, cá, mèo, chim…), màu ngẫu nhiên
+        static NSString *animal;
+        static UIColor *acol;
+        static CFAbsoluteTime picked;
+        CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+        if (!animal || now - picked > 2) {
+            NSArray *a = @[@"finn-the-human", @"horse", @"dog", @"fish", @"cat", @"bird", @"rabbit", @"butterfly", @"cow"];
+            animal = a[arc4random_uniform((uint32_t)a.count)];
+            acol = AACIconShuffleColor();
+        }
+        picked = now;
+        UIImage *im = AACPhosphorImage(animal, 30, 28, acol);
+        if (im) {
+            cell.imageView.image = im;
+            cell.textLabel.attributedText = AACTitleWithBadge(title, badge, tf);
+            cell.accessoryView = AACChevronAccessory(val);
+            return cell;
         }
     }
     cell.imageView.image = sym ? AACIconSquare(sym, col)
@@ -14881,7 +15267,7 @@ static const NSInteger kAACHomeSecs[9] = {0, 12, 1, 2, 9, 3, 8, 5, 10};
         NSString *key = kKeepAliveKey;
         SEL act = @selector(keepAliveChanged:);
         if (ip.row == 0) {
-            kc.textLabel.text = AACL(@"Chạy nền (Keep-Alive)");
+            kc.textLabel.text = AACL(@"Chạy nền");
             if (HostDeclaresAudioRaw())
                 kinfo = AACL(@"Giữ ứng dụng hoạt động khi chạy nền, kể cả khi khoá hoặc tắt màn hình.");
             else if (gBgDeclare)
@@ -20065,8 +20451,8 @@ static void NotifyPrevCrash(int attempt) {
     @autoreleasepool {
         NSString *bp = NSBundle.mainBundle.bundlePath;
         if (!bp || [bp.pathExtension isEqualToString:@"appex"]) return;
-        [NSUserDefaults.standardUserDefaults registerDefaults:@{ kMasterKey: @YES, kKbBarKey: @YES, kKbTopKey: @NO, kKeepAliveKey: @YES,
-                                                                 kClipKey: @YES, kCopyLogKey: @NO, kClipAutoKey: @YES, kClipImgKey: @YES,
+        [NSUserDefaults.standardUserDefaults registerDefaults:@{ kMasterKey: @YES, kKbBarKey: @YES, kKbTopKey: @YES, kKeepAliveKey: @YES,
+                                                                 kClipKey: @NO, kCopyLogKey: @YES, kClipAutoKey: @YES, kClipImgKey: @YES,
                                                                  kBgDeclareKey: @YES, kHideSBKey: @NO, kHideHomeKey: @NO,
                                                                  kTouchOnKey: @NO, kTouchRecKey: @NO,
                                                                  kTrigTap2Key: @YES, kTrigHold3Key: @NO,
