@@ -41,10 +41,17 @@ static NSString *const kKeepLockKey  = @"AccentColorAll_KeepOnLock";     // vẫ
 static NSString *const kPanelFontKey = @"AccentColorAll_PanelFont";
 static NSString *const kTrigTap2Key   = @"AccentColorAll_TrigTap2";      // nhấn 2 lần bằng 2 ngón
 static NSString *const kTrigHold3Key  = @"AccentColorAll_TrigHold3";     // giữ bằng ba ngón
-static NSString *const kTrigShakeKey  = @"AccentColorAll_TrigShake";     // lắc
 static NSString *const kTrigTap3Key   = @"AccentColorAll_TrigTap3";      // nhấn 2 lần bằng 3 ngón
 static NSString *const kTrigSwDownKey = @"AccentColorAll_TrigSwipeDown"; // vuốt xuống bằng 3 ngón
-static NSString *const kTrigSwUpKey   = @"AccentColorAll_TrigSwipeUp";   // vuốt lên bằng 3 ngón      // 0 đậm (SF Rounded) · 1 thường (phông gốc iOS)
+static NSString *const kTrigSwUpKey   = @"AccentColorAll_TrigSwipeUp";
+static NSString *const kTrigHold2Key  = @"AccentColorAll_TrigHold2";     // giữ bằng hai ngón
+static NSString *const kTrigSw2DownKey  = @"AccentColorAll_TrigSwipe2Down";
+static NSString *const kTrigSw2UpKey    = @"AccentColorAll_TrigSwipe2Up";
+static NSString *const kTrigSw2LeftKey  = @"AccentColorAll_TrigSwipe2Left";
+static NSString *const kTrigSw2RightKey = @"AccentColorAll_TrigSwipe2Right";
+static NSString *const kTrigRot2Key     = @"AccentColorAll_TrigRotate2";   // xoay bằng hai ngón
+static NSString *const kTrigSw3LeftKey  = @"AccentColorAll_TrigSwipe3Left";
+static NSString *const kTrigSw3RightKey = @"AccentColorAll_TrigSwipe3Right";   // vuốt lên bằng 3 ngón      // 0 đậm (SF Rounded) · 1 thường (phông gốc iOS)
 static NSString *const kClipKey      = @"AccentColorAll_Clipboard";
 static NSString *const kCopyLogKey   = @"AccentColorAll_CopyLog";
 static NSString *const kClipAutoKey  = @"AccentColorAll_ClipAutoPaste";
@@ -687,6 +694,25 @@ static NSDictionary *AACLangEnglish(void) {
         @"Mỗi kiểu chữ sẽ dùng kiểu tương ứng trong họ này. Đóng hẳn và mở lại ứng dụng để áp dụng.": @"Each text style will use the matching style of this family. Fully close and reopen the app to apply.",
         @"Đang nhập phông chữ…": @"Importing fonts…",
         @"Mới": @"New",
+        @"Ba ngón tay": @"Three Fingers",
+        @"Cảm ơn các nhà phát triển đã chia sẻ mã nguồn mở. Accent viết lại các tính năng này theo ý tưởng và mã nguồn của họ. Chạm để mở trang dự án.": @"Thanks to the developers who shared their open-source work. Accent rewrites these features based on their ideas and code. Tap to open the project page.",
+        @"Ghi công": @"Credits",
+        @"Giữ bằng hai ngón tay": @"Hold with two fingers",
+        @"Google Sans Flex và Plus Jakarta Sans (Google Fonts, giấy phép OFL) được tải về một lần khi chọn; cần mạng. Trong lúc tải, Accent dùng kiểu Đậm.": @"Google Sans Flex and Plus Jakarta Sans (Google Fonts, OFL license) are downloaded once when chosen; a network connection is needed. While downloading, Accent uses the Bold style.",
+        @"Google Sans Flex — tải về lần đầu": @"Google Sans Flex — downloads the first time",
+        @"Hai ngón tay": @"Two Fingers",
+        @"Nhà phát triển tinh chỉnh": @"Tweak Developers",
+        @"Plus Jakarta Sans — tải về lần đầu": @"Plus Jakarta Sans — downloads the first time",
+        @"Thư viện & tài nguyên": @"Libraries & Resources",
+        @"Vuốt bằng 2 ngón có thể trùng với cuộn hoặc phóng to trong một số ứng dụng; chỉ bật nếu cần.": @"Two-finger swipes may overlap with scrolling or zooming in some apps; turn them on only if needed.",
+        @"Vuốt lên bằng 2 ngón": @"Swipe up with 2 fingers",
+        @"Vuốt sang phải bằng 2 ngón": @"Swipe right with 2 fingers",
+        @"Vuốt sang phải bằng 3 ngón": @"Swipe right with 3 fingers",
+        @"Vuốt sang trái bằng 2 ngón": @"Swipe left with 2 fingers",
+        @"Vuốt sang trái bằng 3 ngón": @"Swipe left with 3 fingers",
+        @"Vuốt xuống bằng 2 ngón": @"Swipe down with 2 fingers",
+        @"Xoay bằng 2 ngón": @"Rotate with 2 fingers",
+        @"bởi %@ · %@": @"by %@ · %@",
         @"Bạn có chắc muốn đặt lại tất cả cài đặt hiển thị chạm về mặc định?": @"Are you sure you want to reset all touch display settings to their defaults?",
         @"Dùng màu gợi ý": @"Use Suggested Colors",
         @"Dùng màu trong suốt": @"Use Clear Colors",
@@ -6127,21 +6153,156 @@ static UIBarButtonItem *AACGlassItem(UIView *v) {
 
 static UIColor *AACLavender(void) { return [UIColor colorWithRed:0.725 green:0.647 blue:0.969 alpha:1]; }
 
-// Phông của bảng Accent: luôn là SF Rounded của hệ thống (không bị phông tuỳ chỉnh / cỡ chữ của ứng dụng thay đổi).
-static int gPanelFontMode = -1;
-static BOOL AACPanelPlain(void) {
-    if (gPanelFontMode < 0) gPanelFontMode = (int)[NSUserDefaults.standardUserDefaults integerForKey:kPanelFontKey] == 1 ? 1 : 0;
-    return gPanelFontMode == 1;
+// ---- Kiểu chữ của Accent: 0 Đậm (SF Rounded) · 1 Thường (phông gốc iOS) · 2 Google Sans Flex · 3 Plus Jakarta Sans.
+// Hai phông Google Fonts (giấy phép SIL OFL 1.1) được tải về một lần từ fonts.googleapis.com khi chọn, lưu riêng
+// (không lẫn vào danh sách phông nhập của mục Phông chữ) và chỉ đăng ký trong tiến trình ứng dụng.
+#define AAC_PANEL_FONTS 4
+static NSString *const kAACPanelFontReady = @"AccentColorAll.PanelFontReady";
+static const int kAACPanelWeights[5] = {400, 500, 600, 700, 800};
+static NSMutableDictionary<NSString *, NSString *> *gPanelPS;    // "mode-weight" → tên PostScript đã đăng ký
+static BOOL gPanelLoading[AAC_PANEL_FONTS], gPanelLocalOK[AAC_PANEL_FONTS];
+static CFTimeInterval gPanelLastTry[AAC_PANEL_FONTS];
+
+static NSString *AACPanelFontFamily(int mode) {
+    return mode == 2 ? @"Google Sans Flex" : (mode == 3 ? @"Plus Jakarta Sans" : nil);
 }
+static NSString *AACPanelFontDir(int mode) {
+    NSString *dir = [[[AACFontsDir() stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"PanelFonts"]
+                     stringByAppendingPathComponent:[NSString stringWithFormat:@"m%d", mode]];
+    [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+    return dir;
+}
+// Đăng ký các tệp đã tải; trả về YES nếu có ít nhất một độ đậm dùng được
+static BOOL AACPanelFontLoadLocal(int mode) {
+    if (!gPanelPS) gPanelPS = [NSMutableDictionary dictionary];
+    BOOL any = NO;
+    for (int i = 0; i < 5; i++) {
+        int w = kAACPanelWeights[i];
+        NSString *key = [NSString stringWithFormat:@"%d-%d", mode, w];
+        if (gPanelPS[key]) { any = YES; continue; }
+        NSString *p = [AACPanelFontDir(mode) stringByAppendingPathComponent:[NSString stringWithFormat:@"w%d.ttf", w]];
+        if (![NSFileManager.defaultManager fileExistsAtPath:p]) continue;
+        NSString *ps = AACFontPSName(p);
+        if (!ps.length) continue;
+        AACFontRegister(p);   // đã đăng ký từ trước thì báo lỗi nhưng phông vẫn dùng được
+        gPanelPS[key] = ps;
+        any = YES;
+    }
+    return any;
+}
+
+static void AACPanelFontDownload(int mode) {
+    NSString *fam = AACPanelFontFamily(mode);
+    if (!fam || gPanelLoading[mode]) return;
+    CFTimeInterval now = CACurrentMediaTime();
+    if (gPanelLastTry[mode] > 0 && now - gPanelLastTry[mode] < 30) return;   // lỗi mạng: thử lại sau 30 giây
+    gPanelLastTry[mode] = now;
+    gPanelLoading[mode] = YES;
+    NSString *q = [NSString stringWithFormat:@"https://fonts.googleapis.com/css2?family=%@:wght@400;500;600;700;800",
+                   [fam stringByReplacingOccurrencesOfString:@" " withString:@"+"]];
+    NSMutableURLRequest *rq = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:q]];
+    [rq setValue:@"curl/8.4.0" forHTTPHeaderField:@"User-Agent"];   // tác nhân đơn giản → Google trả về tệp TTF
+    rq.timeoutInterval = 20;
+    void (^finish)(BOOL) = ^(BOOL ok) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            gPanelLoading[mode] = NO;
+            if (ok) gPanelLocalOK[mode] = AACPanelFontLoadLocal(mode);
+            if (gPanelLocalOK[mode])
+                [NSNotificationCenter.defaultCenter postNotificationName:kAACPanelFontReady object:nil];
+        });
+    };
+    [[NSURLSession.sharedSession dataTaskWithRequest:rq completionHandler:^(NSData *data, NSURLResponse *resp, NSError *err) {
+        NSString *css = data.length ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : nil;
+        if (!css.length) { finish(NO); return; }
+        // Mỗi khối @font-face: font-weight + url(...)
+        NSMutableDictionary<NSNumber *, NSString *> *urls = [NSMutableDictionary dictionary];
+        for (NSString *blk in [css componentsSeparatedByString:@"@font-face"]) {
+            NSRange wr = [blk rangeOfString:@"font-weight:"];
+            NSRange ur = [blk rangeOfString:@"url("];
+            if (wr.location == NSNotFound || ur.location == NSNotFound) continue;
+            int w = [[blk substringFromIndex:NSMaxRange(wr)] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet].intValue;
+            NSString *rest = [blk substringFromIndex:NSMaxRange(ur)];
+            NSRange end = [rest rangeOfString:@")"];
+            if (end.location == NSNotFound || w <= 0) continue;
+            NSString *u = [[rest substringToIndex:end.location] stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"'\" "]];
+            // Khối latin (không có unicode-range) hoặc khối đầu tiên của độ đậm đó
+            BOOL latinOnly = [blk rangeOfString:@"unicode-range"].location == NSNotFound;
+            if (!urls[@(w)] || latinOnly) urls[@(w)] = u;
+        }
+        if (!urls.count) { finish(NO); return; }
+        dispatch_group_t g = dispatch_group_create();
+        __block BOOL any = NO;
+        NSObject *lock = [NSObject new];
+        for (NSNumber *wn in urls) {
+            NSURL *fu = [NSURL URLWithString:urls[wn]];
+            if (!fu) continue;
+            dispatch_group_enter(g);
+            [[NSURLSession.sharedSession dataTaskWithURL:fu completionHandler:^(NSData *fd, NSURLResponse *r2, NSError *e2) {
+                if (fd.length > 1000) {
+                    NSString *p = [AACPanelFontDir(mode) stringByAppendingPathComponent:[NSString stringWithFormat:@"w%d.ttf", wn.intValue]];
+                    if ([fd writeToFile:p atomically:YES]) { @synchronized (lock) { any = YES; } }
+                }
+                dispatch_group_leave(g);
+            }] resume];
+        }
+        dispatch_group_notify(g, dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ finish(any); });
+    }] resume];
+}
+
+// Phông của kiểu đang chọn ở độ đậm gần nhất; chưa có thì tải về (trong lúc chờ dùng SF Rounded)
+static UIFont *AACPanelWebFont(int mode, CGFloat size, UIFontWeight w) {
+    if (!AACPanelFontFamily(mode)) return nil;
+    if (!gPanelLocalOK[mode]) {
+        gPanelLocalOK[mode] = AACPanelFontLoadLocal(mode);
+        if (!gPanelLocalOK[mode]) { AACPanelFontDownload(mode); return nil; }
+    }
+    int want = w >= UIFontWeightHeavy - 0.01 ? 800 : w >= UIFontWeightBold - 0.01 ? 700 : w >= UIFontWeightSemibold - 0.01 ? 600
+             : w >= UIFontWeightMedium - 0.01 ? 500 : 400;
+    NSString *ps = nil;
+    for (int d = 0; d <= 400 && !ps; d += 100) {
+        ps = gPanelPS[[NSString stringWithFormat:@"%d-%d", mode, want - d]] ?: gPanelPS[[NSString stringWithFormat:@"%d-%d", mode, want + d]];
+    }
+    if (!ps) return nil;
+    AAC_FONT_INNER_SCOPE;
+    return [UIFont fontWithName:ps size:size];
+}
+
+static NSString *AACPanelFontLabel(int mode) {
+    switch (mode) {
+        case 1: return AACL(@"Thường");
+        case 2: return @"Google Sans Flex";
+        case 3: return @"Plus Jakarta Sans";
+        default: return AACL(@"Đậm");
+    }
+}
+static NSArray<NSString *> *AACPanelFontChoices(void) {
+    return @[AACL(@"Đậm — phông hiện tại"), AACL(@"Thường — phông gốc iOS, không đậm"),
+             AACL(@"Google Sans Flex — tải về lần đầu"), AACL(@"Plus Jakarta Sans — tải về lần đầu")];
+}
+
+// Phông của bảng Accent: theo "Kiểu chữ của Accent" (không bị phông tuỳ chỉnh / cỡ chữ của ứng dụng thay đổi).
+static int gPanelFontMode = -1;
+static int AACPanelFontMode(void) {
+    if (gPanelFontMode < 0) {
+        NSInteger m = [NSUserDefaults.standardUserDefaults integerForKey:kPanelFontKey];
+        gPanelFontMode = (m >= 0 && m < AAC_PANEL_FONTS) ? (int)m : 0;
+    }
+    return gPanelFontMode;
+}
+static BOOL AACPanelPlain(void) { return AACPanelFontMode() == 1; }
 
 static UIFont *AACRoundedFont(CGFloat size, UIFontWeight w) {
     AAC_FONT_INNER_SCOPE;
     // Kiểu "Thường": phông gốc của iOS, không đậm.
     if (AACPanelPlain()) return [UIFont systemFontOfSize:size weight:(w > UIFontWeightRegular ? UIFontWeightRegular : w)];
+    if (AACPanelFontMode() >= 2) { UIFont *wf = AACPanelWebFont(AACPanelFontMode(), size, w); if (wf) return wf; }
     UIFont *f = [UIFont systemFontOfSize:size weight:w];
     UIFontDescriptor *d = [f.fontDescriptor fontDescriptorWithDesign:UIFontDescriptorSystemDesignRounded];
     return d ? [UIFont fontWithDescriptor:d size:size] : f;
 }
+
+// Chữ mô tả (chân mục, dòng phụ, ghi chú): theo Kiểu chữ của Accent, không theo phông nhập ở mục Phông chữ
+static UIFont *AACDescFont(CGFloat size) { return AACRoundedFont(size, UIFontWeightRegular); }
 
 static void AACStyleNavBar(UINavigationController *nav) {
     UINavigationBarAppearance *ap = [UINavigationBarAppearance new];
@@ -6389,7 +6550,7 @@ static NSString *AACThumbLabel(NSInteger kind, NSInteger st) {
         t.textColor = UIColor.labelColor;
         UILabel *m = [UILabel new];
         m.text = AACL(@"Lịch sử chỉ lưu trong ứng dụng này.");
-        m.font = [UIFont systemFontOfSize:14];
+        m.font = AACDescFont(14);
         m.textColor = UIColor.secondaryLabelColor;
         m.numberOfLines = 0;
         [st addArrangedSubview:t];
@@ -6691,6 +6852,18 @@ static NSDictionary<NSString *, NSString *> *AACPhosphorPaths(void) {
         @"scribble-loop": @"M128,128a81.4,81.4,0,0,1,25.69,4.28C151.56,154.87,137.33,176,112,176c-15.8,0-24.06-10.85-24.06-21.58,0-6.59,3-12.75,8.56-17.35C103.62,131.14,114.52,128,128,128Zm96-80V208a16,16,0,0,1-16,16H48a16,16,0,0,1-16-16V48A16,16,0,0,1,48,32H208A16,16,0,0,1,224,48Zm-18.11,98.59a120.21,120.21,0,0,0-36.08-25.21c-.9-14.35-5.75-27.54-13.89-37.55C145.38,70.86,130.19,64,112,64,76.44,64,50.68,97.76,49.6,99.2a8,8,0,0,0,12.79,9.62C62.61,108.53,84.51,80,112,80c13.4,0,24,4.68,31.5,13.92a47.54,47.54,0,0,1,9.48,21.4A96.75,96.75,0,0,0,128,112c-17.27,0-31.71,4.42-41.74,12.78C77,132.47,71.94,143,71.94,154.42,71.94,172.64,86,192,112,192a54,54,0,0,0,43.53-21.23A70,70,0,0,0,169,138.89a106.24,106.24,0,0,1,25.13,18.52,8,8,0,1,0,11.78-10.82Z",
         @"arrows-clockwise": @"M224,48V96a8,8,0,0,1-8,8H168a8,8,0,0,1-5.66-13.66L180.65,72a79.48,79.48,0,0,0-54.72-22.09h-.45A79.52,79.52,0,0,0,69.59,72.71,8,8,0,0,1,58.41,61.27,96,96,0,0,1,192,60.7l18.36-18.36A8,8,0,0,1,224,48ZM186.41,183.29A80,80,0,0,1,75.35,184l18.31-18.31A8,8,0,0,0,88,152H40a8,8,0,0,0-8,8v48a8,8,0,0,0,13.66,5.66L64,195.3a95.42,95.42,0,0,0,66,26.76h.53a95.36,95.36,0,0,0,67.07-27.33,8,8,0,0,0-11.18-11.44Z",
         @"copy": @"M216,32H88a8,8,0,0,0-8,8V80H40a8,8,0,0,0-8,8V216a8,8,0,0,0,8,8H168a8,8,0,0,0,8-8V176h40a8,8,0,0,0,8-8V40A8,8,0,0,0,216,32Zm-8,128H176V88a8,8,0,0,0-8-8H96V48H208Z",
+        @"caret-circle-down": @"M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm45.66,93.66-40,40a8,8,0,0,1-11.32,0l-40-40a8,8,0,0,1,11.32-11.32L128,140.69l34.34-34.35a8,8,0,0,1,11.32,11.32Z",
+        @"caret-circle-up": @"M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm45.66,125.66a8,8,0,0,1-11.32,0L128,115.31,93.66,149.66a8,8,0,0,1-11.32-11.32l40-40a8,8,0,0,1,11.32,0l40,40A8,8,0,0,1,173.66,149.66Z",
+        @"caret-circle-left": @"M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm21.66,138.34a8,8,0,0,1-11.32,11.32l-40-40a8,8,0,0,1,0-11.32l40-40a8,8,0,0,1,11.32,11.32L115.31,128Z",
+        @"caret-circle-right": @"M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm29.66,109.66-40,40a8,8,0,0,1-11.32-11.32L140.69,128,106.34,93.66a8,8,0,0,1,11.32-11.32l40,40A8,8,0,0,1,157.66,133.66Z",
+        @"arrow-circle-left": @"M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm40,112H107.31l18.35,18.34a8,8,0,0,1-11.32,11.32l-32-32a8,8,0,0,1,0-11.32l32-32a8,8,0,0,1,11.32,11.32L107.31,120H168a8,8,0,0,1,0,16Z",
+        @"arrow-circle-right": @"M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm45.66,109.66-32,32a8,8,0,0,1-11.32-11.32L148.69,136H88a8,8,0,0,1,0-16h60.69l-18.35-18.34a8,8,0,0,1,11.32-11.32l32,32A8,8,0,0,1,173.66,133.66Z",
+        @"arrow-clockwise": @"M240,56v48a8,8,0,0,1-8,8H184a8,8,0,0,1-5.66-13.66l17-17-10.55-9.65-.25-.24a80,80,0,1,0-1.67,114.78,8,8,0,1,1,11,11.63A95.44,95.44,0,0,1,128,224h-1.32A96,96,0,1,1,195.75,60l10.93,10L226.34,50.3A8,8,0,0,1,240,56Z",
+        @"github-logo": @"M216,104v8a56.06,56.06,0,0,1-48.44,55.47A39.8,39.8,0,0,1,176,192v40a8,8,0,0,1-8,8H104a8,8,0,0,1-8-8V216H72a40,40,0,0,1-40-40A24,24,0,0,0,8,152a8,8,0,0,1,0-16,40,40,0,0,1,40,40,24,24,0,0,0,24,24H96v-8a39.8,39.8,0,0,1,8.44-24.53A56.06,56.06,0,0,1,56,112v-8a58.14,58.14,0,0,1,7.69-28.32A59.78,59.78,0,0,1,69.07,28,8,8,0,0,1,76,24a59.75,59.75,0,0,1,48,24h24a59.75,59.75,0,0,1,48-24,8,8,0,0,1,6.93,4,59.74,59.74,0,0,1,5.37,47.68A58,58,0,0,1,216,104Z",
+        @"code": @"M216,40H40A16,16,0,0,0,24,56V200a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V56A16,16,0,0,0,216,40ZM92.8,145.6a8,8,0,1,1-9.6,12.8l-32-24a8,8,0,0,1,0-12.8l32-24a8,8,0,0,1,9.6,12.8L69.33,128Zm58.89-71.4-32,112a8,8,0,1,1-15.38-4.4l32-112a8,8,0,0,1,15.38,4.4Zm53.11,60.2-32,24a8,8,0,0,1-9.6-12.8L186.67,128,163.2,110.4a8,8,0,1,1,9.6-12.8l32,24a8,8,0,0,1,0,12.8Z",
+        @"heart": @"M240,102c0,70-103.79,126.66-108.21,129a8,8,0,0,1-7.58,0C119.79,228.66,16,172,16,102A62.07,62.07,0,0,1,78,40c20.65,0,38.73,8.88,50,23.89C139.27,48.88,157.35,40,178,40A62.07,62.07,0,0,1,240,102Z",
+        @"text-t": @"M208,32H48A16,16,0,0,0,32,48V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V48A16,16,0,0,0,208,32ZM184,96a8,8,0,0,1-16,0V88H136v88h12a8,8,0,0,1,0,16H108a8,8,0,0,1,0-16h12V88H88v8a8,8,0,0,1-16,0V80a8,8,0,0,1,8-8h96a8,8,0,0,1,8,8Z",
+        @"star": @"M234.29,114.85l-45,38.83L203,211.75a16.4,16.4,0,0,1-24.5,17.82L128,198.49,77.47,229.57A16.4,16.4,0,0,1,53,211.75l13.76-58.07-45-38.83A16.46,16.46,0,0,1,31.08,86l59-4.76,22.76-55.08a16.36,16.36,0,0,1,30.27,0l22.75,55.08,59,4.76a16.46,16.46,0,0,1,9.37,28.86Z",
         @"bug": @"M168,92a12,12,0,1,1-12-12A12,12,0,0,1,168,92ZM100,80a12,12,0,1,0,12,12A12,12,0,0,0,100,80Zm116,64A87.76,87.76,0,0,1,213,167l22.24,9.72A8,8,0,0,1,232,192a7.89,7.89,0,0,1-3.2-.67L207.38,182a88,88,0,0,1-158.76,0L27.2,191.33A7.89,7.89,0,0,1,24,192a8,8,0,0,1-3.2-15.33L43,167A87.76,87.76,0,0,1,40,144v-8H16a8,8,0,0,1,0-16H40v-8a87.76,87.76,0,0,1,3-23L20.8,79.33a8,8,0,1,1,6.4-14.66L48.62,74a88,88,0,0,1,158.76,0l21.42-9.36a8,8,0,0,1,6.4,14.66L213,89.05a87.76,87.76,0,0,1,3,23v8h24a8,8,0,0,1,0,16H216Zm-80,0a8,8,0,0,0-16,0v64a8,8,0,0,0,16,0Zm64-32a72,72,0,0,0-144,0v8H200Z",
     }; });
     return d;
@@ -6712,7 +6885,10 @@ static NSString *AACPhosphorFor(NSString *sf) {
         @"iphone.radiowaves.left.and.right": @"vibrate", @"hand.wave": @"hand-waving", @"arrow.down.circle": @"arrow-circle-down",
         @"arrow.up.circle": @"arrow-circle-up", @"ladybug": @"bug", @"heart.hand": @"hand-heart",
         @"circle.hexagonpath": @"circles-three", @"scribble.variable": @"scribble-loop", @"arrow.triangle.2.circlepath": @"arrows-clockwise",
-        @"doc.on.doc": @"copy",
+        @"doc.on.doc": @"copy", @"chevron.down.circle": @"caret-circle-down", @"chevron.up.circle": @"caret-circle-up",
+        @"chevron.left.circle": @"caret-circle-left", @"chevron.right.circle": @"caret-circle-right", @"arrow.left.circle": @"arrow-circle-left",
+        @"arrow.right.circle": @"arrow-circle-right", @"arrow.clockwise.circle": @"arrow-clockwise",
+        @"chevron.left.forwardslash.chevron.right": @"code", @"heart": @"heart", @"star": @"star",
     }; });
     NSString *k = [sf hasSuffix:@".fill"] ? [sf substringToIndex:sf.length - 5] : sf;
     return m[k];
@@ -7002,6 +7178,13 @@ static UIView *AACCardBG(UIColor *c, BOOL top, BOOL bot) {
     self.tableView.backgroundColor = AACBgColor();
     self.tableView.separatorColor = AACSepColor();
     self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(aacPanelFontReady) name:kAACPanelFontReady object:nil];
+}
+
+// Phông Google Fonts vừa tải xong: vẽ lại trang với kiểu chữ mới
+- (void)aacPanelFontReady {
+    if (self.navigationController) AACStyleNavBar(self.navigationController);
+    [self.tableView reloadData];
 }
 
 - (void)viewWillAppear:(BOOL)animated {
@@ -7053,7 +7236,7 @@ static UIView *AACCardBG(UIColor *c, BOOL top, BOOL bot) {
 - (void)tableView:(UITableView *)tv willDisplayFooterView:(UIView *)v forSection:(NSInteger)s {
     if (![v isKindOfClass:UITableViewHeaderFooterView.class]) return;
     UITableViewHeaderFooterView *h = (UITableViewHeaderFooterView *)v;
-    h.textLabel.font = [UIFont systemFontOfSize:12.5];
+    h.textLabel.font = AACDescFont(12.5);
     h.textLabel.textColor = UIColor.secondaryLabelColor;
 }
 
@@ -7921,7 +8104,7 @@ static void AACFontDeleteFamily(AACFontFamily *fam) {
         _titleLabel.font = AACRoundedFont(15, UIFontWeightBold);
         _titleLabel.textColor = UIColor.secondaryLabelColor;
         _valueLabel = [UILabel new];
-        _valueLabel.font = [UIFont monospacedDigitSystemFontOfSize:14 weight:UIFontWeightSemibold];
+        _valueLabel.font = AACRoundedFont(14, UIFontWeightSemibold);
         _valueLabel.textColor = UIColor.secondaryLabelColor;
         _valueLabel.textAlignment = NSTextAlignmentRight;
         _ruler = [[AACRulerSlider alloc] initWithFrame:CGRectMake(0, 22, 300, 34)];
@@ -9367,7 +9550,7 @@ static UITableViewCell *AACProfileCell(NSString *initials, NSString *name, NSStr
     UILabel *sb = [UILabel new];
     sb.translatesAutoresizingMaskIntoConstraints = NO;
     sb.text = sub;
-    sb.font = [UIFont systemFontOfSize:13];
+    sb.font = AACDescFont(13);
     sb.textColor = UIColor.secondaryLabelColor;
     sb.textAlignment = NSTextAlignmentCenter;
     sb.numberOfLines = 0;
@@ -9460,23 +9643,56 @@ static UITableViewCell *AACLinkCell(NSString *sym, UIColor *col, NSString *title
 static void ShowPanel(int attempt);
 // ==== Cách mở Accent: nhận cử chỉ ngay từ sự kiện chạm thô của cửa sổ (trước mọi gesture recognizer),
 // rồi huỷ cử chỉ của tweak khác trên cùng các ngón tay => Accent luôn mở trước, không bị đè.
-static BOOL gTrigTap2 = YES, gTrigHold3, gTrigShake = YES, gTrigTap3, gTrigSwDown, gTrigSwUp;
+static BOOL gTrigTap2 = YES, gTrigHold3, gTrigTap3, gTrigSwDown, gTrigSwUp;
+static BOOL gTrigHold2, gTrigSw2Down, gTrigSw2Up, gTrigSw2Left, gTrigSw2Right, gTrigRot2, gTrigSw3Left, gTrigSw3Right;
+
+// Danh sách cử chỉ (đã bỏ Lắc): tiêu đề · khoá · biểu tượng · màu · số ngón
+static NSArray<NSArray *> *AACTriggerRows(void) {
+    return @[
+        @[AACL(@"Nhấn 2 lần bằng 2 ngón"), kTrigTap2Key, @"hand.tap", [UIColor colorWithRed:1.00 green:0.58 blue:0.00 alpha:1], @2],
+        @[AACL(@"Giữ bằng hai ngón tay"), kTrigHold2Key, @"hand.point.up.left", [UIColor colorWithRed:0.96 green:0.40 blue:0.20 alpha:1], @2],
+        @[AACL(@"Vuốt xuống bằng 2 ngón"), kTrigSw2DownKey, @"chevron.down.circle", [UIColor colorWithRed:0.20 green:0.56 blue:0.98 alpha:1], @2],
+        @[AACL(@"Vuốt lên bằng 2 ngón"), kTrigSw2UpKey, @"chevron.up.circle", [UIColor colorWithRed:0.10 green:0.72 blue:0.66 alpha:1], @2],
+        @[AACL(@"Vuốt sang trái bằng 2 ngón"), kTrigSw2LeftKey, @"chevron.left.circle", [UIColor colorWithRed:0.55 green:0.42 blue:0.98 alpha:1], @2],
+        @[AACL(@"Vuốt sang phải bằng 2 ngón"), kTrigSw2RightKey, @"chevron.right.circle", [UIColor colorWithRed:0.90 green:0.36 blue:0.70 alpha:1], @2],
+        @[AACL(@"Xoay bằng 2 ngón"), kTrigRot2Key, @"arrow.clockwise.circle", [UIColor colorWithRed:0.20 green:0.74 blue:0.35 alpha:1], @2],
+        @[AACL(@"Nhấn 2 lần bằng 3 ngón"), kTrigTap3Key, @"hand.wave", [UIColor colorWithRed:0.62 green:0.36 blue:0.96 alpha:1], @3],
+        @[AACL(@"Giữ bằng ba ngón tay"), kTrigHold3Key, @"hand.raised", [UIColor colorWithRed:1.00 green:0.22 blue:0.45 alpha:1], @3],
+        @[AACL(@"Vuốt xuống bằng 3 ngón"), kTrigSwDownKey, @"arrow.down.circle", [UIColor colorWithRed:0.00 green:0.48 blue:1.00 alpha:1], @3],
+        @[AACL(@"Vuốt lên bằng 3 ngón"), kTrigSwUpKey, @"arrow.up.circle", [UIColor colorWithRed:0.07 green:0.70 blue:0.76 alpha:1], @3],
+        @[AACL(@"Vuốt sang trái bằng 3 ngón"), kTrigSw3LeftKey, @"arrow.left.circle", [UIColor colorWithRed:0.98 green:0.70 blue:0.16 alpha:1], @3],
+        @[AACL(@"Vuốt sang phải bằng 3 ngón"), kTrigSw3RightKey, @"arrow.right.circle", [UIColor colorWithRed:0.93 green:0.30 blue:0.40 alpha:1], @3],
+    ];
+}
 
 static void AACTriggerReload(void) {
     NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
     gTrigTap2   = [d boolForKey:kTrigTap2Key];
     gTrigHold3  = [d boolForKey:kTrigHold3Key];
-    gTrigShake  = [d boolForKey:kTrigShakeKey];
     gTrigTap3   = [d boolForKey:kTrigTap3Key];
     gTrigSwDown = [d boolForKey:kTrigSwDownKey];
     gTrigSwUp   = [d boolForKey:kTrigSwUpKey];
-    if (!(gTrigTap2 || gTrigHold3 || gTrigShake || gTrigTap3 || gTrigSwDown || gTrigSwUp)) gTrigTap2 = YES;
+    gTrigHold2    = [d boolForKey:kTrigHold2Key];
+    gTrigSw2Down  = [d boolForKey:kTrigSw2DownKey];
+    gTrigSw2Up    = [d boolForKey:kTrigSw2UpKey];
+    gTrigSw2Left  = [d boolForKey:kTrigSw2LeftKey];
+    gTrigSw2Right = [d boolForKey:kTrigSw2RightKey];
+    gTrigRot2     = [d boolForKey:kTrigRot2Key];
+    gTrigSw3Left  = [d boolForKey:kTrigSw3LeftKey];
+    gTrigSw3Right = [d boolForKey:kTrigSw3RightKey];
+    if (!(gTrigTap2 || gTrigHold3 || gTrigTap3 || gTrigSwDown || gTrigSwUp || gTrigHold2 || gTrigSw2Down || gTrigSw2Up ||
+          gTrigSw2Left || gTrigSw2Right || gTrigRot2 || gTrigSw3Left || gTrigSw3Right)) {
+        // Trước đây chỉ bật "Lắc" (đã bỏ): bật lại nhấn 2 lần bằng 2 ngón để vẫn mở được Accent
+        gTrigTap2 = YES;
+        [d setBool:YES forKey:kTrigTap2Key];
+    }
 }
 
 static NSUInteger gTGSeq, gTGMax, gTGActive, gTGRefN, gTGTapCount, gTGTapFingers;
-static CFTimeInterval gTGStart, gTGLastTapEnd, gTGLastShake;
+static CFTimeInterval gTGStart, gTGLastTapEnd;
 static CGPoint gTGRef, gTGLast;
-static BOOL gTGMoved, gTGFired;
+static BOOL gTGMoved, gTGFired, gTGAngOK;
+static CGFloat gTGAng0, gTGAngLast, gTGRot;
 static NSArray<UITouch *> *gTGTouches;
 
 static void AACTriggerFire(NSArray<UITouch *> *touches) {
@@ -9494,30 +9710,25 @@ static void AACTriggerFire(NSArray<UITouch *> *touches) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.12 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ ShowPanel(0); });
 }
 
-static void AACTriggerShake(void) {
-    if (!gTrigShake || gPanelShown || gPanelPending) return;
-    CFTimeInterval now = CACurrentMediaTime();
-    if (now - gTGLastShake < 1.5) return;
-    gTGLastShake = now;
-    AACTriggerFire(nil);
-}
-
 static void AACTriggerHandle(UIWindow *win, UIEvent *ev) {
     if (ev.type != UIEventTypeTouches) return;
-    if (!(gTrigTap2 || gTrigHold3 || gTrigTap3 || gTrigSwDown || gTrigSwUp)) return;
+    if (!(gTrigTap2 || gTrigHold3 || gTrigTap3 || gTrigSwDown || gTrigSwUp || gTrigHold2 || gTrigSw2Down || gTrigSw2Up ||
+          gTrigSw2Left || gTrigSw2Right || gTrigRot2 || gTrigSw3Left || gTrigSw3Right)) return;
     NSSet<UITouch *> *all = [ev touchesForWindow:win];
     if (!all.count) return;
     if (gPanelShown) { gTGActive = 0; gTGTouches = nil; return; }
     NSUInteger active = 0, began = 0;
     BOOL cancelled = NO;
     CGFloat sx = 0, sy = 0;
+    CGPoint pts[2] = {CGPointZero, CGPointZero};
     for (UITouch *t in all) {
         UITouchPhase ph = t.phase;
         if (ph == UITouchPhaseBegan) began++;
         if (ph == UITouchPhaseCancelled) cancelled = YES;
         if (ph != UITouchPhaseEnded && ph != UITouchPhaseCancelled) {
-            active++;
             CGPoint p = [t locationInView:nil];
+            if (active < 2) pts[active] = p;
+            active++;
             sx += p.x; sy += p.y;
         }
     }
@@ -9529,22 +9740,39 @@ static void AACTriggerHandle(UIWindow *win, UIEvent *ev) {
         gTGRefN = 0;
         gTGMoved = NO;
         gTGFired = NO;
+        gTGAngOK = NO;
+        gTGRot = 0;
     }
     if (cancelled) gTGMoved = YES;
     gTGTouches = all.allObjects;
     CGPoint c = active ? CGPointMake(sx / active, sy / active) : gTGLast;
+    // Góc giữa hai ngón: cộng dồn để nhận cử chỉ xoay
+    CGFloat ang = active == 2 ? atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x) : 0;
     if (active > gTGMax) {
         gTGMax = active;
         gTGRef = c; gTGLast = c; gTGRefN = active;
-        if (active == 3 && gTrigHold3) {
-            NSUInteger seq = gTGSeq;
+        gTGAngOK = active == 2; gTGAng0 = gTGAngLast = ang; gTGRot = 0;
+        if ((active == 3 && gTrigHold3) || (active == 2 && gTrigHold2)) {
+            NSUInteger seq = gTGSeq, want = active;
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.55 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                if (gTGSeq == seq && gTGActive == 3 && !gTGMoved && !gTGFired && gTrigHold3) AACTriggerFire(gTGTouches);
+                if (gTGSeq == seq && gTGActive == want && gTGMax == want && !gTGMoved && !gTGFired && fabs(gTGRot) < 0.25 &&
+                    ((want == 3 && gTrigHold3) || (want == 2 && gTrigHold2))) AACTriggerFire(gTGTouches);
             });
         }
     } else if (active && active == gTGRefN) {
         gTGLast = c;
         if (hypot(c.x - gTGRef.x, c.y - gTGRef.y) > 14) gTGMoved = YES;
+        if (active == 2 && gTGAngOK && gTGMax == 2) {
+            CGFloat d = ang - gTGAngLast;
+            while (d > M_PI) d -= 2 * M_PI;
+            while (d < -M_PI) d += 2 * M_PI;
+            gTGRot += d;
+            gTGAngLast = ang;
+            if (fabs(gTGRot) > 0.25) gTGMoved = YES;
+            if (gTrigRot2 && !gTGFired && fabs(gTGRot) > 1.0) { AACTriggerFire(gTGTouches); return; }   // xoay ~60°
+        }
+    } else if (active != gTGRefN) {
+        gTGAngOK = NO;
     }
     gTGActive = active;
     if (active) return;
@@ -9564,10 +9792,15 @@ static void AACTriggerHandle(UIWindow *win, UIEvent *ev) {
         return;
     }
     gTGTapCount = 0;
-    if (gTGMoved && gTGMax == 3 && dur < 0.9) {
+    if (gTGMoved && (gTGMax == 2 || gTGMax == 3) && dur < 0.9 && fabs(gTGRot) < 0.6) {
         CGFloat dx = gTGLast.x - gTGRef.x, dy = gTGLast.y - gTGRef.y;
+        BOOL three = gTGMax == 3;
         if (fabs(dy) > 70 && fabs(dy) > fabs(dx) * 1.5) {
-            if ((dy > 0 && gTrigSwDown) || (dy < 0 && gTrigSwUp)) AACTriggerFire(touches);
+            BOOL down = dy > 0;
+            if (three ? (down ? gTrigSwDown : gTrigSwUp) : (down ? gTrigSw2Down : gTrigSw2Up)) AACTriggerFire(touches);
+        } else if (fabs(dx) > 70 && fabs(dx) > fabs(dy) * 1.5) {
+            BOOL right = dx > 0;
+            if (three ? (right ? gTrigSw3Right : gTrigSw3Left) : (right ? gTrigSw2Right : gTrigSw2Left)) AACTriggerFire(touches);
         }
     }
 }
@@ -9578,16 +9811,12 @@ static void AACTriggerHandle(UIWindow *win, UIEvent *ev) {
 
 @implementation AACTriggerVC
 - (instancetype)init { return [super initWithStyle:UITableViewStyleInsetGrouped]; }
-+ (NSArray<NSArray *> *)aacRows {
-    // tiêu đề · khoá · biểu tượng · màu biểu tượng (mỗi cách một màu)
-    return @[
-        @[AACL(@"Nhấn 2 lần bằng 2 ngón"), kTrigTap2Key, @"hand.tap", [UIColor colorWithRed:1.00 green:0.58 blue:0.00 alpha:1]],
-        @[AACL(@"Giữ bằng ba ngón tay"), kTrigHold3Key, @"hand.raised", [UIColor colorWithRed:1.00 green:0.22 blue:0.45 alpha:1]],
-        @[AACL(@"Lắc"), kTrigShakeKey, @"iphone.radiowaves.left.and.right", [UIColor colorWithRed:0.20 green:0.74 blue:0.35 alpha:1]],
-        @[AACL(@"Nhấn 2 lần bằng 3 ngón"), kTrigTap3Key, @"hand.wave", [UIColor colorWithRed:0.62 green:0.36 blue:0.96 alpha:1]],
-        @[AACL(@"Vuốt xuống bằng 3 ngón"), kTrigSwDownKey, @"arrow.down.circle", [UIColor colorWithRed:0.00 green:0.48 blue:1.00 alpha:1]],
-        @[AACL(@"Vuốt lên bằng 3 ngón"), kTrigSwUpKey, @"arrow.up.circle", [UIColor colorWithRed:0.07 green:0.70 blue:0.76 alpha:1]],
-    ];
++ (NSArray<NSArray *> *)aacRows { return AACTriggerRows(); }
+// Mục 0: hai ngón · mục 1: ba ngón
++ (NSArray<NSArray *> *)aacRowsFor:(NSInteger)s {
+    NSMutableArray *a = [NSMutableArray array];
+    for (NSArray *r in AACTriggerRows()) if ([r[4] integerValue] == (s == 0 ? 2 : 3)) [a addObject:r];
+    return a;
 }
 - (void)viewDidLoad {
     [super viewDidLoad];
@@ -9595,21 +9824,22 @@ static void AACTriggerHandle(UIWindow *win, UIEvent *ev) {
     self.tableView.rowHeight = UITableViewAutomaticDimension;
     self.tableView.estimatedRowHeight = 52;
 }
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return 1; }
-- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s { return (NSInteger)[AACTriggerVC aacRows].count; }
-- (NSString *)tableView:(UITableView *)tv titleForHeaderInSection:(NSInteger)s { return AACL(@"Mở Accent bằng"); }
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return 2; }
+- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s { return (NSInteger)[AACTriggerVC aacRowsFor:s].count; }
+- (NSString *)tableView:(UITableView *)tv titleForHeaderInSection:(NSInteger)s { return s == 0 ? AACL(@"Hai ngón tay") : AACL(@"Ba ngón tay"); }
 - (NSString *)tableView:(UITableView *)tv titleForFooterInSection:(NSInteger)s {
+    if (s == 0) return AACL(@"Vuốt bằng 2 ngón có thể trùng với cuộn hoặc phóng to trong một số ứng dụng; chỉ bật nếu cần.");
     return AACL(@"Accent luôn được ưu tiên mở trước: khi cử chỉ khớp, cử chỉ của tweak khác trên cùng các ngón tay sẽ bị huỷ để không hiện đè lên Accent. Cần bật ít nhất một cách.");
 }
 - (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
-    NSArray *r = [AACTriggerVC aacRows][(NSUInteger)ip.row];
+    NSArray *r = [AACTriggerVC aacRowsFor:ip.section][(NSUInteger)ip.row];
     UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
     c.selectionStyle = UITableViewCellSelectionStyleNone;
     c.imageView.image = AACRowIconFixed(r[2], r[3]);
     c.textLabel.text = r[0];
     UISwitch *sw = [UISwitch new];
     sw.on = [NSUserDefaults.standardUserDefaults boolForKey:r[1]];
-    sw.tag = ip.row;
+    objc_setAssociatedObject(sw, kAACSlKey, r[1], OBJC_ASSOCIATION_COPY_NONATOMIC);
     [sw addTarget:self action:@selector(aacSwitched:) forControlEvents:UIControlEventValueChanged];
     c.accessoryView = sw;
     return c;
@@ -9629,7 +9859,8 @@ static void AACTriggerHandle(UIWindow *win, UIEvent *ev) {
             return;
         }
     }
-    [d setBool:sw.isOn forKey:rows[(NSUInteger)sw.tag][1]];
+    NSString *key = objc_getAssociatedObject(sw, kAACSlKey);
+    if (key.length) [d setBool:sw.isOn forKey:key];
     AACTriggerReload();
 }
 @end
@@ -9845,7 +10076,7 @@ static NSString *AACVND(NSUInteger v) {
     c.selectionStyle = cp ? UITableViewCellSelectionStyleDefault : UITableViewCellSelectionStyleNone;
     UILabel *kl = [UILabel new], *vl = [UILabel new];
     kl.text = k;
-    kl.font = [UIFont systemFontOfSize:14];
+    kl.font = AACDescFont(14);
     kl.textColor = UIColor.secondaryLabelColor;
     vl.text = v;
     vl.font = AACRoundedFont(15, UIFontWeightBold);
@@ -10050,7 +10281,7 @@ static UIFont *AACSysFont(CGFloat size, UIFontWeight w);
     UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
     if (ip.section == 0) {
         c.textLabel.text = ip.row == 0 ? AACL(@"Kiểu chữ của Accent") : AACL(@"Kiểu icon");
-        NSString *v = ip.row == 0 ? (AACPanelPlain() ? AACL(@"Thường") : AACL(@"Đậm")) : (AACIconStyleIOS() ? AACL(@"Icon iOS") : AACL(@"Icon màu"));
+        NSString *v = ip.row == 0 ? AACPanelFontLabel(AACPanelFontMode()) : (AACIconStyleIOS() ? AACL(@"Icon iOS") : AACL(@"Icon màu"));
         c.accessoryView = AACChevronAccessory(v);
         return c;
     }
@@ -10078,12 +10309,14 @@ static UIFont *AACSysFont(CGFloat size, UIFontWeight w);
 }
 - (void)aacPick:(NSInteger)which cell:(UITableViewCell *)cell {
     NSString *title = which == 0 ? AACL(@"Kiểu chữ của Accent") : AACL(@"Kiểu icon");
-    NSArray *names = which == 0 ? @[AACL(@"Đậm — phông hiện tại"), AACL(@"Thường — phông gốc iOS, không đậm")]
+    NSArray *names = which == 0 ? AACPanelFontChoices()
                                 : @[AACL(@"Icon màu — không nền, mỗi mục một màu"), AACL(@"Icon iOS — ô vuông màu như Cài đặt")];
-    NSInteger cur = which == 0 ? (AACPanelPlain() ? 1 : 0) : (AACIconStyleIOS() ? 1 : 0);
-    UIAlertController *ac = [UIAlertController alertControllerWithTitle:title message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+    NSInteger cur = which == 0 ? AACPanelFontMode() : (AACIconStyleIOS() ? 1 : 0);
+    UIAlertController *ac = [UIAlertController alertControllerWithTitle:title
+        message:(which == 0 ? AACL(@"Google Sans Flex và Plus Jakarta Sans (Google Fonts, giấy phép OFL) được tải về một lần khi chọn; cần mạng. Trong lúc tải, Accent dùng kiểu Đậm.") : nil)
+        preferredStyle:UIAlertControllerStyleActionSheet];
     __weak typeof(self) ws = self;
-    for (NSInteger i = 0; i < 2; i++) {
+    for (NSInteger i = 0; i < (NSInteger)names.count; i++) {
         NSString *t = names[(NSUInteger)i];
         if (cur == i) t = [@"✓ " stringByAppendingString:t];
         [ac addAction:[UIAlertAction actionWithTitle:t style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
@@ -10094,6 +10327,7 @@ static UIFont *AACSysFont(CGFloat size, UIFontWeight w);
                 AACSetIconStyleIOS(i == 1);
             }
             [ws aacReloadAll];
+            if (which == 0 && i >= 2) AACRoundedFont(17, UIFontWeightBold);   // bắt đầu tải phông nếu chưa có
         }]];
     }
     [ac addAction:[UIAlertAction actionWithTitle:AACL(@"Huỷ") style:UIAlertActionStyleCancel handler:nil]];
@@ -10125,6 +10359,57 @@ static UIFont *AACSysFont(CGFloat size, UIFontWeight w);
     [NSUserDefaults.standardUserDefaults removeObjectForKey:kLastKillKey];
     [self aacLoad];
     [tv reloadData];
+}
+@end
+
+// ==== Ghi công: các tinh chỉnh và tài nguyên mã nguồn mở mà Accent dựa theo
+@interface AACCreditVC : AACBaseTableVC
+@end
+
+@implementation AACCreditVC
+- (instancetype)init { return [super initWithStyle:UITableViewStyleInsetGrouped]; }
+// tên · nhà phát triển · dùng cho · biểu tượng · liên kết
++ (NSArray<NSArray<NSString *> *> *)aacRowsFor:(NSInteger)s {
+    if (s == 0) return @[
+        @[@"ColorfulWallpaperX", @"owngoal-dev", AACL(@"Màu nền"), @"drop", @"https://github.com/owngoal-dev/ColorfulWallpaperX"],
+        @[@"ShowMyTouches", @"dayanch96", AACL(@"Hiển thị chạm"), @"hand.tap", @"https://github.com/dayanch96/ShowMyTouches"],
+        @[@"Touch-Viz", @"82Flex", AACL(@"Hiển thị chạm"), @"hand.point.up.left", @"https://github.com/owngoal-dev/Touch-Viz"],
+    ];
+    return @[
+        @[@"ColorfulX", @"Lakr233", AACL(@"Màu nền"), @"paintpalette", @"https://github.com/Lakr233/ColorfulX"],
+        @[@"LNTouchVisualizer", @"LeoNatan", AACL(@"Hiển thị chạm"), @"chevron.left.forwardslash.chevron.right", @"https://github.com/LeoNatan/LNTouchVisualizer"],
+        @[@"Phosphor Icons", @"Phosphor Icons · MIT", AACL(@"Kiểu icon"), @"star", @"https://phosphoricons.com"],
+        @[@"Google Sans Flex", @"Google · OFL", AACL(@"Kiểu chữ của Accent"), @"textformat", @"https://fonts.google.com/specimen/Google+Sans+Flex"],
+        @[@"Plus Jakarta Sans", @"Tokotype · OFL", AACL(@"Kiểu chữ của Accent"), @"textformat", @"https://fonts.google.com/specimen/Plus+Jakarta+Sans"],
+    ];
+}
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title = AACL(@"Ghi công");
+    self.tableView.rowHeight = UITableViewAutomaticDimension;
+    self.tableView.estimatedRowHeight = 60;
+}
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return 2; }
+- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s { return (NSInteger)[AACCreditVC aacRowsFor:s].count; }
+- (NSString *)tableView:(UITableView *)tv titleForHeaderInSection:(NSInteger)s { return s == 0 ? AACL(@"Nhà phát triển tinh chỉnh") : AACL(@"Thư viện & tài nguyên"); }
+- (NSString *)tableView:(UITableView *)tv titleForFooterInSection:(NSInteger)s {
+    return s == 1 ? AACL(@"Cảm ơn các nhà phát triển đã chia sẻ mã nguồn mở. Accent viết lại các tính năng này theo ý tưởng và mã nguồn của họ. Chạm để mở trang dự án.") : nil;
+}
+- (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
+    NSArray<NSString *> *r = [AACCreditVC aacRowsFor:ip.section][(NSUInteger)ip.row];
+    UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
+    c.tag = 9002;
+    c.imageView.image = AACRowIcon(r[3], AACLavender());
+    c.textLabel.text = r[0];
+    c.detailTextLabel.text = [NSString stringWithFormat:AACL(@"bởi %@ · %@"), r[1], r[2]];
+    UIImageView *go = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"arrow.up.right"]];
+    go.tintColor = UIColor.tertiaryLabelColor;
+    c.accessoryView = go;
+    return c;
+}
+- (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
+    [tv deselectRowAtIndexPath:ip animated:YES];
+    AACOpenURL([AACCreditVC aacRowsFor:ip.section][(NSUInteger)ip.row][4]);
 }
 @end
 
@@ -11945,7 +12230,7 @@ static UIButton *AACPetTile(UIImage *img, NSString *title, BOOL selected, NSInte
     if (title.length) {
         UILabel *l = [UILabel new];
         l.text = title;
-        l.font = [UIFont systemFontOfSize:11 weight:UIFontWeightSemibold];
+        l.font = AACRoundedFont(11, UIFontWeightSemibold);
         l.textColor = UIColor.secondaryLabelColor;
         l.textAlignment = NSTextAlignmentCenter;
         l.adjustsFontSizeToFitWidth = YES;
@@ -12271,8 +12556,8 @@ static void AACLayoutTiles(UIView *row, NSArray<UIButton *> *tiles, int perRow) 
     _pill.layer.cornerRadius = 15;
     _pill.layer.masksToBounds = YES;
     _titleL = [self aacLabel:AACRoundedFont(28, UIFontWeightHeavy) color:UIColor.labelColor];
-    _subL = [self aacLabel:[UIFont systemFontOfSize:15] color:UIColor.secondaryLabelColor];
-    _hintL = [self aacLabel:[UIFont systemFontOfSize:13] color:UIColor.secondaryLabelColor];
+    _subL = [self aacLabel:AACDescFont(15) color:UIColor.secondaryLabelColor];
+    _hintL = [self aacLabel:AACDescFont(13) color:UIColor.secondaryLabelColor];
     _nameL = [self aacLabel:AACRoundedFont(20, UIFontWeightBold) color:UIColor.labelColor];
     _glow = [UIView new];
     _glow.userInteractionEnabled = NO;
@@ -13450,7 +13735,7 @@ static void AACBgApplyAll(void) {
     h.frame = CGRectMake(20, y, W - 40, 26);
     [c addSubview:h];
     y += 28;
-    UILabel *sub = [self aacLabel:AACL(@"Lưới màu tự chọn, chuyển động phía sau nội dung ứng dụng.") font:AACSysFont(13, UIFontWeightRegular) color:UIColor.secondaryLabelColor];
+    UILabel *sub = [self aacLabel:AACL(@"Lưới màu tự chọn, chuyển động phía sau nội dung ứng dụng.") font:AACDescFont(13) color:UIColor.secondaryLabelColor];
     sub.frame = CGRectMake(20, y, W - 40, 40);
     [sub sizeToFit];
     sub.frame = CGRectMake(20, y, W - 40, sub.bounds.size.height);
@@ -13577,7 +13862,7 @@ static void AACBgApplyAll(void) {
     card.frame = CGRectMake(16, y, cw, cy + 6);
     [c addSubview:card];
     y += cy + 6 + 10;
-    UILabel *note = [self aacLabel:AACL(@"Lưới màu chuyển động phía sau nội dung; nền trắng/đen của ứng dụng được làm trong suốt. Màn có nền riêng (ảnh, video) giữ nguyên. Tắt hẳn nên mở lại ứng dụng.") font:AACSysFont(12.5, UIFontWeightRegular) color:UIColor.secondaryLabelColor];
+    UILabel *note = [self aacLabel:AACL(@"Lưới màu chuyển động phía sau nội dung; nền trắng/đen của ứng dụng được làm trong suốt. Màn có nền riêng (ảnh, video) giữ nguyên. Tắt hẳn nên mở lại ứng dụng.") font:AACDescFont(12.5) color:UIColor.secondaryLabelColor];
     note.frame = CGRectMake(32, y, W - 64, 10);
     [note sizeToFit];
     note.frame = CGRectMake(32, y, W - 64, note.bounds.size.height);
@@ -13771,7 +14056,7 @@ static void AACBgApplyAll(void) {
     [box addSubview:pet];
     UILabel *a = [UILabel new];
     a.text = AACL(@"Tinh chỉnh nhỏ, khác biệt lớn — dành cho mọi ứng dụng.");
-    a.font = [UIFont systemFontOfSize:13];
+    a.font = AACDescFont(13);
     a.textColor = UIColor.secondaryLabelColor;
     a.textAlignment = NSTextAlignmentCenter;
     a.numberOfLines = 0;
@@ -13819,7 +14104,7 @@ static const NSInteger kAACHomeSecs[9] = {0, 12, 1, 2, 9, 3, 8, 5, 10};
 - (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)sec {
     NSInteger s = [self aacRealSec:sec];
     if (s == 6) return 9;
-    if (s == 8 && self.aacPage == 0) return 3;
+    if (s == 8 && self.aacPage == 0) return 4;
     if (s == 11) return 1;
     if (s == 7) return 1;
     if (s == 5) return 8;
@@ -13847,6 +14132,8 @@ static const NSInteger kAACHomeSecs[9] = {0, 12, 1, 2, 9, 3, 8, 5, 10};
     if ([self aacRealSec:ip.section] == 11) {
         title = AACL(@"Muốn cảm ơn?"); sym = @"gift.fill"; col = [UIColor colorWithRed:0.93 green:0.45 blue:0.42 alpha:1];
     } else if ([self aacRealSec:ip.section] == 8 && ip.row == 2) {
+        title = AACL(@"Ghi công"); sym = @"heart.fill"; col = [UIColor colorWithRed:0.96 green:0.36 blue:0.50 alpha:1];
+    } else if ([self aacRealSec:ip.section] == 8 && ip.row == 3) {
         title = AACL(@"Khác"); sym = @"ellipsis.circle.fill"; col = [UIColor colorWithWhite:0.45 alpha:1]; val = AACHasDebug() ? AACL(@"Gỡ lỗi") : nil;
     } else if ([self aacRealSec:ip.section] == 8) {
         if (ip.row == 0) { title = AACL(@"Tác giả"); sym = @"person.crop.circle.fill"; col = [UIColor colorWithRed:0.35 green:0.40 blue:0.95 alpha:1]; val = @"Trần Bình"; }
@@ -13909,7 +14196,7 @@ static const NSInteger kAACHomeSecs[9] = {0, 12, 1, 2, 9, 3, 8, 5, 10};
             cell.tag = 9002;
             cell.textLabel.text = AACL(@"Kiểu chữ của Accent");
             cell.detailTextLabel.text = AACL(@"Chữ trong bảng cài đặt này.");
-            cell.accessoryView = AACChevronAccessory(AACPanelPlain() ? AACL(@"Thường") : AACL(@"Đậm"));
+            cell.accessoryView = AACChevronAccessory(AACPanelFontLabel(AACPanelFontMode()));
             return cell;
         }
         cell.textLabel.text = AACL(@"Quản lý phông chữ");
@@ -14008,7 +14295,7 @@ static const NSInteger kAACHomeSecs[9] = {0, 12, 1, 2, 9, 3, 8, 5, 10};
     }
     if (sec == 7) { [self.navigationController pushViewController:[AACLanguageVC new] animated:YES]; return; }
     if (sec == 8 && self.aacPage == 0) {
-        UIViewController *vc = ip.row == 0 ? [AACAuthorVC new] : (ip.row == 1 ? [AACDonateVC new] : [AACDebugVC new]);
+        UIViewController *vc = ip.row == 0 ? [AACAuthorVC new] : (ip.row == 1 ? [AACDonateVC new] : (ip.row == 2 ? (UIViewController *)[AACCreditVC new] : [AACDebugVC new]));
         [self.navigationController pushViewController:vc animated:YES];
         return;
     }
@@ -14029,11 +14316,11 @@ static const NSInteger kAACHomeSecs[9] = {0, 12, 1, 2, 9, 3, 8, 5, 10};
 
 - (void)aacPickPanelFont:(UITableViewCell *)cell {
     UIAlertController *ac = [UIAlertController alertControllerWithTitle:AACL(@"Kiểu chữ của Accent") message:nil preferredStyle:UIAlertControllerStyleActionSheet];
-    NSArray *names = @[AACL(@"Đậm — phông hiện tại"), AACL(@"Thường — phông gốc iOS, không đậm")];
+    NSArray *names = AACPanelFontChoices();
     __weak typeof(self) ws = self;
-    for (NSInteger i = 0; i < 2; i++) {
+    for (NSInteger i = 0; i < (NSInteger)names.count; i++) {
         NSString *t = names[i];
-        if ((AACPanelPlain() ? 1 : 0) == i) t = [@"✓ " stringByAppendingString:t];
+        if (AACPanelFontMode() == i) t = [@"✓ " stringByAppendingString:t];
         [ac addAction:[UIAlertAction actionWithTitle:t style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
             [NSUserDefaults.standardUserDefaults setInteger:i forKey:kPanelFontKey];
             gPanelFontMode = (int)i;
@@ -14745,13 +15032,6 @@ static void Setup(UIWindow *w) {
         w.tintColor = gOn[AACIcon] ? gColor[AACIcon] : nil;
     }
 }
-
-%hook UIApplication
-- (void)sendEvent:(UIEvent *)event {
-    %orig;
-    if (gTrigShake && event.type == UIEventTypeMotion && event.subtype == UIEventSubtypeMotionShake) AACTriggerShake();
-}
-%end
 
 %hook UIWindow
 - (void)layoutSubviews { %orig; if (gBgOn) AACBgEnsure(self); }
@@ -19122,7 +19402,7 @@ static void NotifyPrevCrash(int attempt) {
                                                                  kClipKey: @YES, kCopyLogKey: @NO, kClipAutoKey: @YES, kClipImgKey: @YES,
                                                                  kBgDeclareKey: @YES, kHideSBKey: @NO, kHideHomeKey: @NO,
                                                                  kTouchOnKey: @NO, kTouchRecKey: @NO,
-                                                                 kTrigTap2Key: @YES, kTrigHold3Key: @NO, kTrigShakeKey: @YES,
+                                                                 kTrigTap2Key: @YES, kTrigHold3Key: @NO,
                                                                  kTrigTap3Key: @NO, kTrigSwDownKey: @NO, kTrigSwUpKey: @NO }];
         AACLangInit();
         InstallSignals();
