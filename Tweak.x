@@ -71,6 +71,14 @@ static NSString *const kTouchUseEmojiKey = @"AccentColorAll_TouchUseEmoji";
 static NSString *const kTouchEmojiKey   = @"AccentColorAll_TouchEmoji";
 static NSString *const kTouchUseTextKey = @"AccentColorAll_TouchUseText";
 static NSString *const kTouchTextKey    = @"AccentColorAll_TouchText";
+static NSString *const kTouchAlphaKey   = @"AccentColorAll_TouchAlpha";
+static NSString *const kTouchLiftKey    = @"AccentColorAll_TouchLift";
+static NSString *const kTouchTrackKey   = @"AccentColorAll_TouchTracking";
+static NSString *const kTouchTrackFillKey   = @"AccentColorAll_TouchTrackFill";
+static NSString *const kTouchTrackBorderKey = @"AccentColorAll_TouchTrackBorder";
+static NSString *const kTouchQuickKey   = @"AccentColorAll_TouchQuickPath";
+static NSString *const kTouchQuickFillKey   = @"AccentColorAll_TouchQuickFill";
+static NSString *const kTouchRotateKey  = @"AccentColorAll_TouchAutoRotate";
 static NSString *const kFontFolderTipKey = @"AccentColorAll_FontFolderTip";
 static NSString *const kFontFamKey   = @"AccentColorAll_FontFamily";       // tên họ khi dùng "tất cả kiểu"
 static NSString *const kFontFacesKey = @"AccentColorAll_FontFamilyFaces";  // [{ps, file, rank}]
@@ -679,6 +687,27 @@ static NSDictionary *AACLangEnglish(void) {
         @"Mỗi kiểu chữ sẽ dùng kiểu tương ứng trong họ này. Đóng hẳn và mở lại ứng dụng để áp dụng.": @"Each text style will use the matching style of this family. Fully close and reopen the app to apply.",
         @"Đang nhập phông chữ…": @"Importing fonts…",
         @"Mới": @"New",
+        @"Bạn có chắc muốn đặt lại tất cả cài đặt hiển thị chạm về mặc định?": @"Are you sure you want to reset all touch display settings to their defaults?",
+        @"Dùng màu gợi ý": @"Use Suggested Colors",
+        @"Dùng màu trong suốt": @"Use Clear Colors",
+        @"Dấu chấm trên thước là giá trị mặc định: kéo qua sẽ rung nhẹ, đến gần sẽ tự hút vào. Chạm hai lần vào thước để về mặc định.": @"The dot on the ruler marks the default value: dragging past it gives a light tap, and it snaps in when you get close. Double-tap the ruler to return to the default.",
+        @"Hiệu ứng theo vệt": @"Tracking Effect",
+        @"Màu sắc": @"Colors",
+        @"Màu tô": @"Fill Color",
+        @"Một số hiệu ứng viết lại theo Touch-Viz của OwnGoal Studio (giấy phép MIT), dựa trên LNTouchVisualizer của @LeoNatan (giấy phép MIT).": @"Some effects are rewritten after Touch-Viz by OwnGoal Studio (MIT License), based on LNTouchVisualizer by @LeoNatan (MIT License).",
+        @"Thay đổi hình ảnh": @"Change Image",
+        @"Theo vệt": @"Tracking",
+        @"Tinh chỉnh": @"Adjustments",
+        @"Tuỳ chọn hình ảnh": @"Image Options",
+        @"Tỉ lệ khi nhấc tay": @"Lift Scale",
+        @"Tự xoay hình ảnh theo hướng ngón tay di chuyển": @"Rotates the image to match the direction your finger moves",
+        @"Tự động xoay": @"Auto Rotate",
+        @"Vẽ vệt liền hình sao chổi, thon dần sau ngón tay": @"Draws a solid comet-shaped trail that tapers behind your finger",
+        @"Xoá hình ảnh": @"Remove Image",
+        @"Điểm chạm co giãn theo ngón tay, nảy trở lại và phập phồng khi giữ": @"The touch point stretches with your finger, bounces back and pulses while held",
+        @"Đường vuốt nhanh": @"Quick Path",
+        @"Để lại các bản sao thu nhỏ dần dọc đường ngón tay đi qua": @"Leaves shrinking copies along the path your finger takes",
+        @"Độ mờ": @"Opacity",
         @"Giao diện Accent": @"Accent appearance",
         @"Kiểu icon": @"Icon style",
         @"Icon iOS": @"iOS icons",
@@ -5981,7 +6010,6 @@ static const void *kAACInfoCtl = &kAACInfoCtl;
 static const void *kAACSlKey = &kAACSlKey;
 static const void *kAACSlFmt = &kAACSlFmt;
 static const void *kAACSlMul = &kAACSlMul;
-static const void *kAACSlLabel = &kAACSlLabel;
 
 static UIColor *AACDyn(UIColor *light, UIColor *dark) {
     return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
@@ -6452,6 +6480,293 @@ static NSString *AACThumbLabel(NSInteger kind, NSInteger st) {
 
 // ---- Giao diện kiểu Chroma: biểu tượng ô vuông màu, huy hiệu, mũi tên đậm, thẻ xem trước
 
+// ---- Trình đọc đường SVG (path d) tối giản: M L H V C S Q T A Z (hoa/thường) → move/line/cubic/close.
+// Dùng để vẽ bộ icon Phosphor (MIT) mà không cần thư viện ngoài.
+typedef void (*AACSvgEmit)(void *ctx, int op, const double *p);   // 0 move(x,y) · 1 line(x,y) · 2 cubic(x1,y1,x2,y2,x,y) · 3 close
+typedef struct { const char *s; } AACSvgTok;
+
+static int AACSvgSkip(AACSvgTok *t) {
+    while (*t->s == ' ' || *t->s == ',' || *t->s == '\n' || *t->s == '\t' || *t->s == '\r') t->s++;
+    return *t->s;
+}
+static int AACSvgIsNum(AACSvgTok *t) {
+    char c = (char)AACSvgSkip(t);
+    return (c >= '0' && c <= '9') || c == '-' || c == '+' || c == '.';
+}
+static double AACSvgNum(AACSvgTok *t) {
+    AACSvgSkip(t);
+    const char *p = t->s;
+    char buf[64];
+    int n = 0, dot = 0, exp = 0;
+    if (*p == '-' || *p == '+') buf[n++] = *p++;
+    while (*p && n < 62) {
+        char c = *p;
+        if (c >= '0' && c <= '9') { buf[n++] = c; p++; }
+        else if (c == '.' && !dot && !exp) { dot = 1; buf[n++] = c; p++; }
+        else if ((c == 'e' || c == 'E') && !exp) { exp = 1; buf[n++] = c; p++; if (*p == '-' || *p == '+') buf[n++] = *p++; }
+        else break;
+    }
+    buf[n] = 0;
+    t->s = p;
+    return n ? atof(buf) : 0;
+}
+static int AACSvgFlag(AACSvgTok *t) {
+    AACSvgSkip(t);
+    int v = *t->s == '1';
+    if (*t->s == '0' || *t->s == '1') t->s++;
+    return v;
+}
+
+// Cung elip SVG → các đoạn bezier bậc ba (theo phụ lục F.6 của SVG)
+static void AACSvgArc(AACSvgEmit emit, void *ctx, double x1, double y1, double rx, double ry, double phi, int fa, int fs, double x2, double y2) {
+    if (rx == 0 || ry == 0) { double p[2] = {x2, y2}; emit(ctx, 1, p); return; }
+    rx = fabs(rx); ry = fabs(ry);
+    double cp = cos(phi), sp = sin(phi);
+    double dx = (x1 - x2) / 2, dy = (y1 - y2) / 2;
+    double x1p = cp * dx + sp * dy, y1p = -sp * dx + cp * dy;
+    double lam = (x1p * x1p) / (rx * rx) + (y1p * y1p) / (ry * ry);
+    if (lam > 1) { double s = sqrt(lam); rx *= s; ry *= s; }
+    double num = rx * rx * ry * ry - rx * rx * y1p * y1p - ry * ry * x1p * x1p;
+    double den = rx * rx * y1p * y1p + ry * ry * x1p * x1p;
+    double co = den > 0 ? sqrt(fmax(0, num / den)) : 0;
+    if (fa == fs) co = -co;
+    double cxp = co * rx * y1p / ry, cyp = -co * ry * x1p / rx;
+    double cx = cp * cxp - sp * cyp + (x1 + x2) / 2, cy = sp * cxp + cp * cyp + (y1 + y2) / 2;
+    double ux = (x1p - cxp) / rx, uy = (y1p - cyp) / ry, vx = (-x1p - cxp) / rx, vy = (-y1p - cyp) / ry;
+    double th1 = atan2(uy, ux);
+    double dth = atan2(ux * vy - uy * vx, ux * vx + uy * vy);
+    if (!fs && dth > 0) dth -= 2 * M_PI;
+    else if (fs && dth < 0) dth += 2 * M_PI;
+    int segs = (int)ceil(fabs(dth) / (M_PI / 2));
+    if (segs < 1) segs = 1;
+    double d = dth / segs, k = 4.0 / 3.0 * tan(d / 4);
+    for (int i = 0; i < segs; i++) {
+        double a1 = th1 + i * d, a2 = a1 + d;
+        double c1 = cos(a1), s1 = sin(a1), c2 = cos(a2), s2 = sin(a2);
+        double ex1 = c1 - k * s1, ey1 = s1 + k * c1, ex2 = c2 + k * s2, ey2 = s2 - k * c2;
+        double pts[6] = {ex1, ey1, ex2, ey2, c2, s2};
+        double o[6];
+        for (int j = 0; j < 3; j++) {
+            double px = pts[j * 2] * rx, py = pts[j * 2 + 1] * ry;
+            o[j * 2] = cp * px - sp * py + cx;
+            o[j * 2 + 1] = sp * px + cp * py + cy;
+        }
+        emit(ctx, 2, o);
+    }
+}
+
+static void AACSvgParse(const char *d, AACSvgEmit emit, void *ctx) {
+    AACSvgTok t = { d };
+    double cx = 0, cy = 0, sx = 0, sy = 0, lcx = 0, lcy = 0, lqx = 0, lqy = 0;
+    char cmd = 0, prev = 0;
+    while (AACSvgSkip(&t)) {
+        char c = *t.s;
+        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) { cmd = c; t.s++; }
+        else if (!cmd) { t.s++; continue; }
+        int rel = cmd >= 'a';
+        char C = (char)(rel ? cmd - 32 : cmd);
+        double ox = rel ? cx : 0, oy = rel ? cy : 0;
+        if (C == 'Z') {
+            emit(ctx, 3, NULL);
+            cx = sx; cy = sy;
+            prev = 'Z';
+            cmd = 0;
+            continue;
+        }
+        if (!AACSvgIsNum(&t)) { if (*t.s && !((*t.s >= 'A' && *t.s <= 'Z') || (*t.s >= 'a' && *t.s <= 'z'))) t.s++; continue; }
+        double p[6];
+        switch (C) {
+            case 'M':
+                cx = ox + AACSvgNum(&t); cy = oy + AACSvgNum(&t);
+                sx = cx; sy = cy;
+                p[0] = cx; p[1] = cy; emit(ctx, 0, p);
+                cmd = rel ? 'l' : 'L';   // các cặp số tiếp theo là lệnh L
+                break;
+            case 'L': cx = ox + AACSvgNum(&t); cy = oy + AACSvgNum(&t); p[0] = cx; p[1] = cy; emit(ctx, 1, p); break;
+            case 'H': cx = (rel ? cx : 0) + AACSvgNum(&t); p[0] = cx; p[1] = cy; emit(ctx, 1, p); break;
+            case 'V': cy = (rel ? cy : 0) + AACSvgNum(&t); p[0] = cx; p[1] = cy; emit(ctx, 1, p); break;
+            case 'C':
+                for (int i = 0; i < 3; i++) { p[i * 2] = ox + AACSvgNum(&t); p[i * 2 + 1] = oy + AACSvgNum(&t); }
+                emit(ctx, 2, p); lcx = p[2]; lcy = p[3]; cx = p[4]; cy = p[5];
+                break;
+            case 'S': {
+                double rx1 = (prev == 'C' || prev == 'S') ? 2 * cx - lcx : cx, ry1 = (prev == 'C' || prev == 'S') ? 2 * cy - lcy : cy;
+                p[0] = rx1; p[1] = ry1;
+                for (int i = 1; i < 3; i++) { p[i * 2] = ox + AACSvgNum(&t); p[i * 2 + 1] = oy + AACSvgNum(&t); }
+                emit(ctx, 2, p); lcx = p[2]; lcy = p[3]; cx = p[4]; cy = p[5];
+                break;
+            }
+            case 'Q': case 'T': {
+                double qx, qy;
+                if (C == 'Q') { qx = ox + AACSvgNum(&t); qy = oy + AACSvgNum(&t); }
+                else { qx = (prev == 'Q' || prev == 'T') ? 2 * cx - lqx : cx; qy = (prev == 'Q' || prev == 'T') ? 2 * cy - lqy : cy; }
+                double ex = ox + AACSvgNum(&t), ey = oy + AACSvgNum(&t);
+                p[0] = cx + 2.0 / 3 * (qx - cx); p[1] = cy + 2.0 / 3 * (qy - cy);
+                p[2] = ex + 2.0 / 3 * (qx - ex); p[3] = ey + 2.0 / 3 * (qy - ey);
+                p[4] = ex; p[5] = ey;
+                emit(ctx, 2, p); lqx = qx; lqy = qy; cx = ex; cy = ey;
+                break;
+            }
+            case 'A': {
+                double rx = AACSvgNum(&t), ry = AACSvgNum(&t), rot = AACSvgNum(&t) * M_PI / 180;
+                int fa = AACSvgFlag(&t), fs = AACSvgFlag(&t);
+                double ex = ox + AACSvgNum(&t), ey = oy + AACSvgNum(&t);
+                AACSvgArc(emit, ctx, cx, cy, rx, ry, rot, fa, fs, ex, ey);
+                cx = ex; cy = ey;
+                break;
+            }
+            default: t.s++; break;
+        }
+        prev = C;
+    }
+}
+
+// ---- Bộ icon Phosphor (phosphoricons.com · MIT License © 2020-2024 Phosphor Icons), kiểu Fill, khung 256×256
+/*
+MIT License
+
+Copyright (c) 2020-2024 Phosphor Icons
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+*/
+static NSDictionary<NSString *, NSString *> *AACPhosphorPaths(void) {
+    static NSDictionary *d;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ d = @{
+        @"palette": @"M200.77,53.89A103.27,103.27,0,0,0,128,24h-1.07A104,104,0,0,0,24,128c0,43,26.58,79.06,69.36,94.17A32,32,0,0,0,136,192a16,16,0,0,1,16-16h46.21a31.81,31.81,0,0,0,31.2-24.88,104.43,104.43,0,0,0,2.59-24A103.28,103.28,0,0,0,200.77,53.89ZM84,168a12,12,0,1,1,12-12A12,12,0,0,1,84,168Zm0-56a12,12,0,1,1,12-12A12,12,0,0,1,84,112Zm44-24a12,12,0,1,1,12-12A12,12,0,0,1,128,88Zm44,24a12,12,0,1,1,12-12A12,12,0,0,1,172,112Z",
+        @"drop": @"M174,47.75a254.19,254.19,0,0,0-41.45-38.3,8,8,0,0,0-9.18,0A254.19,254.19,0,0,0,82,47.75C54.51,79.32,40,112.6,40,144a88,88,0,0,0,176,0C216,112.6,201.49,79.32,174,47.75Zm9.85,105.59a57.6,57.6,0,0,1-46.56,46.55A8.75,8.75,0,0,1,136,200a8,8,0,0,1-1.32-15.89c16.57-2.79,30.63-16.85,33.44-33.45a8,8,0,0,1,15.78,2.68Z",
+        @"keyboard": @"M224,48H32A16,16,0,0,0,16,64V192a16,16,0,0,0,16,16H224a16,16,0,0,0,16-16V64A16,16,0,0,0,224,48ZM64,168H48a8,8,0,0,1,0-16H64a8,8,0,0,1,0,16Zm96,0H96a8,8,0,0,1,0-16h64a8,8,0,0,1,0,16Zm48,0H192a8,8,0,0,1,0-16h16a8,8,0,0,1,0,16Zm0-32H48a8,8,0,0,1,0-16H208a8,8,0,0,1,0,16Zm0-32H48a8,8,0,0,1,0-16H208a8,8,0,0,1,0,16Z",
+        @"lightning": @"M213.85,125.46l-112,120a8,8,0,0,1-13.69-7l14.66-73.33L45.19,143.49a8,8,0,0,1-3-13l112-120a8,8,0,0,1,13.69,7L153.18,90.9l57.63,21.61a8,8,0,0,1,3,12.95Z",
+        @"text-aa": @"M200,156c0,6.5-7.33,12-16,12s-16-5.5-16-12,7.33-12,16-12S200,149.5,200,156ZM232,56V200a16,16,0,0,1-16,16H40a16,16,0,0,1-16-16V56A16,16,0,0,1,40,40H216A16,16,0,0,1,232,56ZM143.37,172.88l-44-104a8,8,0,0,0-14.74,0l-44,104a8,8,0,0,0,14.74,6.24L66.84,152h50.32l11.47,27.12a8,8,0,0,0,14.74-6.24ZM216,124c0-15.44-14.36-28-32-28a34.86,34.86,0,0,0-20.78,6.68,8,8,0,0,0,9.56,12.83A18.84,18.84,0,0,1,184,112c8.56,0,15.8,5.36,16,11.76v8A35.24,35.24,0,0,0,184,128c-17.64,0-32,12.56-32,28s14.36,28,32,28a35.13,35.13,0,0,0,16.93-4.26A8,8,0,0,0,216,176ZM73.61,136h36.78L92,92.53Z",
+        @"magic-wand": @"M248,152a8,8,0,0,1-8,8H224v16a8,8,0,0,1-16,0V160H192a8,8,0,0,1,0-16h16V128a8,8,0,0,1,16,0v16h16A8,8,0,0,1,248,152ZM56,72H72V88a8,8,0,0,0,16,0V72h16a8,8,0,0,0,0-16H88V40a8,8,0,0,0-16,0V56H56a8,8,0,0,0,0,16ZM184,192h-8v-8a8,8,0,0,0-16,0v8h-8a8,8,0,0,0,0,16h8v8a8,8,0,0,0,16,0v-8h8a8,8,0,0,0,0-16ZM219.31,80,80,219.31a16,16,0,0,1-22.62,0L36.68,198.63a16,16,0,0,1,0-22.63L176,36.69a16,16,0,0,1,22.63,0l20.68,20.68A16,16,0,0,1,219.31,80ZM208,68.69,187.31,48l-32,32L176,100.69Z",
+        @"hand-tap": @"M64,64a48,48,0,0,1,96,0,8,8,0,0,1-16,0,32,32,0,0,0-64,0,8,8,0,0,1-16,0Zm143.23,56c-8.61.4-15.23,7.82-15.23,16.43v7.28a8.17,8.17,0,0,1-7.47,8.25,8,8,0,0,1-8.53-8V120.45c0-8.61-6.62-16-15.23-16.43A16,16,0,0,0,144,120v15.73a8.17,8.17,0,0,1-7.47,8.25,8,8,0,0,1-8.53-8V64.45c0-8.61-6.62-16-15.23-16.43A16,16,0,0,0,96,64V183.74a8.19,8.19,0,0,1-6.72,8.16l-.12,0a6.09,6.09,0,0,1-6-3.09l-21-36.44c-4.3-7.46-13.74-10.57-21.4-6.62A16,16,0,0,0,34.15,168L65.1,228.05A8,8,0,0,0,72,232H208a8,8,0,0,0,7.16-4.42c.36-.72,8.84-15.06,8.84-40.65V136A16,16,0,0,0,207.23,120Z",
+        @"translate": @"M160,129.89,175.06,160H144.94l6.36-12.7v0ZM224,48V208a16,16,0,0,1-16,16H48a16,16,0,0,1-16-16V48A16,16,0,0,1,48,32H208A16,16,0,0,1,224,48ZM207.16,188.42l-40-80a8,8,0,0,0-14.32,0L139.66,134.8a62.31,62.31,0,0,1-23.61-10A79.61,79.61,0,0,0,135.6,80H152a8,8,0,0,0,0-16H112V56a8,8,0,0,0-16,0v8H56a8,8,0,0,0,0,16h63.48a63.73,63.73,0,0,1-15.3,34.05,65.93,65.93,0,0,1-9-13.61,8,8,0,0,0-14.32,7.12,81.75,81.75,0,0,0,11.4,17.15A63.62,63.62,0,0,1,56,136a8,8,0,0,0,0,16,79.56,79.56,0,0,0,48.11-16.13,78.33,78.33,0,0,0,28.18,13.66l-19.45,38.89a8,8,0,0,0,14.32,7.16L136.94,176h46.12l9.78,19.58a8,8,0,1,0,14.32-7.16Z",
+        @"game-controller": @"M247.44,173.75a.68.68,0,0,0,0-.14L231.05,89.44c0-.06,0-.12,0-.18A60.08,60.08,0,0,0,172,40H83.89a59.88,59.88,0,0,0-59,49.52L8.58,173.61a.68.68,0,0,0,0,.14,36,36,0,0,0,60.9,31.71l.35-.37L109.52,160h37l39.71,45.09c.11.13.23.25.35.37A36.08,36.08,0,0,0,212,216a36,36,0,0,0,35.43-42.25ZM104,112H96v8a8,8,0,0,1-16,0v-8H72a8,8,0,0,1,0-16h8V88a8,8,0,0,1,16,0v8h8a8,8,0,0,1,0,16Zm40-8a8,8,0,0,1,8-8h24a8,8,0,0,1,0,16H152A8,8,0,0,1,144,104Zm84.37,87.47a19.84,19.84,0,0,1-12.9,8.23A20.09,20.09,0,0,1,198,194.31L167.8,160H172a60,60,0,0,0,51-28.38l8.74,45A19.82,19.82,0,0,1,228.37,191.47Z",
+        @"globe": @"M128,24h0A104,104,0,1,0,232,128,104.12,104.12,0,0,0,128,24Zm78.36,64H170.71a135.28,135.28,0,0,0-22.3-45.6A88.29,88.29,0,0,1,206.37,88ZM216,128a87.61,87.61,0,0,1-3.33,24H174.16a157.44,157.44,0,0,0,0-48h38.51A87.61,87.61,0,0,1,216,128ZM128,43a115.27,115.27,0,0,1,26,45H102A115.11,115.11,0,0,1,128,43ZM102,168H154a115.11,115.11,0,0,1-26,45A115.27,115.27,0,0,1,102,168Zm-3.9-16a140.84,140.84,0,0,1,0-48h59.88a140.84,140.84,0,0,1,0,48Zm50.35,61.6a135.28,135.28,0,0,0,22.3-45.6h35.66A88.29,88.29,0,0,1,148.41,213.6Z",
+        @"gift": @"M216,72H180.92c.39-.33.79-.65,1.17-1A29.53,29.53,0,0,0,192,49.57,32.62,32.62,0,0,0,158.44,16,29.53,29.53,0,0,0,137,25.91a54.94,54.94,0,0,0-9,14.48,54.94,54.94,0,0,0-9-14.48A29.53,29.53,0,0,0,97.56,16,32.62,32.62,0,0,0,64,49.57,29.53,29.53,0,0,0,73.91,71c.38.33.78.65,1.17,1H40A16,16,0,0,0,24,88v32a16,16,0,0,0,16,16v64a16,16,0,0,0,16,16h60a4,4,0,0,0,4-4V120H40V88h80v32h16V88h80v32H136v92a4,4,0,0,0,4,4h60a16,16,0,0,0,16-16V136a16,16,0,0,0,16-16V88A16,16,0,0,0,216,72ZM84.51,59a13.69,13.69,0,0,1-4.5-10A16.62,16.62,0,0,1,96.59,32h.49a13.69,13.69,0,0,1,10,4.5c8.39,9.48,11.35,25.2,12.39,34.92C109.71,70.39,94,67.43,84.51,59Zm87,0c-9.49,8.4-25.24,11.36-35,12.4C137.7,60.89,141,45.5,149,36.51a13.69,13.69,0,0,1,10-4.5h.49A16.62,16.62,0,0,1,176,49.08,13.69,13.69,0,0,1,171.49,59Z",
+        @"dots-three-circle": @"M128,24A104,104,0,1,0,232,128,104.13,104.13,0,0,0,128,24ZM84,140a12,12,0,1,1,12-12A12,12,0,0,1,84,140Zm44,0a12,12,0,1,1,12-12A12,12,0,0,1,128,140Zm44,0a12,12,0,1,1,12-12A12,12,0,0,1,172,140Z",
+        @"user-circle": @"M172,120a44,44,0,1,1-44-44A44.05,44.05,0,0,1,172,120Zm60,8A104,104,0,1,1,128,24,104.11,104.11,0,0,1,232,128Zm-16,0a88.09,88.09,0,0,0-91.47-87.93C77.43,41.89,39.87,81.12,40,128.25a87.65,87.65,0,0,0,22.24,58.16A79.71,79.71,0,0,1,84,165.1a4,4,0,0,1,4.83.32,59.83,59.83,0,0,0,78.28,0,4,4,0,0,1,4.83-.32,79.71,79.71,0,0,1,21.79,21.31A87.62,87.62,0,0,0,216,128Z",
+        @"users": @"M164.47,195.63a8,8,0,0,1-6.7,12.37H10.23a8,8,0,0,1-6.7-12.37,95.83,95.83,0,0,1,47.22-37.71,60,60,0,1,1,66.5,0A95.83,95.83,0,0,1,164.47,195.63Zm87.91-.15a95.87,95.87,0,0,0-47.13-37.56A60,60,0,0,0,144.7,54.59a4,4,0,0,0-1.33,6A75.83,75.83,0,0,1,147,150.53a4,4,0,0,0,1.07,5.53,112.32,112.32,0,0,1,29.85,30.83,23.92,23.92,0,0,1,3.65,16.47,4,4,0,0,0,3.95,4.64h60.3a8,8,0,0,0,7.73-5.93A8.22,8.22,0,0,0,252.38,195.48Z",
+        @"paper-plane-tilt": @"M231.4,44.34s0,.1,0,.15l-58.2,191.94a15.88,15.88,0,0,1-14,11.51q-.69.06-1.38.06a15.86,15.86,0,0,1-14.42-9.15L107,164.15a4,4,0,0,1,.77-4.58l57.92-57.92a8,8,0,0,0-11.31-11.31L96.43,148.26a4,4,0,0,1-4.58.77L17.08,112.64a16,16,0,0,1,2.49-29.8l191.94-58.2.15,0A16,16,0,0,1,231.4,44.34Z",
+        @"at": @"M232,128c0,.51,0,1,0,1.52-.34,14.26-5.63,30.48-28,30.48-23.14,0-28-17.4-28-32V88a8,8,0,0,0-8.53-8A8.17,8.17,0,0,0,160,88.27v4a48,48,0,1,0,6.73,64.05,40.19,40.19,0,0,0,3.38,5C175.48,168,185.71,176,204,176a54.81,54.81,0,0,0,9.22-.75,4,4,0,0,1,4.09,6A104.05,104.05,0,0,1,125.91,232C71.13,230.9,26.2,186.86,24.08,132.11A104,104,0,1,1,232,128ZM96,128a32,32,0,1,0,32-32A32,32,0,0,0,96,128Z",
+        @"camera": @"M208,56H180.28L166.65,35.56A8,8,0,0,0,160,32H96a8,8,0,0,0-6.65,3.56L75.71,56H48A24,24,0,0,0,24,80V192a24,24,0,0,0,24,24H208a24,24,0,0,0,24-24V80A24,24,0,0,0,208,56Zm-44,76a36,36,0,1,1-36-36A36,36,0,0,1,164,132Z",
+        @"phone": @"M231.88,175.08A56.26,56.26,0,0,1,176,224C96.6,224,32,159.4,32,80A56.26,56.26,0,0,1,80.92,24.12a16,16,0,0,1,16.62,9.52l21.12,47.15,0,.12A16,16,0,0,1,117.39,96c-.18.27-.37.52-.57.77L96,121.45c7.49,15.22,23.41,31,38.83,38.51l24.34-20.71a8.12,8.12,0,0,1,.75-.56,16,16,0,0,1,15.17-1.4l.13.06,47.11,21.11A16,16,0,0,1,231.88,175.08Z",
+        @"paint-brush": @"M232,32a8,8,0,0,0-8-8c-44.08,0-89.31,49.71-114.43,82.63A60,60,0,0,0,32,164c0,30.88-19.54,44.73-20.47,45.37A8,8,0,0,0,16,224H92a60,60,0,0,0,57.37-77.57C182.3,121.31,232,76.08,232,32ZM124.42,113.55q5.14-6.66,10.09-12.55A76.23,76.23,0,0,1,155,121.49q-5.9,4.94-12.55,10.09A60.54,60.54,0,0,0,124.42,113.55Zm42.7-2.68a92.57,92.57,0,0,0-22-22c31.78-34.53,55.75-45,69.9-47.91C212.17,55.12,201.65,79.09,167.12,110.87Z",
+        @"stack": @"M220,169.09l-92,53.65L36,169.09A8,8,0,0,0,28,182.91l96,56a8,8,0,0,0,8.06,0l96-56A8,8,0,1,0,220,169.09ZM220,121.09l-92,53.65L36,121.09A8,8,0,0,0,28,134.91l96,56a8,8,0,0,0,8.06,0l96-56A8,8,0,1,0,220,121.09ZM28,86.91l96,56a8,8,0,0,0,8.06,0l96-56a8,8,0,0,0,0-13.82l-96-56a8,8,0,0,0-8.06,0l-96,56a8,8,0,0,0,0,13.82Z",
+        @"circle-dashed": @"M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm54.59,45a8,8,0,0,1,11.29.7,88,88,0,0,1,17.6,30.47,8,8,0,0,1-15.18,5.08,71.87,71.87,0,0,0-14.4-25A8,8,0,0,1,182.59,69ZM73.41,187.05a8,8,0,0,1-11.29-.7,88,88,0,0,1-17.6-30.47A8,8,0,1,1,59.7,150.8a71.87,71.87,0,0,0,14.4,24.95A8,8,0,0,1,73.41,187.05Zm.69-106.8a71.87,71.87,0,0,0-14.4,25,8,8,0,1,1-15.18-5.08,88,88,0,0,1,17.6-30.47,8,8,0,1,1,12,10.6Zm71.49,134a87.8,87.8,0,0,1-35.18,0,8,8,0,0,1,3.18-15.68,72.08,72.08,0,0,0,28.82,0,8,8,0,0,1,3.18,15.68Zm6.25-163A8,8,0,0,1,144,57.61a7.89,7.89,0,0,1-1.6-.16,72.08,72.08,0,0,0-28.82,0,8,8,0,1,1-3.18-15.68,87.92,87.92,0,0,1,35.18,0A8,8,0,0,1,151.84,51.2Zm59.64,104.68a88,88,0,0,1-17.6,30.47,8,8,0,1,1-12-10.6,71.87,71.87,0,0,0,14.4-24.95,8,8,0,0,1,15.18,5.08Z",
+        @"power": @"M128,24A104,104,0,1,0,232,128,104,104,0,0,0,128,24Zm-8,40a8,8,0,0,1,16,0v64a8,8,0,0,1-16,0Zm8,144A80,80,0,0,1,83.55,61.48a8,8,0,1,1,8.9,13.29,64,64,0,1,0,71.1,0,8,8,0,1,1,8.9-13.29A80,80,0,0,1,128,208Z",
+        @"record": @"M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm72-88a72,72,0,1,1-72-72A72.08,72.08,0,0,1,200,128Z",
+        @"sparkle": @"M208,144a15.78,15.78,0,0,1-10.42,14.94L146,178l-19,51.62a15.92,15.92,0,0,1-29.88,0L78,178l-51.62-19a15.92,15.92,0,0,1,0-29.88L78,110l19-51.62a15.92,15.92,0,0,1,29.88,0L146,110l51.62,19A15.78,15.78,0,0,1,208,144ZM152,48h16V64a8,8,0,0,0,16,0V48h16a8,8,0,0,0,0-16H184V16a8,8,0,0,0-16,0V32H152a8,8,0,0,0,0,16Zm88,32h-8V72a8,8,0,0,0-16,0v8h-8a8,8,0,0,0,0,16h8v8a8,8,0,0,0,16,0V96h8a8,8,0,0,0,0-16Z",
+        @"image": @"M216,40H40A16,16,0,0,0,24,56V200a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V56A16,16,0,0,0,216,40ZM156,88a12,12,0,1,1-12,12A12,12,0,0,1,156,88Zm60,112H40V160.69l46.34-46.35a8,8,0,0,1,11.32,0h0L165,181.66a8,8,0,0,0,11.32-11.32l-17.66-17.65L173,138.34a8,8,0,0,1,11.31,0L216,170.07V200Z",
+        @"smiley": @"M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24ZM92,96a12,12,0,1,1-12,12A12,12,0,0,1,92,96Zm82.92,60c-10.29,17.79-27.39,28-46.92,28s-36.63-10.2-46.92-28a8,8,0,1,1,13.84-8c7.47,12.91,19.21,20,33.08,20s25.61-7.1,33.08-20a8,8,0,1,1,13.84,8ZM164,120a12,12,0,1,1,12-12A12,12,0,0,1,164,120Z",
+        @"hand-pointing": @"M224,104v50.93c0,46.2-36.85,84.55-83,85.06A83.71,83.71,0,0,1,80.6,215.4C58.79,192.33,34.15,136,34.15,136a16,16,0,0,1,6.53-22.23c7.66-4,17.1-.84,21.4,6.62l21,36.44a6.09,6.09,0,0,0,6,3.09l.12,0A8.19,8.19,0,0,0,96,151.74V32a16,16,0,0,1,16.77-16c8.61.4,15.23,7.82,15.23,16.43V104a8,8,0,0,0,8.53,8,8.17,8.17,0,0,0,7.47-8.25V88a16,16,0,0,1,16.77-16c8.61.4,15.23,7.82,15.23,16.43V112a8,8,0,0,0,8.53,8,8.17,8.17,0,0,0,7.47-8.25v-7.28c0-8.61,6.62-16,15.23-16.43A16,16,0,0,1,224,104Z",
+        @"circle": @"M232,128A104,104,0,1,1,128,24,104.13,104.13,0,0,1,232,128Z",
+        @"cursor-text": @"M208,32H48A16,16,0,0,0,32,48V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V48A16,16,0,0,0,208,32Zm-64,88a8,8,0,0,1,0,16h-8v24a16,16,0,0,0,16,16h8a8,8,0,0,1,0,16h-8a31.92,31.92,0,0,1-24-10.87A31.92,31.92,0,0,1,104,192H96a8,8,0,0,1,0-16h8a16,16,0,0,0,16-16V136h-8a8,8,0,0,1,0-16h8V96a16,16,0,0,0-16-16H96a8,8,0,0,1,0-16h8a31.92,31.92,0,0,1,24,10.87A31.92,31.92,0,0,1,152,64h8a8,8,0,0,1,0,16h-8a16,16,0,0,0-16,16v24Z",
+        @"images": @"M216,40H72A16,16,0,0,0,56,56V72H40A16,16,0,0,0,24,88V200a16,16,0,0,0,16,16H184a16,16,0,0,0,16-16V184h16a16,16,0,0,0,16-16V56A16,16,0,0,0,216,40ZM172,72a12,12,0,1,1-12,12A12,12,0,0,1,172,72Zm12,128H40V88H56v80a16,16,0,0,0,16,16H184Zm32-32H72V120.69l30.34-30.35a8,8,0,0,1,11.32,0L163.31,140,189,114.34a8,8,0,0,1,11.31,0L216,130.07V168Z",
+        @"squares-four": @"M120,56v48a16,16,0,0,1-16,16H56a16,16,0,0,1-16-16V56A16,16,0,0,1,56,40h48A16,16,0,0,1,120,56Zm80-16H152a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V56A16,16,0,0,0,200,40Zm-96,96H56a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V152A16,16,0,0,0,104,136Zm96,0H152a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V152A16,16,0,0,0,200,136Z",
+        @"trash": @"M216,48H176V40a24,24,0,0,0-24-24H104A24,24,0,0,0,80,40v8H40a8,8,0,0,0,0,16h8V208a16,16,0,0,0,16,16H192a16,16,0,0,0,16-16V64h8a8,8,0,0,0,0-16ZM112,168a8,8,0,0,1-16,0V104a8,8,0,0,1,16,0Zm48,0a8,8,0,0,1-16,0V104a8,8,0,0,1,16,0Zm0-120H96V40a8,8,0,0,1,8-8h48a8,8,0,0,1,8,8Z",
+        @"hand-palm": @"M216,104v48a88,88,0,0,1-176,0V64a16,16,0,0,1,32,0v56a8,8,0,0,0,16,0V32a16,16,0,0,1,32,0v80a8,8,0,0,0,16,0V48a16,16,0,0,1,32,0v80.67A48.08,48.08,0,0,0,128,176a8,8,0,0,0,16,0,32,32,0,0,1,32-32,8,8,0,0,0,8-8V104a16,16,0,0,1,32,0Z",
+        @"vibrate": @"M184,56V200a24,24,0,0,1-24,24H96a24,24,0,0,1-24-24V56A24,24,0,0,1,96,32h64A24,24,0,0,1,184,56Zm24,24a8,8,0,0,0-8,8v80a8,8,0,0,0,16,0V88A8,8,0,0,0,208,80Zm32,16a8,8,0,0,0-8,8v48a8,8,0,0,0,16,0V104A8,8,0,0,0,240,96ZM48,80a8,8,0,0,0-8,8v80a8,8,0,0,0,16,0V88A8,8,0,0,0,48,80ZM16,96a8,8,0,0,0-8,8v48a8,8,0,0,0,16,0V104A8,8,0,0,0,16,96Z",
+        @"hand-waving": @"M219.31,98.46A88,88,0,1,1,67.08,186.77h0L26.15,115.88a16,16,0,0,1,27.69-16L72.4,132a8,8,0,0,0,13.86-8L47,56A16,16,0,0,1,74.69,40L114,108a8,8,0,1,0,13.85-8l-30-52a16,16,0,0,1,27.71-16L166,102.12A48.25,48.25,0,0,0,152,136a47.59,47.59,0,0,0,9.6,28.8,8,8,0,1,0,12.79-9.61A32,32,0,0,1,181,110.26a8,8,0,0,0,2.17-10.43L171.71,80a16,16,0,0,1,27.71-16l19.89,34.46Zm-29.37-57A43.74,43.74,0,0,1,216.74,62l.33.57a8,8,0,0,0,13.86-8L230.6,54a59.64,59.64,0,0,0-36.54-28,8,8,0,0,0-4.12,15.46ZM79.58,225.72A103.58,103.58,0,0,1,53.93,196a8,8,0,0,0-13.86,8,119.56,119.56,0,0,0,29.6,34.28,8,8,0,0,0,9.91-12.56Z",
+        @"arrow-circle-down": @"M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm37.66,117.66-32,32a8,8,0,0,1-11.32,0l-32-32a8,8,0,0,1,11.32-11.32L120,148.69V88a8,8,0,0,1,16,0v60.69l18.34-18.35a8,8,0,0,1,11.32,11.32Z",
+        @"arrow-circle-up": @"M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm37.66,101.66a8,8,0,0,1-11.32,0L136,107.31V168a8,8,0,0,1-16,0V107.31l-18.34,18.35a8,8,0,0,1-11.32-11.32l32-32a8,8,0,0,1,11.32,0l32,32A8,8,0,0,1,165.66,125.66Z",
+        @"hand-heart": @"M230.33,141.06a24.34,24.34,0,0,0-18.61-4.77C230.5,117.33,240,98.48,240,80c0-26.47-21.29-48-47.46-48A47.58,47.58,0,0,0,156,48.75,47.58,47.58,0,0,0,119.46,32C93.29,32,72,53.53,72,80c0,11,3.24,21.69,10.06,33a31.87,31.87,0,0,0-14.75,8.4L44.69,144H16A16,16,0,0,0,0,160v40a16,16,0,0,0,16,16H120a7.93,7.93,0,0,0,1.94-.24l64-16a6.94,6.94,0,0,0,1.19-.4L226,182.82l.44-.2a24.6,24.6,0,0,0,3.93-41.56Zm-10.9,27.15-38,16.18L119,200H56V155.31l22.63-22.62A15.86,15.86,0,0,1,89.94,128H140a12,12,0,0,1,0,24H112a8,8,0,0,0,0,16h32a8.32,8.32,0,0,0,1.79-.2l67-15.41.31-.08a8.6,8.6,0,0,1,6.3,15.9Z",
+        @"circles-three": @"M128,120a44,44,0,1,1,44-44A44.05,44.05,0,0,1,128,120Zm60,8a44,44,0,1,0,44,44A44.05,44.05,0,0,0,188,128ZM68,128a44,44,0,1,0,44,44A44.05,44.05,0,0,0,68,128Z",
+        @"scribble-loop": @"M128,128a81.4,81.4,0,0,1,25.69,4.28C151.56,154.87,137.33,176,112,176c-15.8,0-24.06-10.85-24.06-21.58,0-6.59,3-12.75,8.56-17.35C103.62,131.14,114.52,128,128,128Zm96-80V208a16,16,0,0,1-16,16H48a16,16,0,0,1-16-16V48A16,16,0,0,1,48,32H208A16,16,0,0,1,224,48Zm-18.11,98.59a120.21,120.21,0,0,0-36.08-25.21c-.9-14.35-5.75-27.54-13.89-37.55C145.38,70.86,130.19,64,112,64,76.44,64,50.68,97.76,49.6,99.2a8,8,0,0,0,12.79,9.62C62.61,108.53,84.51,80,112,80c13.4,0,24,4.68,31.5,13.92a47.54,47.54,0,0,1,9.48,21.4A96.75,96.75,0,0,0,128,112c-17.27,0-31.71,4.42-41.74,12.78C77,132.47,71.94,143,71.94,154.42,71.94,172.64,86,192,112,192a54,54,0,0,0,43.53-21.23A70,70,0,0,0,169,138.89a106.24,106.24,0,0,1,25.13,18.52,8,8,0,1,0,11.78-10.82Z",
+        @"arrows-clockwise": @"M224,48V96a8,8,0,0,1-8,8H168a8,8,0,0,1-5.66-13.66L180.65,72a79.48,79.48,0,0,0-54.72-22.09h-.45A79.52,79.52,0,0,0,69.59,72.71,8,8,0,0,1,58.41,61.27,96,96,0,0,1,192,60.7l18.36-18.36A8,8,0,0,1,224,48ZM186.41,183.29A80,80,0,0,1,75.35,184l18.31-18.31A8,8,0,0,0,88,152H40a8,8,0,0,0-8,8v48a8,8,0,0,0,13.66,5.66L64,195.3a95.42,95.42,0,0,0,66,26.76h.53a95.36,95.36,0,0,0,67.07-27.33,8,8,0,0,0-11.18-11.44Z",
+        @"copy": @"M216,32H88a8,8,0,0,0-8,8V80H40a8,8,0,0,0-8,8V216a8,8,0,0,0,8,8H168a8,8,0,0,0,8-8V176h40a8,8,0,0,0,8-8V40A8,8,0,0,0,216,32Zm-8,128H176V88a8,8,0,0,0-8-8H96V48H208Z",
+        @"bug": @"M168,92a12,12,0,1,1-12-12A12,12,0,0,1,168,92ZM100,80a12,12,0,1,0,12,12A12,12,0,0,0,100,80Zm116,64A87.76,87.76,0,0,1,213,167l22.24,9.72A8,8,0,0,1,232,192a7.89,7.89,0,0,1-3.2-.67L207.38,182a88,88,0,0,1-158.76,0L27.2,191.33A7.89,7.89,0,0,1,24,192a8,8,0,0,1-3.2-15.33L43,167A87.76,87.76,0,0,1,40,144v-8H16a8,8,0,0,1,0-16H40v-8a87.76,87.76,0,0,1,3-23L20.8,79.33a8,8,0,1,1,6.4-14.66L48.62,74a88,88,0,0,1,158.76,0l21.42-9.36a8,8,0,0,1,6.4,14.66L213,89.05a87.76,87.76,0,0,1,3,23v8h24a8,8,0,0,1,0,16H216Zm-80,0a8,8,0,0,0-16,0v64a8,8,0,0,0,16,0Zm64-32a72,72,0,0,0-144,0v8H200Z",
+    }; });
+    return d;
+}
+
+// Tên SF Symbol (bỏ đuôi .fill) → tên icon Phosphor
+static NSString *AACPhosphorFor(NSString *sf) {
+    static NSDictionary *m;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ m = @{
+        @"paintpalette": @"palette", @"drop": @"drop", @"keyboard": @"keyboard", @"bolt": @"lightning", @"textformat": @"text-aa",
+        @"wand.and.stars": @"magic-wand", @"hand.tap": @"hand-tap", @"character.bubble": @"translate", @"gamecontroller": @"game-controller",
+        @"globe": @"globe", @"gift": @"gift", @"ellipsis.circle": @"dots-three-circle", @"person.crop.circle": @"user-circle",
+        @"person.2": @"users", @"paperplane": @"paper-plane-tilt", @"at": @"at", @"camera": @"camera", @"phone": @"phone",
+        @"paintbrush": @"paint-brush", @"square.stack": @"stack", @"circle.dashed": @"circle-dashed", @"power": @"power",
+        @"record.circle": @"record", @"sparkles": @"sparkle", @"photo": @"image", @"face.smiling": @"smiley",
+        @"hand.point.up.left": @"hand-pointing", @"circle": @"circle", @"character.cursor.ibeam": @"cursor-text",
+        @"photo.on.rectangle": @"images", @"square.grid.2x2": @"squares-four", @"trash": @"trash", @"hand.raised": @"hand-palm",
+        @"iphone.radiowaves.left.and.right": @"vibrate", @"hand.wave": @"hand-waving", @"arrow.down.circle": @"arrow-circle-down",
+        @"arrow.up.circle": @"arrow-circle-up", @"ladybug": @"bug", @"heart.hand": @"hand-heart",
+        @"circle.hexagonpath": @"circles-three", @"scribble.variable": @"scribble-loop", @"arrow.triangle.2.circlepath": @"arrows-clockwise",
+        @"doc.on.doc": @"copy",
+    }; });
+    NSString *k = [sf hasSuffix:@".fill"] ? [sf substringToIndex:sf.length - 5] : sf;
+    return m[k];
+}
+
+static void AACPhEmit(void *ctx, int op, const double *p) {
+    CGMutablePathRef path = (CGMutablePathRef)ctx;
+    if (op == 0) CGPathMoveToPoint(path, NULL, p[0], p[1]);
+    else if (op == 1) CGPathAddLineToPoint(path, NULL, p[0], p[1]);
+    else if (op == 2) CGPathAddCurveToPoint(path, NULL, p[0], p[1], p[2], p[3], p[4], p[5]);
+    else CGPathCloseSubpath(path);
+}
+
+// Ảnh icon Phosphor tô một màu, căn giữa trong khung canvas×canvas, icon cỡ glyph điểm
+static UIImage *AACPhosphorImage(NSString *name, CGFloat canvas, CGFloat glyph, UIColor *color) {
+    NSString *d = AACPhosphorPaths()[name];
+    if (!d.length) return nil;
+    static NSCache *cache;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ cache = [NSCache new]; });
+    CGFloat r = 0, g = 0, b = 0, a = 0;
+    [color getRed:&r green:&g blue:&b alpha:&a];
+    NSString *key = [NSString stringWithFormat:@"%@|%.1f|%.1f|%.3f%.3f%.3f%.3f", name, canvas, glyph, r, g, b, a];
+    UIImage *hit = [cache objectForKey:key];
+    if (hit) return hit;
+    CGMutablePathRef path = CGPathCreateMutable();
+    AACSvgParse(d.UTF8String, AACPhEmit, path);
+    UIGraphicsImageRenderer *rr = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(canvas, canvas)];
+    UIImage *img = [rr imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
+        CGContextRef c = ctx.CGContext;
+        CGFloat k = glyph / 256.0;
+        CGContextTranslateCTM(c, (canvas - glyph) / 2, (canvas - glyph) / 2);
+        CGContextScaleCTM(c, k, k);
+        CGContextAddPath(c, path);
+        CGContextSetFillColorWithColor(c, color.CGColor);
+        CGContextFillPath(c);
+    }];
+    CGPathRelease(path);
+    img = [img imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+    objc_setAssociatedObject(img, kNoTouch, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [cache setObject:img forKey:key];
+    return img;
+}
+
+// Màu ngẫu nhiên cố định theo tên icon
+static UIColor *AACIconRandomColor(NSString *symbol) {
+    static const uint32_t pal[14] = {0xFF5C8A, 0xFF8A3D, 0xF5B800, 0x34C759, 0x1EB8A6, 0x2F9BFF, 0x5B6CFF,
+                                     0x9B5CFF, 0xD65CF0, 0xFF4F6E, 0x00B3D6, 0x7AC70C, 0xFF7A59, 0x8E7CFF};
+    NSUInteger h = 5381;
+    for (NSUInteger i = 0; i < symbol.length; i++) h = h * 33 + [symbol characterAtIndex:i];
+    uint32_t v = pal[h % 14];
+    return [UIColor colorWithRed:((v >> 16) & 255) / 255.0 green:((v >> 8) & 255) / 255.0 blue:(v & 255) / 255.0 alpha:1];
+}
+
 // Kiểu icon: 0 = icon màu không nền (mặc định, mỗi mục một màu) · 1 = icon iOS (ô vuông màu như Cài đặt)
 static NSString *const kIconStyleKey = @"AccentColorAll_IconStyle";
 static int gIconStyle = -1;
@@ -6466,13 +6781,11 @@ static void AACSetIconStyleIOS(BOOL ios) {
 
 static UIImage *AACIconSquare(NSString *symbol, UIColor *color) {
     if (!AACIconStyleIOS()) {
-        // Icon màu: hình đặc, không nền, màu chọn ngẫu nhiên (cố định theo từng biểu tượng)
-        static const uint32_t pal[14] = {0xFF5C8A, 0xFF8A3D, 0xF5B800, 0x34C759, 0x1EB8A6, 0x2F9BFF, 0x5B6CFF,
-                                         0x9B5CFF, 0xD65CF0, 0xFF4F6E, 0x00B3D6, 0x7AC70C, 0xFF7A59, 0x8E7CFF};
-        NSUInteger h = 5381;
-        for (NSUInteger i = 0; i < symbol.length; i++) h = h * 33 + [symbol characterAtIndex:i];
-        uint32_t v = pal[h % 14];
-        UIColor *c = [UIColor colorWithRed:((v >> 16) & 255) / 255.0 green:((v >> 8) & 255) / 255.0 blue:(v & 255) / 255.0 alpha:1];
+        // Icon màu: icon Phosphor đặc, không nền, màu ngẫu nhiên (cố định theo từng biểu tượng)
+        UIColor *c = AACIconRandomColor(symbol);
+        NSString *ph = AACPhosphorFor(symbol);
+        UIImage *pi = ph ? AACPhosphorImage(ph, 30, 28, c) : nil;
+        if (pi) return pi;
         NSString *fill = [symbol hasSuffix:@".fill"] ? symbol : [symbol stringByAppendingString:@".fill"];
         UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:21 weight:UIImageSymbolWeightSemibold];
         UIImage *g = [UIImage systemImageNamed:fill withConfiguration:cfg] ?: [UIImage systemImageNamed:symbol withConfiguration:cfg];
@@ -7468,16 +7781,200 @@ static void AACFontDeleteFamily(AACFontFamily *fam) {
 
 @end
 
-// ==== Hiển thị chạm (viết lại theo ý tưởng ShowMyTouches): vẽ điểm chạm lên cửa sổ, hiệu ứng Sao chổi / Co giãn, ảnh tuỳ chọn.
+// ==== Thước chỉnh dùng chung (kiểu thước chỉnh ảnh của iOS): vạch mảnh, vạch lớn mỗi 5 nấc, kim ở giữa.
+// Dấu chấm "." đánh dấu giá trị mặc định: kéo qua sẽ rung, đến gần sẽ hút vào; chạm hai lần để về mặc định.
+@interface AACRulerSlider : UIControl
+@property (nonatomic, assign) CGFloat minValue, maxValue, step, value;
+@property (nonatomic, assign) CGFloat defaultValue;                 // NAN = không có mốc
+@property (nonatomic, copy) NSString *(^format)(CGFloat v);         // chữ hiển thị giá trị
+@property (nonatomic, weak) UILabel *valueLabel;                    // nhãn số đi kèm (nếu có)
+@end
+@implementation AACRulerSlider {
+    CGFloat _startX, _startV;
+    NSInteger _lastTick;
+    BOOL _atDef;
+    UIImpactFeedbackGenerator *_snap;
+    UISelectionFeedbackGenerator *_tick;
+}
+- (instancetype)initWithFrame:(CGRect)f {
+    if ((self = [super initWithFrame:f])) {
+        self.backgroundColor = UIColor.clearColor;
+        self.opaque = NO;
+        self.contentMode = UIViewContentModeRedraw;
+        _defaultValue = NAN;
+        _step = 1;
+        [self addGestureRecognizer:[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(aacPan:)]];
+        UITapGestureRecognizer *dt = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(aacDouble:)];
+        dt.numberOfTapsRequired = 2;
+        [self addGestureRecognizer:dt];
+    }
+    return self;
+}
+- (CGSize)intrinsicContentSize { return CGSizeMake(UIViewNoIntrinsicMetric, 34); }
+// Chỉ bắt kéo ngang; kéo dọc vẫn cuộn trang
+- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)g {
+    if (![g isKindOfClass:UIPanGestureRecognizer.class]) return [super gestureRecognizerShouldBegin:g];
+    if (!self.enabled) return NO;
+    CGPoint v = [(UIPanGestureRecognizer *)g velocityInView:self];
+    return fabs(v.x) > fabs(v.y);
+}
+- (CGFloat)aacClamp:(CGFloat)v {
+    CGFloat st = self.step > 0 ? self.step : 1;
+    v = self.minValue + round((v - self.minValue) / st) * st;
+    return MAX(self.minValue, MIN(self.maxValue, v));
+}
+- (BOOL)aacHasDef { return !isnan(self.defaultValue) && self.defaultValue >= self.minValue - 1e-9 && self.defaultValue <= self.maxValue + 1e-9; }
+- (void)aacRefreshLabel {
+    if (self.valueLabel) self.valueLabel.text = self.format ? self.format(_value) : [NSString stringWithFormat:@"%.1f", _value];
+}
+- (void)setValue:(CGFloat)v {
+    _value = [self aacClamp:v];
+    if ([self aacHasDef] && fabs(_value - self.defaultValue) < MAX(1e-6, self.step * 0.01)) _value = self.defaultValue;
+    _atDef = [self aacHasDef] && _value == self.defaultValue;
+    [self aacRefreshLabel];
+    [self setNeedsDisplay];
+}
+- (void)setValueLabel:(UILabel *)l { _valueLabel = l; [self aacRefreshLabel]; }
+- (void)setFormat:(NSString *(^)(CGFloat))f { _format = [f copy]; [self aacRefreshLabel]; }
+- (void)setEnabled:(BOOL)e { [super setEnabled:e]; self.alpha = e ? 1 : 0.4; }
+- (void)aacDouble:(UITapGestureRecognizer *)g {
+    if (!self.enabled || ![self aacHasDef] || _value == self.defaultValue) return;
+    self.value = self.defaultValue;
+    if (!_snap) _snap = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
+    [_snap impactOccurred];
+    [self sendActionsForControlEvents:UIControlEventValueChanged];
+}
+- (void)aacPan:(UIPanGestureRecognizer *)g {
+    CGFloat sp = 8, st = MAX(0.0001, self.step);
+    if (g.state == UIGestureRecognizerStateBegan) {
+        _startX = [g translationInView:self].x; _startV = self.value; _lastTick = lround(self.value / st);
+        if (!_snap) _snap = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
+        if (!_tick) _tick = [UISelectionFeedbackGenerator new];
+        [_snap prepare]; [_tick prepare];
+    }
+    CGFloat dx = [g translationInView:self].x - _startX;
+    CGFloat raw = _startV - dx / sp * st;   // 8 điểm mỗi nấc
+    CGFloat old = _value;
+    BOOL wasDef = _atDef;
+    if ([self aacHasDef]) {
+        // Hút vào mốc mặc định khi còn cách dưới ~9 điểm
+        CGFloat distPt = fabs(raw - self.defaultValue) / st * sp;
+        if (distPt <= 9) raw = self.defaultValue;
+    }
+    self.value = raw;
+    if ([self aacHasDef]) {
+        BOOL crossed = (old - self.defaultValue) * (_value - self.defaultValue) < 0;
+        if ((_atDef && !wasDef) || crossed) [_snap impactOccurred];
+    }
+    NSInteger tick = lround(_value / st);
+    if (tick != _lastTick) {
+        _lastTick = tick;
+        if (!_atDef) [_tick selectionChanged];
+        [self sendActionsForControlEvents:UIControlEventValueChanged];
+    } else if (_value != old) {
+        [self sendActionsForControlEvents:UIControlEventValueChanged];
+    }
+}
+- (void)drawRect:(CGRect)r {
+    CGSize s = self.bounds.size;
+    CGFloat sp = 8, cx = s.width / 2, st = MAX(0.0001, self.step);
+    CGFloat pos = (self.value - self.minValue) / st;
+    NSInteger n = lround((self.maxValue - self.minValue) / st);
+    CGFloat top = 9, mid = top + (s.height - top) / 2;
+    CGContextRef ctx = UIGraphicsGetCurrentContext();
+    CGFloat px = 1.0 / MAX(1, UIScreen.mainScreen.scale);
+    for (NSInteger i = 0; i <= n; i++) {
+        CGFloat x = cx + (i - pos) * sp;
+        if (x < -2 || x > s.width + 2) continue;
+        BOOL major = i % 5 == 0;
+        CGFloat fade = 1 - MIN(1, fabs(x - cx) / (s.width / 2)) * 0.8;
+        CGFloat h = major ? 17 : 11, w = MAX(px * 2, major ? 1.5 : 1);
+        [[UIColor.labelColor colorWithAlphaComponent:(major ? 0.55 : 0.32) * fade] setFill];
+        CGContextFillRect(ctx, CGRectMake(round(x * 2) / 2 - w / 2, mid - h / 2, w, h));
+    }
+    // Mốc mặc định: chấm nhỏ phía trên vạch
+    if ([self aacHasDef]) {
+        CGFloat dx = cx + ((self.defaultValue - self.minValue) / st - pos) * sp;
+        if (dx > -4 && dx < s.width + 4) {
+            CGFloat fade = 1 - MIN(1, fabs(dx - cx) / (s.width / 2)) * 0.6;
+            [[UIColor.labelColor colorWithAlphaComponent:(_atDef ? 1 : 0.6) * fade] setFill];
+            CGContextFillEllipseInRect(ctx, CGRectMake(dx - 3, 1, 6, 6));
+        }
+    }
+    // Kim
+    [UIColor.labelColor setFill];
+    [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(cx - 1.5, top - 2, 3, s.height - top + 2) cornerRadius:1.5] fill];
+}
+@end
+
+// Một dòng chỉnh: tên bên trái, số bên phải, thước bên dưới (cao 58)
+@interface AACRulerRow : UIView
+@property (nonatomic, strong) UILabel *titleLabel, *valueLabel;
+@property (nonatomic, strong) AACRulerSlider *ruler;
+@end
+@implementation AACRulerRow
+- (instancetype)initWithTitle:(NSString *)t min:(CGFloat)mn max:(CGFloat)mx step:(CGFloat)st def:(CGFloat)def value:(CGFloat)v
+                       format:(NSString *(^)(CGFloat v))fmt {
+    if ((self = [super initWithFrame:CGRectMake(0, 0, 300, 58)])) {
+        _titleLabel = [UILabel new];
+        _titleLabel.text = t;
+        _titleLabel.font = AACRoundedFont(15, UIFontWeightBold);
+        _titleLabel.textColor = UIColor.secondaryLabelColor;
+        _valueLabel = [UILabel new];
+        _valueLabel.font = [UIFont monospacedDigitSystemFontOfSize:14 weight:UIFontWeightSemibold];
+        _valueLabel.textColor = UIColor.secondaryLabelColor;
+        _valueLabel.textAlignment = NSTextAlignmentRight;
+        _ruler = [[AACRulerSlider alloc] initWithFrame:CGRectMake(0, 22, 300, 34)];
+        _ruler.minValue = mn; _ruler.maxValue = mx; _ruler.step = st; _ruler.defaultValue = def;
+        _ruler.format = fmt;
+        _ruler.valueLabel = _valueLabel;
+        _ruler.value = v;
+        [self addSubview:_titleLabel];
+        [self addSubview:_valueLabel];
+        [self addSubview:_ruler];
+    }
+    return self;
+}
+- (CGSize)intrinsicContentSize { return CGSizeMake(UIViewNoIntrinsicMetric, 58); }
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGFloat w = self.bounds.size.width;
+    self.valueLabel.frame = CGRectMake(w - 90, 0, 90, 20);
+    self.titleLabel.frame = CGRectMake(0, 0, w - 94, 20);
+    self.ruler.frame = CGRectMake(0, 22, w, 34);
+}
+@end
+
+// Gắn một dòng thước vào ô bảng (theo lề của ô)
+static void AACRulerInCell(UITableViewCell *c, AACRulerRow *row) {
+    row.translatesAutoresizingMaskIntoConstraints = NO;
+    UIView *cv = c.contentView;
+    [cv addSubview:row];
+    UILayoutGuide *g = cv.layoutMarginsGuide;
+    NSLayoutConstraint *h = [row.heightAnchor constraintEqualToConstant:58];
+    h.priority = 999;
+    [NSLayoutConstraint activateConstraints:@[
+        [row.leadingAnchor constraintEqualToAnchor:g.leadingAnchor],
+        [row.trailingAnchor constraintEqualToAnchor:g.trailingAnchor],
+        [row.topAnchor constraintEqualToAnchor:cv.topAnchor constant:10],
+        [row.bottomAnchor constraintEqualToAnchor:cv.bottomAnchor constant:-6],
+        h,
+    ]];
+}
+
+// ==== Hiển thị chạm (viết lại theo ý tưởng ShowMyTouches + Touch-Viz): vẽ điểm chạm lên cửa sổ, hiệu ứng Sao chổi / Biến hình /
+// Theo vệt / Đường vuốt nhanh, ảnh tuỳ chọn, tự xoay theo hướng vuốt.
+// Phần Theo vệt, Đường vuốt nhanh, nhịp Biến hình và Tự động xoay viết lại theo Touch-Viz
+// (github.com/owngoal-dev/Touch-Viz — MIT License, Copyright (c) 2024-2026 OwnGoal Studio; dựa trên LNTouchVisualizer của @LeoNatan, MIT).
 static BOOL gTouchOn, gTouchRec;
-static CGFloat gTouchSize = 40, gTouchBorderW = 3, gTouchCorner = 20, gTouchDur = 0.30;
-static BOOL gTouchMorph, gTouchComet;
-static UIColor *gTouchFill, *gTouchBorder;
-static UIImage *gTouchImage;
+static CGFloat gTouchSize = 40, gTouchBorderW = 3, gTouchCorner = 20, gTouchDur = 0.30, gTouchAlpha = 1, gTouchLift = 1.5;
+static BOOL gTouchMorph, gTouchComet, gTouchTrack, gTouchQuick, gTouchRotate;
+static UIColor *gTouchFill, *gTouchBorder, *gTouchTrackFill, *gTouchTrackBorder, *gTouchQuickFill;
+static UIImage *gTouchImage, *gTouchRippleImg;
 static NSInteger gTouchMode;      // 0 chấm · 1 ảnh · 2 emoji · 3 văn bản
 static NSString *gTouchStr;
 static NSMapTable *gTouchViews;
-static NSUInteger gTouchTrail;
+static NSUInteger gTouchTrail, gTouchRipples;
 
 static NSString *AACTouchImagePath(void) {
     return [[AACFontsDir() stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"TouchImage.png"];
@@ -7500,31 +7997,98 @@ static void AACTouchColorSet(NSString *key, UIColor *c) {
 
 static UIColor *AACTouchDefFill(void)   { return [UIColor colorWithRed:0.44 green:0.44 blue:0.46 alpha:0.9]; }
 static UIColor *AACTouchDefBorder(void) { return [UIColor colorWithRed:0.38 green:0.38 blue:0.40 alpha:1]; }
+static UIColor *AACTouchFade(UIColor *c, CGFloat k) {
+    CGFloat a = CGColorGetAlpha(c.CGColor);
+    return [c colorWithAlphaComponent:a * k];
+}
+// Màu mặc định của các hiệu ứng: suy ra từ màu cảm ứng (như "Dùng màu gợi ý")
+static UIColor *AACTouchDefTrackFill(void)   { return AACTouchFade(AACTouchColorGet(kTouchFillKey, AACTouchDefFill()), 0.4); }
+static UIColor *AACTouchDefTrackBorder(void) { return AACTouchFade(AACTouchColorGet(kTouchBorderKey, AACTouchDefBorder()), 0.4); }
+static UIColor *AACTouchDefQuick(void)       { return AACTouchFade(AACTouchColorGet(kTouchFillKey, AACTouchDefFill()), 0.6); }
+
+static CGFloat AACTouchNum(NSString *key, CGFloat def, CGFloat mn, CGFloat mx) {
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    CGFloat v = [d objectForKey:key] ? [d doubleForKey:key] : def;
+    return (v >= mn - 1e-6 && v <= mx + 1e-6) ? v : def;
+}
+
+// Ảnh nội dung (ảnh / emoji / chữ) dùng cho vệt theo dấu
+static UIImage *AACTouchContentImage(void) {
+    if (gTouchMode == 1) return gTouchImage;
+    if (gTouchMode < 2 || !gTouchStr.length) return nil;
+    CGFloat s = gTouchSize;
+    UILabel *lb = [UILabel new];
+    lb.text = gTouchStr;
+    if (gTouchMode == 2) lb.font = [UIFont systemFontOfSize:s * 0.82];
+    else { lb.font = AACRoundedFont(MAX(12, s * 0.42), UIFontWeightHeavy); lb.textColor = [gTouchFill colorWithAlphaComponent:1]; }
+    [lb sizeToFit];
+    CGSize ls = CGSizeMake(MAX(1, ceil(lb.bounds.size.width)), MAX(1, ceil(lb.bounds.size.height)));
+    UIGraphicsImageRenderer *r = [[UIGraphicsImageRenderer alloc] initWithSize:ls];
+    return [r imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
+        [lb.text drawInRect:CGRectMake(0, 0, ls.width, ls.height) withAttributes:@{ NSFontAttributeName: lb.font, NSForegroundColorAttributeName: lb.textColor ?: UIColor.labelColor }];
+    }];
+}
+
+// Hình điểm chạm như LNTouchImageFactory: ảnh (nếu có) bên dưới, nền + viền theo bán kính góc
+static UIImage *AACTouchShapeImage(UIColor *fill, UIColor *stroke, UIImage *content) {
+    CGFloat s = gTouchSize, r = s / 2, bw = gTouchBorderW;
+    UIGraphicsImageRenderer *rr = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(s, s)];
+    return [rr imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
+        if (content) {
+            CGSize is = content.size;
+            CGFloat k = MIN(s / MAX(1, is.width), s / MAX(1, is.height));
+            CGSize d = CGSizeMake(is.width * k, is.height * k);
+            [content drawInRect:CGRectMake((s - d.width) / 2, (s - d.height) / 2, d.width, d.height)];
+        }
+        UIBezierPath *p;
+        CGFloat cr = MIN(gTouchCorner, r);
+        if (cr >= r - 0.01) p = [UIBezierPath bezierPathWithArcCenter:CGPointMake(r, r) radius:MAX(0.5, r - bw / 2) startAngle:0 endAngle:2 * M_PI clockwise:YES];
+        else {
+            CGRect rc = CGRectMake(bw / 2, bw / 2, s - bw, s - bw);
+            p = cr > 0.01 ? [UIBezierPath bezierPathWithRoundedRect:rc cornerRadius:cr] : [UIBezierPath bezierPathWithRect:rc];
+        }
+        p.lineWidth = bw;
+        [fill setFill];
+        [stroke setStroke];
+        [p fill];
+        if (bw > 0.01) [p stroke];
+    }];
+}
 
 static void AACTouchReload(void) {
     NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
     gTouchOn = [d boolForKey:kTouchOnKey];
     gTouchRec = [d boolForKey:kTouchRecKey];
-    CGFloat v = [d objectForKey:kTouchSizeKey] ? [d floatForKey:kTouchSizeKey] : 40;      gTouchSize = (v >= 20 && v <= 100) ? v : 40;
-    v = [d objectForKey:kTouchBorderWKey] ? [d floatForKey:kTouchBorderWKey] : 3;           gTouchBorderW = (v >= 0 && v <= 10) ? v : 3;
-    v = [d objectForKey:kTouchCornerKey] ? [d floatForKey:kTouchCornerKey] : 20;            gTouchCorner = (v >= 0 && v <= 50) ? v : 20;
-    v = [d objectForKey:kTouchDurKey] ? [d floatForKey:kTouchDurKey] : 0.30;                gTouchDur = (v >= 0.1 && v <= 1.0) ? v : 0.30;
+    gTouchSize = AACTouchNum(kTouchSizeKey, 40, 20, 100);
+    gTouchBorderW = AACTouchNum(kTouchBorderWKey, 3, 0, 10);
+    gTouchCorner = AACTouchNum(kTouchCornerKey, 20, 0, 50);
+    gTouchDur = AACTouchNum(kTouchDurKey, 0.30, 0.1, 3.0);
+    gTouchAlpha = AACTouchNum(kTouchAlphaKey, 1.0, 0, 1);
+    gTouchLift = AACTouchNum(kTouchLiftKey, 1.5, 1, 5);
     gTouchMorph = [d boolForKey:kTouchMorphKey];
     gTouchComet = [d boolForKey:kTouchCometKey];
+    gTouchTrack = [d boolForKey:kTouchTrackKey];
+    gTouchQuick = [d boolForKey:kTouchQuickKey];
+    gTouchRotate = [d boolForKey:kTouchRotateKey];
     gTouchFill = AACTouchColorGet(kTouchFillKey, AACTouchDefFill());
     gTouchBorder = AACTouchColorGet(kTouchBorderKey, AACTouchDefBorder());
+    gTouchTrackFill = AACTouchColorGet(kTouchTrackFillKey, AACTouchDefTrackFill());
+    gTouchTrackBorder = AACTouchColorGet(kTouchTrackBorderKey, AACTouchDefTrackBorder());
+    gTouchQuickFill = AACTouchColorGet(kTouchQuickFillKey, AACTouchDefQuick());
     gTouchImage = [d boolForKey:kTouchUseImgKey] ? [UIImage imageWithContentsOfFile:AACTouchImagePath()] : nil;
     gTouchMode = 0;
     gTouchStr = nil;
     if (gTouchImage) gTouchMode = 1;
     else if ([d boolForKey:kTouchUseEmojiKey]) { NSString *e = [d stringForKey:kTouchEmojiKey]; gTouchStr = e.length ? e : @"👆"; gTouchMode = 2; }
     else if ([d boolForKey:kTouchUseTextKey]) { NSString *t = [d stringForKey:kTouchTextKey]; if (t.length) { gTouchStr = t; gTouchMode = 3; } }
+    gTouchRippleImg = (gTouchOn && gTouchTrack) ? AACTouchShapeImage(gTouchTrackFill, gTouchTrackBorder, AACTouchContentImage()) : nil;
 }
 
 @interface AACTouchDot : UIView
 @property (nonatomic) CGPoint lastPt;
 @property (nonatomic) CGPoint lastTrailPt;
 @property (nonatomic) CFTimeInterval lastTime;
+@property (nonatomic) CGFloat angle;
 @end
 @implementation AACTouchDot
 - (UIView *)hitTest:(CGPoint)p withEvent:(UIEvent *)e { return nil; }
@@ -7568,14 +8132,249 @@ static AACTouchDot *AACTouchMakeDot(void) {
     return v;
 }
 
+// Nhịp Biến hình kiểu Touch-Viz: khi giữ ngón tay, điểm chạm phập phồng mỗi 0,6 giây
+static void AACTouchWobble(UIView *v) {
+    CFTimeInterval period = 0.6;
+    NSArray *kt = @[@0, @(0.1 / period), @(0.2 / period), @(0.3 / period), @(0.4 / period), @1];
+    CAKeyframeAnimation *sx = [CAKeyframeAnimation animationWithKeyPath:@"transform.scale.x"];
+    sx.values = @[@0, @0, @0.2, @(-0.1), @0, @0];
+    sx.keyTimes = kt;
+    CAKeyframeAnimation *sy = [CAKeyframeAnimation animationWithKeyPath:@"transform.scale.y"];
+    sy.values = @[@0, @0.2, @(-0.1), @(-0.1), @0, @0];
+    sy.keyTimes = kt;
+    CAAnimationGroup *g = [CAAnimationGroup animation];
+    g.animations = @[sx, sy];
+    g.duration = period;
+    g.repeatCount = HUGE_VALF;
+    sx.additive = YES;
+    sy.additive = YES;
+    g.beginTime = CACurrentMediaTime() + period;
+    g.removedOnCompletion = NO;
+    [v.layer addAnimation:g forKey:@"aacWobble"];
+}
+
 static void AACTouchFadeOut(UIView *v) {
+    [v.layer removeAnimationForKey:@"aacWobble"];
+    CGAffineTransform base = v.transform;
+    CGFloat lift = gTouchLift;
     [UIView animateWithDuration:gTouchDur delay:0 options:(UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionBeginFromCurrentState) animations:^{
         v.alpha = 0;
-        v.transform = CGAffineTransformMakeScale(1.5, 1.5);
+        v.transform = CGAffineTransformScale(base, lift, lift);
     } completion:^(BOOL f) { [v removeFromSuperview]; }];
 }
 
+// ---- Đường vuốt nhanh (Quick Path): vệt hình sao chổi, đầu tròn dưới ngón tay, thon dần về đuôi.
+typedef struct { CGPoint p; CFTimeInterval t; } AACQPSample;
+@interface AACQPTrail : NSObject {
+@public
+    AACQPSample *s;
+    NSInteger n, cap;
+    CFTimeInterval sampledAt, tailTime, updatedAt, liftTime, liftSpan, liftDur;
+    BOOL lifted;
+}
+@property (nonatomic, strong) CAShapeLayer *shape;
+@end
+@implementation AACQPTrail
+- (void)dealloc { free(s); }
+- (void)add:(CGPoint)p time:(CFTimeInterval)t {
+    if (n == cap) { cap = cap ? cap * 2 : 32; s = realloc(s, sizeof(AACQPSample) * (size_t)cap); }
+    s[n].p = p; s[n].t = t; n++;
+}
+- (CFTimeInterval)span { return n ? s[n - 1].t - tailTime : 0; }
+- (void)setSpan:(CFTimeInterval)v { if (n) tailTime = s[n - 1].t - v; }
+- (void)dropFirst { if (n > 0) { memmove(s, s + 1, sizeof(AACQPSample) * (size_t)(n - 1)); n--; } }
+@end
+
+static const CFTimeInterval kQPSample = 1.0 / 60.0, kQPInitial = 3.0 / 60.0, kQPRetract = 0.5, kQPLag = 0.15, kQPSlowest = 1.0 / 3.0, kQPRef = 0.3;
+
+static void AACQPPace(double *slowdown, double *scale) {
+    static double paced = -1, sd = 1, sc = 1;
+    double duration = MAX(gTouchDur, 0.1);
+    if (duration != paced) {
+        paced = duration;
+        double settled = kQPRetract * (log(1 / kQPSlowest) + 1 + kQPLag / kQPSlowest);
+        double wanted = settled + MAX(duration - kQPRef, 0), rest = 1 + kQPLag / kQPSlowest, x = 1;
+        for (int i = 0; i < 12; i++) {
+            double tm = x * kQPRetract * (log(x / kQPSlowest) + rest), slope = kQPRetract * (log(x / kQPSlowest) + rest + 1);
+            x = MAX(x - (tm - wanted) / slope, 1);
+        }
+        sd = x; sc = MIN(duration / kQPRef, 1);
+    }
+    *slowdown = sd; *scale = sc;
+}
+static double AACQPEase(double pr) {
+    double t = pr;
+    for (int i = 0; i < 6; i++) {
+        double u = 1 - t, x = 3 * u * u * t * 0.42 + 3 * u * t * t * 0.58 + t * t * t;
+        double sl = 3 * u * u * 0.42 + 6 * u * t * 0.16 + 3 * t * t * 0.42;
+        if (sl < 1e-6) break;
+        t = MIN(MAX(t - (x - pr) / sl, 0), 1);
+    }
+    return 3 * (1 - t) * t * t + t * t * t;
+}
+
+static CGPathRef AACQPOutline(AACQPTrail *tr) {
+    double sd, sc; AACQPPace(&sd, &sc);
+    CGFloat width = gTouchSize / 4;   // nửa bề dày = bán kính × 0,5
+    CFTimeInterval tail = tr->tailTime, span = [tr span];
+    CGFloat wps = width / (CGFloat)(span + kQPSample * sc);
+    NSInteger m = tr->n;
+    CGPoint *c = malloc(sizeof(CGPoint) * (size_t)(m + 2));
+    CGFloat *w = malloc(sizeof(CGFloat) * (size_t)(m + 2));
+    NSInteger k = 0;
+    for (NSInteger i = 0; i < m; i++) {
+        AACQPSample a = tr->s[i];
+        if (a.t <= tail) {
+            if (i + 1 < m && tr->s[i + 1].t > tail) {   // điểm đuôi nằm giữa hai mẫu
+                AACQPSample b = tr->s[i + 1];
+                CGFloat f = (CGFloat)((tail - a.t) / MAX(1e-9, b.t - a.t));
+                c[k] = CGPointMake(a.p.x + (b.p.x - a.p.x) * f, a.p.y + (b.p.y - a.p.y) * f); w[k] = 0; k++;
+            }
+            continue;
+        }
+        CGFloat wi = (CGFloat)MAX(a.t - tail, 0) * wps;
+        if (k && fabs(c[k - 1].x - a.p.x) < 0.01 && fabs(c[k - 1].y - a.p.y) < 0.01) { w[k - 1] = MAX(w[k - 1], wi); continue; }
+        c[k] = a.p; w[k] = wi; k++;
+    }
+    CGMutablePathRef path = CGPathCreateMutable();
+    CGPoint L = CGPointZero, R = CGPointZero;
+    for (NSInteger i = 0; i < k; i++) {
+        CGPoint pv = c[MAX(i - 1, 0)], nx = c[MIN(i + 1, k - 1)];
+        CGFloat len = hypot(nx.x - pv.x, nx.y - pv.y);
+        CGFloat sx = len > 0 ? -(nx.y - pv.y) / len * w[i] : 0, sy = len > 0 ? (nx.x - pv.x) / len * w[i] : 0;
+        CGPoint nl = CGPointMake(c[i].x + sx, c[i].y + sy), nr = CGPointMake(c[i].x - sx, c[i].y - sy);
+        if (i > 0) {
+            CGPoint tri[2][3] = {{L, nl, nr}, {L, nr, R}};
+            for (int q = 0; q < 2; q++) {
+                CGPoint A = tri[q][0], B = tri[q][1], C = tri[q][2];
+                CGFloat area = (B.x - A.x) * (C.y - A.y) - (C.x - A.x) * (B.y - A.y);
+                if (area == 0) continue;
+                CGPathMoveToPoint(path, NULL, A.x, A.y);
+                CGPoint P1 = area > 0 ? B : C, P2 = area > 0 ? C : B;
+                CGPathAddLineToPoint(path, NULL, P1.x, P1.y);
+                CGPathAddLineToPoint(path, NULL, P2.x, P2.y);
+                CGPathCloseSubpath(path);
+            }
+        }
+        L = nl; R = nr;
+    }
+    CGFloat hw = (CGFloat)span * wps;
+    if (hw > 0 && m) {
+        CGPoint h = tr->s[m - 1].p;
+        CGPathAddEllipseInRect(path, NULL, CGRectMake(h.x - hw, h.y - hw, hw * 2, hw * 2));
+    }
+    free(c); free(w);
+    return path;
+}
+
+static void AACQPUpdate(AACQPTrail *tr, CFTimeInterval now) {
+    double sd, sc; AACQPPace(&sd, &sc);
+    double rest = kQPLag * kQPRetract * sc, slow = (kQPLag + kQPSlowest) * kQPRetract * sc, tm = kQPRetract * sc * sd;
+    double el = MAX(now - tr->updatedAt, 0), span = MAX([tr span], 0);
+    tr->updatedAt = MAX(now, tr->updatedAt);
+    if (span > slow) {
+        double until = tm * log((span - rest) / (slow - rest));
+        if (el < until) { span = rest + (span - rest) * exp(-el / tm); el = 0; }
+        else { span = slow; el -= until; }
+    }
+    span = MAX(span - el * kQPSlowest / sd, 0);
+    if (tr->lifted) {
+        double pr = MIN(MAX((now - tr->liftTime) / MAX(1e-6, tr->liftDur), 0), 1);
+        span = MIN(span, tr->liftSpan * (1 - AACQPEase(pr)));
+    }
+    [tr setSpan:span];
+    while (tr->n > 3 && tr->s[2].t <= tr->tailTime) [tr dropFirst];
+    CGPathRef p = span > 0 ? AACQPOutline(tr) : NULL;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    tr.shape.path = p;
+    [CATransaction commit];
+    if (p) CGPathRelease(p);
+}
+
+@interface AACQPDriver : NSObject
+@property (nonatomic, strong) NSMapTable *live;          // UITouch (khóa yếu theo địa chỉ) → AACQPTrail
+@property (nonatomic, strong) NSMutableArray *fading;
+@property (nonatomic, strong) CADisplayLink *link;
+@end
+@implementation AACQPDriver
++ (instancetype)shared {
+    static AACQPDriver *d; static dispatch_once_t once;
+    dispatch_once(&once, ^{ d = [AACQPDriver new]; d.live = [NSMapTable strongToStrongObjectsMapTable]; d.fading = [NSMutableArray array]; });
+    return d;
+}
+- (void)start {
+    if (!self.link) {
+        self.link = [CADisplayLink displayLinkWithTarget:self selector:@selector(tick:)];
+        [self.link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+    }
+    self.link.paused = NO;
+}
+- (void)tick:(CADisplayLink *)l {
+    CFTimeInterval now = CACurrentMediaTime();
+    BOOL moving = NO;
+    for (AACQPTrail *t in self.live.objectEnumerator.allObjects) { AACQPUpdate(t, now); moving = moving || [t span] > 0; }
+    for (AACQPTrail *t in [self.fading copy]) {
+        AACQPUpdate(t, now);
+        if (now >= t->liftTime + t->liftDur || [t span] <= 0) { [t.shape removeFromSuperlayer]; [self.fading removeObject:t]; }
+    }
+    if (!moving && !self.fading.count) l.paused = YES;
+}
+- (void)began:(NSValue *)k at:(CGPoint)p in:(UIWindow *)win {
+    AACQPTrail *old = [self.live objectForKey:k];
+    [old.shape removeFromSuperlayer];
+    double sd, sc; AACQPPace(&sd, &sc);
+    AACQPTrail *t = [AACQPTrail new];
+    CFTimeInterval now = CACurrentMediaTime();
+    [t add:p time:now];
+    t->sampledAt = now; t->updatedAt = now; t->tailTime = now - kQPInitial * sc;
+    t.shape = [CAShapeLayer layer];
+    CGFloat a = CGColorGetAlpha(gTouchQuickFill.CGColor) * gTouchAlpha;
+    t.shape.fillColor = [gTouchQuickFill colorWithAlphaComponent:1].CGColor;
+    t.shape.opacity = (float)a;
+    t.shape.zPosition = 99998;
+    t.shape.actions = @{ @"path": NSNull.null, @"opacity": NSNull.null };
+    [win.layer addSublayer:t.shape];
+    [self.live setObject:t forKey:k];
+    AACQPUpdate(t, now);
+    [self start];
+}
+- (void)moved:(NSValue *)k through:(NSArray<NSValue *> *)pts {
+    AACQPTrail *t = [self.live objectForKey:k];
+    if (!t || !pts.count) return;
+    CFTimeInterval step = kQPSample / pts.count;
+    for (NSValue *v in pts) [t add:v.CGPointValue time:t->s[t->n - 1].t + step];
+    t->sampledAt = CACurrentMediaTime();
+    AACQPUpdate(t, CACurrentMediaTime());
+    [self start];
+}
+- (void)ended:(NSValue *)k at:(CGPoint)p {
+    AACQPTrail *t = [self.live objectForKey:k];
+    if (!t) return;
+    [self moved:k through:@[[NSValue valueWithCGPoint:p]]];
+    [self.live removeObjectForKey:k];
+    CFTimeInterval d = gTouchDur;
+    CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
+    fade.fromValue = @(t.shape.opacity);
+    fade.toValue = @0;
+    fade.duration = d;
+    fade.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseIn];
+    t.shape.opacity = 0;
+    [t.shape addAnimation:fade forKey:@"fade"];
+    t->lifted = YES; t->liftTime = CACurrentMediaTime(); t->liftSpan = [t span]; t->liftDur = d;
+    [self.fading addObject:t];
+    [self start];
+}
+- (void)clear {
+    for (AACQPTrail *t in self.live.objectEnumerator.allObjects) [t.shape removeFromSuperlayer];
+    for (AACQPTrail *t in self.fading) [t.shape removeFromSuperlayer];
+    [self.live removeAllObjects];
+    [self.fading removeAllObjects];
+}
+@end
+
 static void AACTouchClearAll(void) {
+    [[AACQPDriver shared] clear];
     if (!gTouchViews.count) return;
     for (UIView *v in gTouchViews.objectEnumerator.allObjects) AACTouchFadeOut(v);
     [gTouchViews removeAllObjects];
@@ -7595,11 +8394,12 @@ static void AACTouchTrail(AACTouchDot *v, CGPoint p) {
         dot = [v snapshotViewAfterScreenUpdates:NO];
         if (!dot) return;
         dot.transform = CGAffineTransformMakeScale(0.62, 0.62);
-        dot.alpha = 0.7;
+        dot.alpha = 0.7 * gTouchAlpha;
     } else {
         dot = [[UIView alloc] initWithFrame:CGRectMake(0, 0, ts, ts)];
         dot.layer.cornerRadius = MIN(gTouchCorner * 0.62, ts / 2);
         dot.backgroundColor = gTouchFill;
+        dot.alpha = gTouchAlpha;
     }
     dot.userInteractionEnabled = NO;
     dot.center = p;
@@ -7610,6 +8410,28 @@ static void AACTouchTrail(AACTouchDot *v, CGPoint p) {
         dot.alpha = 0;
         dot.transform = CGAffineTransformMakeScale(0.15, 0.15);
     } completion:^(BOOL f) { [dot removeFromSuperview]; if (gTouchTrail) gTouchTrail--; }];
+}
+
+// Theo vệt (Tracking) kiểu Touch-Viz: mỗi lần ngón tay di chuyển để lại một bản sao màu theo vệt, thu nhỏ và mờ dần.
+static void AACTouchRipple(AACTouchDot *v, CGPoint p) {
+    if (!gTouchRippleImg || gTouchRipples > 160) return;
+    UIView *sup = v.superview;
+    if (!sup) return;
+    UIImageView *rv = [[UIImageView alloc] initWithImage:gTouchRippleImg];
+    rv.userInteractionEnabled = NO;
+    rv.center = p;
+    rv.alpha = gTouchAlpha;
+    rv.layer.zPosition = 99999;
+    if (gTouchRotate) rv.transform = CGAffineTransformMakeRotation(v.angle);
+    objc_setAssociatedObject(rv.image, kNoTouch, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [sup insertSubview:rv belowSubview:v];
+    gTouchRipples++;
+    CGFloat w = MAX(2, rv.bounds.size.width), k = 2.0 / w;
+    CGAffineTransform t = CGAffineTransformScale(rv.transform, k, k);
+    [UIView animateWithDuration:gTouchDur * 0.667 delay:0 options:UIViewAnimationOptionCurveEaseIn animations:^{
+        rv.alpha = 0;
+        rv.transform = t;
+    } completion:^(BOOL f) { [rv removeFromSuperview]; if (gTouchRipples) gTouchRipples--; }];
 }
 
 // Co giãn: kéo dài theo hướng vuốt rồi bật lại.
@@ -7625,8 +8447,9 @@ static void AACTouchMorph(AACTouchDot *v, CGPoint p, CFTimeInterval now) {
     [CATransaction setDisableActions:YES];
     v.transform = t;
     [CATransaction commit];
+    CGAffineTransform rest = gTouchRotate ? CGAffineTransformMakeRotation(v.angle) : CGAffineTransformIdentity;
     [UIView animateWithDuration:0.38 delay:0 usingSpringWithDamping:0.5 initialSpringVelocity:0.8 options:UIViewAnimationOptionAllowUserInteraction animations:^{
-        v.transform = CGAffineTransformIdentity;
+        v.transform = rest;
     } completion:nil];
 }
 
@@ -7639,6 +8462,7 @@ static void AACTouchHandle(UIWindow *win, UIEvent *ev) {
     }
     if (!gTouchViews) gTouchViews = [NSMapTable strongToStrongObjectsMapTable];
     CFTimeInterval now = CACurrentMediaTime();
+    AACQPDriver *qp = gTouchQuick ? [AACQPDriver shared] : nil;
     for (UITouch *t in ev.allTouches) {
         if (t.window != win) continue;
         NSValue *k = [NSValue valueWithNonretainedObject:t];
@@ -7650,32 +8474,51 @@ static void AACTouchHandle(UIWindow *win, UIEvent *ev) {
                 if (gTouchViews.count > 12) AACTouchClearAll();
                 v = AACTouchMakeDot();
                 v.center = p;
-                v.lastPt = p; v.lastTrailPt = p; v.lastTime = now;
+                v.lastPt = p; v.lastTrailPt = p; v.lastTime = now; v.angle = 0;
                 [win addSubview:v];
                 [gTouchViews setObject:v forKey:k];
                 v.alpha = 0;
                 v.transform = CGAffineTransformMakeScale(0.6, 0.6);
+                CGFloat a = gTouchAlpha;
                 [UIView animateWithDuration:0.22 delay:0 usingSpringWithDamping:0.6 initialSpringVelocity:0.8 options:UIViewAnimationOptionAllowUserInteraction animations:^{
-                    v.alpha = 1;
+                    v.alpha = a;
                     v.transform = CGAffineTransformIdentity;
                 } completion:nil];
+                if (gTouchMorph) AACTouchWobble(v);
+                [qp began:k at:p in:win];
                 break;
             }
             case UITouchPhaseMoved: {
                 if (!v) break;
                 if (v.superview != win) [win addSubview:v];
                 else [win bringSubviewToFront:v];
+                BOOL far = hypot(p.x - v.lastPt.x, p.y - v.lastPt.y) > 1;
+                if (gTouchRotate && far) v.angle = atan2(p.y - v.lastPt.y, p.x - v.lastPt.x) + M_PI_2;
                 [CATransaction begin];
                 [CATransaction setDisableActions:YES];
                 v.center = p;
+                if (gTouchRotate && !(gTouchMorph && gTouchMode == 0)) v.transform = CGAffineTransformMakeRotation(v.angle);
                 [CATransaction commit];
+                if (gTouchTrack && far) AACTouchRipple(v, v.lastPt);
                 if (gTouchComet) AACTouchTrail(v, p);
                 if (gTouchMorph && gTouchMode == 0) AACTouchMorph(v, p, now);
+                if (qp) {
+                    NSMutableArray *pts = [NSMutableArray array];
+                    for (UITouch *ct in [ev coalescedTouchesForTouch:t] ?: @[])
+                        if (ct.timestamp < t.timestamp) [pts addObject:[NSValue valueWithCGPoint:[ct locationInView:win]]];
+                    [pts addObject:[NSValue valueWithCGPoint:p]];
+                    [qp moved:k through:pts];
+                }
                 v.lastPt = p; v.lastTime = now;
+                break;
+            }
+            case UITouchPhaseStationary: {
+                if (qp) [qp moved:k through:@[[NSValue valueWithCGPoint:p]]];
                 break;
             }
             case UITouchPhaseEnded:
             case UITouchPhaseCancelled: {
+                [qp ended:k at:p];
                 if (!v) break;
                 AACTouchFadeOut(v);
                 [gTouchViews removeObjectForKey:k];
@@ -7843,7 +8686,12 @@ static UIView *AACColorWell(UIColor *c) {
     return v;
 }
 
-static UIImage *AACRowIcon(NSString *sym, UIColor *tint) {
+static UIImage *AACRowIconKeep(NSString *sym, UIColor *tint, BOOL keepTint) {
+    if (!AACIconStyleIOS()) {   // Icon màu: Phosphor đặc, màu ngẫu nhiên theo tên (giữ màu riêng nếu có)
+        NSString *ph = AACPhosphorFor(sym);
+        UIImage *pi = ph ? AACPhosphorImage(ph, 26, 23, keepTint ? tint : AACIconRandomColor(sym)) : nil;
+        if (pi) return pi;
+    }
     UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:17 weight:UIImageSymbolWeightRegular];
     UIImage *img = [UIImage systemImageNamed:sym withConfiguration:cfg] ?: [UIImage systemImageNamed:@"circle" withConfiguration:cfg];
     img = [img imageWithTintColor:tint renderingMode:UIImageRenderingModeAlwaysOriginal];
@@ -7854,11 +8702,14 @@ static UIImage *AACRowIcon(NSString *sym, UIColor *tint) {
         [img drawInRect:CGRectMake((26 - s.width) / 2, (26 - s.height) / 2, s.width, s.height)];
     }];
 }
+static UIImage *AACRowIcon(NSString *sym, UIColor *tint) {
+    return AACRowIconKeep(sym, tint, tint == UIColor.systemRedColor);
+}
 
 // Biểu tượng giữ đúng màu đã chọn (màu nhấn không tô đè lên).
 static UIImage *AACRowIconFixed(NSString *sym, UIColor *tint) {
     gTintBypass = YES;
-    UIImage *im = AACRowIcon(sym, tint);
+    UIImage *im = AACRowIconKeep(sym, tint, YES);
     UIImage *o = [im imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
     gTintBypass = NO;
     if (o) objc_setAssociatedObject(o, kNoTouch, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -7866,7 +8717,7 @@ static UIImage *AACRowIconFixed(NSString *sym, UIColor *tint) {
 }
 
 @interface AACTouchVC : AACBaseTableVC <UIColorPickerViewControllerDelegate, UIImagePickerControllerDelegate, UINavigationControllerDelegate>
-@property (nonatomic) NSInteger aacColorTarget;   // 1 màu cảm ứng · 2 màu viền
+@property (nonatomic) NSInteger aacColorTarget;   // 1 màu cảm ứng · 2 màu viền · 3/4 màu theo vệt · 5 màu đường vuốt
 @end
 
 @implementation AACTouchVC
@@ -7885,21 +8736,54 @@ static UIImage *AACRowIconFixed(NSString *sym, UIColor *tint) {
     [self.tableView reloadData];
 }
 
-// 0 bật/ghi màn hình · 1 hiệu ứng · 2 màu · 3 hình ảnh · 4 emoji & văn bản · 5–8 thanh trượt · 9 khôi phục
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return 10; }
-- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s { return (s <= 3) ? 2 : (s == 4 ? 4 : 1); }
+// Mã mục: 0 chung · 1 màu · 2 tinh chỉnh · 3 hiệu ứng · 4 theo vệt · 5 đường vuốt nhanh · 6 hình ảnh · 7 emoji & văn bản
+//         8 tuỳ chọn hình ảnh · 9 khôi phục. Mục 4, 5, 8 chỉ hiện khi hiệu ứng tương ứng đang bật (giống Touch-Viz).
+- (NSArray<NSNumber *> *)aacSecs {
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    NSMutableArray *a = [@[@0, @1, @2, @3] mutableCopy];
+    if ([d boolForKey:kTouchTrackKey]) [a addObject:@4];
+    if ([d boolForKey:kTouchQuickKey]) [a addObject:@5];
+    [a addObjectsFromArray:@[@6, @7]];
+    if ([d boolForKey:kTouchUseImgKey] || [d boolForKey:kTouchUseEmojiKey] || [d boolForKey:kTouchUseTextKey]) [a addObject:@8];
+    [a addObject:@9];
+    return a;
+}
+- (NSInteger)aacSec:(NSInteger)s { NSArray *a = [self aacSecs]; return s < (NSInteger)a.count ? [a[s] integerValue] : 9; }
+- (NSInteger)aacIndexOf:(NSInteger)sid { NSUInteger i = [[self aacSecs] indexOfObject:@(sid)]; return i == NSNotFound ? -1 : (NSInteger)i; }
+- (BOOL)aacHasImage { return [NSFileManager.defaultManager fileExistsAtPath:AACTouchImagePath()]; }
+
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return (NSInteger)[self aacSecs].count; }
+- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s {
+    switch ([self aacSec:s]) {
+        case 0: case 1: case 5: case 8: return 2;
+        case 2: return 6;
+        case 3: return 4;
+        case 4: return 3;
+        case 6: return [self aacHasImage] ? 3 : 2;
+        case 7: return 4;
+        default: return 1;
+    }
+}
 
 - (NSString *)tableView:(UITableView *)tv titleForHeaderInSection:(NSInteger)s {
-    switch (s) {
-        case 1: return AACL(@"Hiệu ứng");
-        case 3: return AACL(@"Hình ảnh");
-        case 4: return AACL(@"Emoji & văn bản");
-        case 5: return AACL(@"Thời gian hoạt ảnh");
-        case 6: return AACL(@"Kích thước cảm ứng");
-        case 7: return AACL(@"Bán kính góc");
-        case 8: return AACL(@"Độ rộng viền");
+    switch ([self aacSec:s]) {
+        case 1: return AACL(@"Màu sắc");
+        case 2: return AACL(@"Tinh chỉnh");
+        case 3: return AACL(@"Hiệu ứng");
+        case 4: return AACL(@"Hiệu ứng theo vệt");
+        case 5: return AACL(@"Đường vuốt nhanh");
+        case 6: return AACL(@"Hình ảnh");
+        case 7: return AACL(@"Emoji & văn bản");
+        case 8: return AACL(@"Tuỳ chọn hình ảnh");
         default: return nil;
     }
+}
+
+- (NSString *)tableView:(UITableView *)tv titleForFooterInSection:(NSInteger)s {
+    NSInteger id_ = [self aacSec:s];
+    if (id_ == 2) return AACL(@"Dấu chấm trên thước là giá trị mặc định: kéo qua sẽ rung nhẹ, đến gần sẽ tự hút vào. Chạm hai lần vào thước để về mặc định.");
+    if (id_ == 9) return AACL(@"Một số hiệu ứng viết lại theo Touch-Viz của OwnGoal Studio (giấy phép MIT), dựa trên LNTouchVisualizer của @LeoNatan (giấy phép MIT).");
+    return nil;
 }
 
 - (UITableViewCell *)aacSwitchCell:(NSString *)title sub:(NSString *)sub icon:(NSString *)icon key:(NSString *)key {
@@ -7917,134 +8801,206 @@ static UIImage *AACRowIconFixed(NSString *sym, UIColor *tint) {
     return c;
 }
 
-- (UITableViewCell *)aacSliderCell:(NSString *)key min:(float)mn max:(float)mx def:(float)def fmt:(NSString *)fmt {
+// Một ô thước chỉnh: giá trị lưu = giá trị hiển thị × mul
+- (UITableViewCell *)aacRulerCell:(NSString *)title key:(NSString *)key min:(CGFloat)mn max:(CGFloat)mx step:(CGFloat)st def:(CGFloat)def
+                              mul:(CGFloat)mul fmt:(NSString *)fmt {
     UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
     c.tag = 9001;
     c.selectionStyle = UITableViewCellSelectionStyleNone;
     NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
-    float cur = [d objectForKey:key] ? [d floatForKey:key] : def;
-    if (cur < mn || cur > mx) cur = def;
-    UISlider *sl = [UISlider new];
-    sl.translatesAutoresizingMaskIntoConstraints = NO;
-    sl.minimumValue = mn;
-    sl.maximumValue = mx;
-    sl.value = cur;
-    sl.minimumTrackTintColor = AACLavender();
-    UILabel *val = [UILabel new];
-    val.translatesAutoresizingMaskIntoConstraints = NO;
-    val.font = AACRoundedFont(15, UIFontWeightSemibold);
-    val.textColor = UIColor.secondaryLabelColor;
-    val.textAlignment = NSTextAlignmentRight;
-    val.text = [NSString stringWithFormat:fmt, cur];
-    objc_setAssociatedObject(sl, kAACSlKey, key, OBJC_ASSOCIATION_COPY_NONATOMIC);
-    objc_setAssociatedObject(sl, kAACSlFmt, fmt, OBJC_ASSOCIATION_COPY_NONATOMIC);
-    objc_setAssociatedObject(sl, kAACSlLabel, val, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    [sl addTarget:self action:@selector(aacSlid:) forControlEvents:UIControlEventValueChanged];
-    UIView *cv = c.contentView;
-    [cv addSubview:sl];
-    [cv addSubview:val];
-    UILayoutGuide *g = cv.layoutMarginsGuide;
-    [NSLayoutConstraint activateConstraints:@[
-        [sl.leadingAnchor constraintEqualToAnchor:g.leadingAnchor],
-        [sl.topAnchor constraintEqualToAnchor:cv.topAnchor constant:8],
-        [sl.bottomAnchor constraintEqualToAnchor:cv.bottomAnchor constant:-8],
-        [sl.heightAnchor constraintEqualToConstant:36],
-        [val.leadingAnchor constraintEqualToAnchor:sl.trailingAnchor constant:12],
-        [val.trailingAnchor constraintEqualToAnchor:g.trailingAnchor],
-        [val.centerYAnchor constraintEqualToAnchor:sl.centerYAnchor],
-        [val.widthAnchor constraintEqualToConstant:44],
-    ]];
+    CGFloat cur = [d objectForKey:key] ? [d doubleForKey:key] / mul : def;
+    if (cur < mn - 1e-6 || cur > mx + 1e-6) cur = def;
+    NSString *f = [fmt copy];
+    AACRulerRow *row = [[AACRulerRow alloc] initWithTitle:title min:mn max:mx step:st def:def value:cur
+                                                   format:^NSString *(CGFloat v) { return [NSString stringWithFormat:f, v]; }];
+    objc_setAssociatedObject(row.ruler, kAACSlKey, key, OBJC_ASSOCIATION_COPY_NONATOMIC);
+    objc_setAssociatedObject(row.ruler, kAACSlFmt, @(mul), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [row.ruler addTarget:self action:@selector(aacRuled:) forControlEvents:UIControlEventValueChanged];
+    AACRulerInCell(c, row);
+    return c;
+}
+
+- (UITableViewCell *)aacColorCell:(NSString *)title icon:(NSString *)icon color:(UIColor *)col {
+    UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+    c.imageView.image = AACRowIcon(icon, AACLavender());
+    c.textLabel.text = title;
+    c.accessoryView = AACColorWell(col);
+    return c;
+}
+
+- (UITableViewCell *)aacActionCell:(NSString *)title icon:(NSString *)icon red:(BOOL)red {
+    UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+    UIColor *col = red ? UIColor.systemRedColor : AACLavender();
+    c.imageView.image = AACRowIcon(icon, red ? UIColor.systemRedColor : AACLavender());
+    c.textLabel.text = title;
+    c.textLabel.textColor = col;
     return c;
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
-    NSInteger s = ip.section, r = ip.row;
-    if (s == 0) {
-        return r == 0 ? [self aacSwitchCell:AACL(@"Bật") sub:nil icon:@"power" key:kTouchOnKey]
-                      : [self aacSwitchCell:AACL(@"Hiển thị chế độ ghi màn hình") sub:AACL(@"Hiển thị báo cảm ứng trong quá trình ghi màn hình") icon:@"record.circle" key:kTouchRecKey];
-    }
-    if (s == 1) {
-        return r == 0 ? [self aacSwitchCell:AACL(@"Biến hình") sub:AACL(@"Điểm chạm co giãn theo ngón tay và nảy trở lại") icon:@"drop" key:kTouchMorphKey]
-                      : [self aacSwitchCell:AACL(@"Sao chổi") sub:AACL(@"Để lại vệt mờ dần sau ngón tay như sao băng") icon:@"sparkles" key:kTouchCometKey];
-    }
-    if (s == 3 && r == 0) {
-        return [self aacSwitchCell:AACL(@"Dùng hình ảnh") sub:AACL(@"Hiển thị hình ảnh của bạn thay cho điểm chạm. Biến hình không áp dụng cho hình ảnh") icon:@"photo" key:kTouchUseImgKey];
-    }
-    if (s == 4 && r == 0) return [self aacSwitchCell:AACL(@"Dùng emoji") sub:AACL(@"Hiển thị emoji thay cho điểm chạm") icon:@"face.smiling" key:kTouchUseEmojiKey];
-    if (s == 4 && r == 2) return [self aacSwitchCell:AACL(@"Dùng văn bản") sub:AACL(@"Hiển thị chữ bạn nhập thay cho điểm chạm. Màu chữ theo Màu cảm ứng") icon:@"textformat" key:kTouchUseTextKey];
-    if (s == 5) return [self aacSliderCell:kTouchDurKey min:0.1 max:1.0 def:0.30 fmt:@"%.2f"];
-    if (s == 6) return [self aacSliderCell:kTouchSizeKey min:20 max:100 def:40 fmt:@"%.0f"];
-    if (s == 7) return [self aacSliderCell:kTouchCornerKey min:0 max:50 def:20 fmt:@"%.0f"];
-    if (s == 8) return [self aacSliderCell:kTouchBorderWKey min:0 max:10 def:3 fmt:@"%.0f"];
-    UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
-    if (s == 2) {
-        c.imageView.image = AACRowIcon(r == 0 ? @"hand.point.up.left" : @"circle", AACLavender());
-        c.textLabel.text = r == 0 ? AACL(@"Màu cảm ứng") : AACL(@"Màu viền");
-        c.accessoryView = AACColorWell(r == 0 ? AACTouchColorGet(kTouchFillKey, AACTouchDefFill()) : AACTouchColorGet(kTouchBorderKey, AACTouchDefBorder()));
-    } else if (s == 4) {
-        NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
-        if (r == 1) {
-            c.imageView.image = AACRowIcon(@"square.grid.2x2", AACLavender());
-            c.textLabel.text = AACL(@"Chọn emoji");
-            NSString *e = [d stringForKey:kTouchEmojiKey];
-            c.accessoryView = AACChevronAccessory(e.length ? e : @"👆");
-        } else {
-            c.imageView.image = AACRowIcon(@"character.cursor.ibeam", AACLavender());
-            c.textLabel.text = AACL(@"Nhập văn bản");
-            NSString *t = [d stringForKey:kTouchTextKey];
-            c.accessoryView = AACChevronAccessory(t.length ? t : AACL(@"Chưa có"));
+    NSInteger s = [self aacSec:ip.section], r = ip.row;
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    switch (s) {
+        case 0:
+            return r == 0 ? [self aacSwitchCell:AACL(@"Bật") sub:nil icon:@"power" key:kTouchOnKey]
+                          : [self aacSwitchCell:AACL(@"Hiển thị chế độ ghi màn hình") sub:AACL(@"Hiển thị báo cảm ứng trong quá trình ghi màn hình") icon:@"record.circle" key:kTouchRecKey];
+        case 1:
+            return r == 0 ? [self aacColorCell:AACL(@"Màu cảm ứng") icon:@"hand.point.up.left" color:AACTouchColorGet(kTouchFillKey, AACTouchDefFill())]
+                          : [self aacColorCell:AACL(@"Màu viền") icon:@"circle" color:AACTouchColorGet(kTouchBorderKey, AACTouchDefBorder())];
+        case 2:
+            switch (r) {
+                case 0: return [self aacRulerCell:AACL(@"Độ mờ") key:kTouchAlphaKey min:0 max:100 step:1 def:100 mul:0.01 fmt:@"%.0f%%"];
+                case 1: return [self aacRulerCell:AACL(@"Kích thước cảm ứng") key:kTouchSizeKey min:20 max:100 step:1 def:40 mul:1 fmt:@"%.0f pt"];
+                case 2: return [self aacRulerCell:AACL(@"Độ rộng viền") key:kTouchBorderWKey min:0 max:10 step:0.1 def:3 mul:1 fmt:@"%.1f pt"];
+                case 3: return [self aacRulerCell:AACL(@"Bán kính góc") key:kTouchCornerKey min:0 max:50 step:1 def:20 mul:1 fmt:@"%.0f pt"];
+                case 4: return [self aacRulerCell:AACL(@"Thời gian hoạt ảnh") key:kTouchDurKey min:0.1 max:3 step:0.05 def:0.30 mul:1 fmt:@"%.2f s"];
+                default: return [self aacRulerCell:AACL(@"Tỉ lệ khi nhấc tay") key:kTouchLiftKey min:1 max:5 step:0.1 def:1.5 mul:1 fmt:@"%.1f x"];
+            }
+        case 3:
+            switch (r) {
+                case 0: return [self aacSwitchCell:AACL(@"Theo vệt") sub:AACL(@"Để lại các bản sao thu nhỏ dần dọc đường ngón tay đi qua") icon:@"circle.hexagonpath" key:kTouchTrackKey];
+                case 1: return [self aacSwitchCell:AACL(@"Đường vuốt nhanh") sub:AACL(@"Vẽ vệt liền hình sao chổi, thon dần sau ngón tay") icon:@"scribble.variable" key:kTouchQuickKey];
+                case 2: return [self aacSwitchCell:AACL(@"Biến hình") sub:AACL(@"Điểm chạm co giãn theo ngón tay, nảy trở lại và phập phồng khi giữ") icon:@"drop" key:kTouchMorphKey];
+                default: return [self aacSwitchCell:AACL(@"Sao chổi") sub:AACL(@"Để lại vệt mờ dần sau ngón tay như sao băng") icon:@"sparkles" key:kTouchCometKey];
+            }
+        case 4:
+            if (r == 0) return [self aacColorCell:AACL(@"Màu tô") icon:@"paintpalette" color:AACTouchColorGet(kTouchTrackFillKey, AACTouchDefTrackFill())];
+            if (r == 1) return [self aacColorCell:AACL(@"Màu viền") icon:@"circle" color:AACTouchColorGet(kTouchTrackBorderKey, AACTouchDefTrackBorder())];
+            return [self aacActionCell:AACL(@"Dùng màu gợi ý") icon:@"doc.on.doc" red:NO];
+        case 5:
+            if (r == 0) return [self aacColorCell:AACL(@"Màu tô") icon:@"paintpalette" color:AACTouchColorGet(kTouchQuickFillKey, AACTouchDefQuick())];
+            return [self aacActionCell:AACL(@"Dùng màu gợi ý") icon:@"doc.on.doc" red:NO];
+        case 6: {
+            if (r == 0) return [self aacSwitchCell:AACL(@"Dùng hình ảnh") sub:AACL(@"Hiển thị hình ảnh của bạn thay cho điểm chạm. Biến hình không áp dụng cho hình ảnh") icon:@"photo" key:kTouchUseImgKey];
+            if (r == 2) return [self aacActionCell:AACL(@"Xoá hình ảnh") icon:@"trash" red:YES];
+            UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+            c.imageView.image = AACRowIcon(@"photo.on.rectangle", AACLavender());
+            UIImage *cur = [self aacHasImage] ? [UIImage imageWithContentsOfFile:AACTouchImagePath()] : nil;
+            c.textLabel.text = cur ? AACL(@"Thay đổi hình ảnh") : AACL(@"Chọn hình ảnh");
+            if (cur) {
+                UIImageView *iv = [[UIImageView alloc] initWithFrame:CGRectMake(0, 0, 30, 30)];
+                iv.image = cur;
+                iv.contentMode = UIViewContentModeScaleAspectFit;
+                c.accessoryView = iv;
+            } else {
+                UIImageView *iv = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"plus.circle"]];
+                iv.tintColor = UIColor.tertiaryLabelColor;
+                c.accessoryView = iv;
+            }
+            return c;
         }
-    } else if (s == 3) {
-        c.imageView.image = AACRowIcon(@"photo.on.rectangle", AACLavender());
-        c.textLabel.text = AACL(@"Chọn hình ảnh");
-        UIImage *cur = [NSFileManager.defaultManager fileExistsAtPath:AACTouchImagePath()] ? [UIImage imageWithContentsOfFile:AACTouchImagePath()] : nil;
-        if (cur) {
-            UIImageView *iv = [[UIImageView alloc] initWithFrame:CGRectMake(0, 0, 30, 30)];
-            iv.image = cur;
-            iv.contentMode = UIViewContentModeScaleAspectFit;
-            c.accessoryView = iv;
-        } else {
-            UIImageView *iv = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"plus.circle"]];
-            iv.tintColor = UIColor.tertiaryLabelColor;
-            c.accessoryView = iv;
+        case 7: {
+            if (r == 0) return [self aacSwitchCell:AACL(@"Dùng emoji") sub:AACL(@"Hiển thị emoji thay cho điểm chạm") icon:@"face.smiling" key:kTouchUseEmojiKey];
+            if (r == 2) return [self aacSwitchCell:AACL(@"Dùng văn bản") sub:AACL(@"Hiển thị chữ bạn nhập thay cho điểm chạm. Màu chữ theo Màu cảm ứng") icon:@"textformat" key:kTouchUseTextKey];
+            UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+            if (r == 1) {
+                c.imageView.image = AACRowIcon(@"square.grid.2x2", AACLavender());
+                c.textLabel.text = AACL(@"Chọn emoji");
+                NSString *e = [d stringForKey:kTouchEmojiKey];
+                c.accessoryView = AACChevronAccessory(e.length ? e : @"👆");
+            } else {
+                c.imageView.image = AACRowIcon(@"character.cursor.ibeam", AACLavender());
+                c.textLabel.text = AACL(@"Nhập văn bản");
+                NSString *t = [d stringForKey:kTouchTextKey];
+                c.accessoryView = AACChevronAccessory(t.length ? t : AACL(@"Chưa có"));
+            }
+            return c;
         }
-    } else {
-        c.imageView.image = AACRowIcon(@"trash", UIColor.systemRedColor);
-        c.textLabel.text = AACL(@"Khôi phục cài đặt về mặc định");
-        c.textLabel.textColor = UIColor.systemRedColor;
+        case 8:
+            if (r == 0) return [self aacSwitchCell:AACL(@"Tự động xoay") sub:AACL(@"Tự xoay hình ảnh theo hướng ngón tay di chuyển") icon:@"arrow.triangle.2.circlepath" key:kTouchRotateKey];
+            return [self aacActionCell:AACL(@"Dùng màu trong suốt") icon:@"circle.dashed" red:NO];
+        default: {
+            UITableViewCell *c = [self aacActionCell:AACL(@"Khôi phục cài đặt về mặc định") icon:@"trash" red:YES];
+            return c;
+        }
     }
-    return c;
+}
+
+- (void)aacPickColor:(NSInteger)target current:(UIColor *)cur {
+    self.aacColorTarget = target;
+    UIColorPickerViewController *p = [UIColorPickerViewController new];
+    p.delegate = self;
+    p.supportsAlpha = YES;
+    p.selectedColor = cur;
+    [self presentViewController:p animated:YES completion:nil];
+}
+
+- (void)aacDone {
+    AACTouchReload();
+    [[UINotificationFeedbackGenerator new] notificationOccurred:UINotificationFeedbackTypeSuccess];
+    [self.tableView reloadData];
+}
+
+// Màu trung bình của ảnh (cho "Dùng màu gợi ý" của Đường vuốt nhanh khi đang dùng hình ảnh)
+static UIColor *AACAverageColor(UIImage *img) {
+    if (!img) return nil;
+    uint8_t px[4] = {0};
+    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+    CGContextRef ctx = CGBitmapContextCreate(px, 1, 1, 8, 4, cs, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+    CGColorSpaceRelease(cs);
+    if (!ctx) return nil;
+    CGContextSetInterpolationQuality(ctx, kCGInterpolationMedium);
+    UIGraphicsPushContext(ctx);
+    [img drawInRect:CGRectMake(0, 0, 1, 1)];
+    UIGraphicsPopContext();
+    CGContextRelease(ctx);
+    if (px[3] == 0) return nil;
+    CGFloat a = px[3] / 255.0;
+    return [UIColor colorWithRed:px[0] / 255.0 / a green:px[1] / 255.0 / a blue:px[2] / 255.0 / a alpha:a];
 }
 
 - (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
     [tv deselectRowAtIndexPath:ip animated:YES];
-    NSInteger s = ip.section, r = ip.row;
-    if (s == 2) {
-        self.aacColorTarget = r == 0 ? 1 : 2;
-        UIColorPickerViewController *p = [UIColorPickerViewController new];
-        p.delegate = self;
-        p.supportsAlpha = YES;
-        p.selectedColor = r == 0 ? AACTouchColorGet(kTouchFillKey, AACTouchDefFill()) : AACTouchColorGet(kTouchBorderKey, AACTouchDefBorder());
-        [self presentViewController:p animated:YES completion:nil];
-    } else if (s == 3 && r == 1) {
+    NSInteger s = [self aacSec:ip.section], r = ip.row;
+    UIColor *fill = AACTouchColorGet(kTouchFillKey, AACTouchDefFill()), *border = AACTouchColorGet(kTouchBorderKey, AACTouchDefBorder());
+    if (s == 1) {
+        [self aacPickColor:(r == 0 ? 1 : 2) current:(r == 0 ? fill : border)];
+    } else if (s == 4) {
+        if (r == 0) [self aacPickColor:3 current:AACTouchColorGet(kTouchTrackFillKey, AACTouchDefTrackFill())];
+        else if (r == 1) [self aacPickColor:4 current:AACTouchColorGet(kTouchTrackBorderKey, AACTouchDefTrackBorder())];
+        else {
+            AACTouchColorSet(kTouchTrackFillKey, AACTouchFade(fill, 0.4));
+            AACTouchColorSet(kTouchTrackBorderKey, AACTouchFade(border, 0.4));
+            [self aacDone];
+        }
+    } else if (s == 5) {
+        if (r == 0) [self aacPickColor:5 current:AACTouchColorGet(kTouchQuickFillKey, AACTouchDefQuick())];
+        else {
+            UIImage *img = [NSUserDefaults.standardUserDefaults boolForKey:kTouchUseImgKey] && [self aacHasImage] ? [UIImage imageWithContentsOfFile:AACTouchImagePath()] : nil;
+            UIColor *avg = img ? AACAverageColor(img) : nil;
+            AACTouchColorSet(kTouchQuickFillKey, avg ?: fill);
+            [self aacDone];
+        }
+    } else if (s == 6 && r == 1) {
         if (![UIImagePickerController isSourceTypeAvailable:UIImagePickerControllerSourceTypePhotoLibrary]) return;
         UIImagePickerController *p = [UIImagePickerController new];
         p.sourceType = UIImagePickerControllerSourceTypePhotoLibrary;
         p.delegate = self;
         [self presentViewController:p animated:YES completion:nil];
-    } else if (s == 4 && r == 1) {
+    } else if (s == 6 && r == 2) {
+        [NSFileManager.defaultManager removeItemAtPath:AACTouchImagePath() error:nil];
+        [NSUserDefaults.standardUserDefaults setBool:NO forKey:kTouchUseImgKey];
+        [self aacDone];
+    } else if (s == 7 && r == 1) {
         [self.navigationController pushViewController:[AACEmojiVC new] animated:YES];
-    } else if (s == 4 && r == 3) {
+    } else if (s == 7 && r == 3) {
         [self aacAskText];
+    } else if (s == 8 && r == 1) {
+        UIColor *clear = [UIColor colorWithRed:0 green:0 blue:0 alpha:0];
+        for (NSString *k in @[kTouchFillKey, kTouchBorderKey, kTouchTrackFillKey, kTouchTrackBorderKey]) AACTouchColorSet(k, clear);
+        [self aacDone];
     } else if (s == 9) {
-        UIAlertController *ac = [UIAlertController alertControllerWithTitle:AACL(@"Khôi phục cài đặt về mặc định") message:nil preferredStyle:UIAlertControllerStyleAlert];
+        UIAlertController *ac = [UIAlertController alertControllerWithTitle:AACL(@"Khôi phục cài đặt về mặc định")
+            message:AACL(@"Bạn có chắc muốn đặt lại tất cả cài đặt hiển thị chạm về mặc định?") preferredStyle:UIAlertControllerStyleAlert];
         __weak typeof(self) ws = self;
         [ac addAction:[UIAlertAction actionWithTitle:AACL(@"Huỷ") style:UIAlertActionStyleCancel handler:nil]];
         [ac addAction:[UIAlertAction actionWithTitle:AACL(@"Khôi phục") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) {
             NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
             for (NSString *k in @[kTouchRecKey, kTouchMorphKey, kTouchCometKey, kTouchUseImgKey, kTouchDurKey, kTouchSizeKey,
                                   kTouchCornerKey, kTouchBorderWKey, kTouchFillKey, kTouchBorderKey,
-                                  kTouchUseEmojiKey, kTouchEmojiKey, kTouchUseTextKey, kTouchTextKey]) [d removeObjectForKey:k];
+                                  kTouchUseEmojiKey, kTouchEmojiKey, kTouchUseTextKey, kTouchTextKey,
+                                  kTouchAlphaKey, kTouchLiftKey, kTouchTrackKey, kTouchTrackFillKey, kTouchTrackBorderKey,
+                                  kTouchQuickKey, kTouchQuickFillKey, kTouchRotateKey]) [d removeObjectForKey:k];
             [NSFileManager.defaultManager removeItemAtPath:AACTouchImagePath() error:nil];
             AACTouchReload();
             [ws.tableView reloadData];
@@ -8053,15 +9009,18 @@ static UIImage *AACRowIconFixed(NSString *sym, UIColor *tint) {
     }
 }
 
+- (void)aacReloadSoon {
+    __weak typeof(self) ws = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [ws.tableView reloadData];
+    });
+}
+
 // Ảnh / emoji / văn bản: chỉ một kiểu được bật cùng lúc.
 - (void)aacExclusive:(NSString *)key {
     NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
     for (NSString *k in @[kTouchUseImgKey, kTouchUseEmojiKey, kTouchUseTextKey])
         if (![k isEqualToString:key]) [d setBool:NO forKey:k];
-    __weak typeof(self) ws = self;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        [ws.tableView reloadSections:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(3, 2)] withRowAnimation:UITableViewRowAnimationNone];
-    });
 }
 
 - (void)aacAskText {
@@ -8097,39 +9056,42 @@ static UIImage *AACRowIconFixed(NSString *sym, UIColor *tint) {
 - (void)aacSwitched:(UISwitch *)sw {
     NSString *key = objc_getAssociatedObject(sw, kAACSlKey);
     if (!key.length) return;
-    [NSUserDefaults.standardUserDefaults setBool:sw.isOn forKey:key];
-    if (sw.isOn && ([key isEqualToString:kTouchUseImgKey] || [key isEqualToString:kTouchUseEmojiKey] || [key isEqualToString:kTouchUseTextKey])) [self aacExclusive:key];
-    if ([key isEqualToString:kTouchUseTextKey] && sw.isOn && ![NSUserDefaults.standardUserDefaults stringForKey:kTouchTextKey].length) {
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    [d setBool:sw.isOn forKey:key];
+    BOOL media = [key isEqualToString:kTouchUseImgKey] || [key isEqualToString:kTouchUseEmojiKey] || [key isEqualToString:kTouchUseTextKey];
+    if (sw.isOn && media) [self aacExclusive:key];
+    // Bật/tắt các mục làm hiện/ẩn phần tuỳ chọn đi kèm
+    if (media || [key isEqualToString:kTouchTrackKey] || [key isEqualToString:kTouchQuickKey]) [self aacReloadSoon];
+    if ([key isEqualToString:kTouchUseTextKey] && sw.isOn && ![d stringForKey:kTouchTextKey].length) {
         AACTouchReload();
         [self aacAskText];
         return;
     }
     AACTouchReload();
-    if ([key isEqualToString:kTouchOnKey] && !sw.isOn) AACTouchClearAll();
+    if (([key isEqualToString:kTouchOnKey] || [key isEqualToString:kTouchQuickKey]) && !sw.isOn) AACTouchClearAll();
     // "Dùng hình ảnh" khi chưa có ảnh: mở thư viện ảnh luôn.
-    if ([key isEqualToString:kTouchUseImgKey] && sw.isOn && ![NSFileManager.defaultManager fileExistsAtPath:AACTouchImagePath()]) {
-        [self tableView:self.tableView didSelectRowAtIndexPath:[NSIndexPath indexPathForRow:1 inSection:3]];
+    if ([key isEqualToString:kTouchUseImgKey] && sw.isOn && ![self aacHasImage]) {
+        NSInteger sec = [self aacIndexOf:6];
+        if (sec >= 0) [self tableView:self.tableView didSelectRowAtIndexPath:[NSIndexPath indexPathForRow:1 inSection:sec]];
     }
 }
 
-- (void)aacSlid:(UISlider *)sl {
-    NSString *key = objc_getAssociatedObject(sl, kAACSlKey);
-    NSString *fmt = objc_getAssociatedObject(sl, kAACSlFmt);
-    UILabel *val = objc_getAssociatedObject(sl, kAACSlLabel);
-    if (!key.length) return;
-    float v = sl.value;
-    if (![key isEqualToString:kTouchDurKey]) v = roundf(v);
-    else v = roundf(v * 100) / 100;
-    [NSUserDefaults.standardUserDefaults setFloat:v forKey:key];
-    val.text = [NSString stringWithFormat:fmt, v];
+- (void)aacRuled:(AACRulerSlider *)rl {
+    NSString *key = objc_getAssociatedObject(rl, kAACSlKey);
+    CGFloat mul = [objc_getAssociatedObject(rl, kAACSlFmt) doubleValue];
+    if (!key.length || mul <= 0) return;
+    [NSUserDefaults.standardUserDefaults setDouble:rl.value * mul forKey:key];
     AACTouchReload();
 }
 
 - (void)aacSaveColor:(UIColor *)c {
     if (!c || !self.aacColorTarget) return;
-    AACTouchColorSet(self.aacColorTarget == 1 ? kTouchFillKey : kTouchBorderKey, c);
+    NSArray *keys = @[kTouchFillKey, kTouchBorderKey, kTouchTrackFillKey, kTouchTrackBorderKey, kTouchQuickFillKey];
+    NSInteger i = self.aacColorTarget - 1;
+    if (i < 0 || i >= (NSInteger)keys.count) return;
+    AACTouchColorSet(keys[i], c);
     AACTouchReload();
-    [self.tableView reloadSections:[NSIndexSet indexSetWithIndex:2] withRowAnimation:UITableViewRowAnimationNone];
+    [self.tableView reloadData];
 }
 
 - (void)colorPickerViewControllerDidSelectColor:(UIColorPickerViewController *)vc { [self aacSaveColor:vc.selectedColor]; }
@@ -8145,6 +9107,7 @@ static UIImage *AACRowIconFixed(NSString *sym, UIColor *tint) {
         NSData *png = UIImagePNGRepresentation(small);
         if (png && [png writeToFile:AACTouchImagePath() atomically:YES]) {
             [NSUserDefaults.standardUserDefaults setBool:YES forKey:kTouchUseImgKey];
+            [self aacExclusive:kTouchUseImgKey];
             AACTouchReload();
         }
     }
@@ -12058,6 +13021,28 @@ static UIColor *AACBgOrigOf(UIView *v) {
 
 static void AACBgSweep(UIView *v, CGSize win, int depth, int *budget, UIColor *ref);
 
+// Thanh điều hướng nền đặc trắng/đen: chuyển sang kính mờ mỏng để thấy màu nền phía sau
+static const void *kBgNavDone = &kBgNavDone;
+static void AACBgNavBar(UINavigationBar *bar) {
+    if (objc_getAssociatedObject(bar, kBgNavDone)) return;
+    objc_setAssociatedObject(bar, kBgNavDone, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (@available(iOS 13.0, *)) {
+        UINavigationBarAppearance *(^fix)(UINavigationBarAppearance *) = ^UINavigationBarAppearance *(UINavigationBarAppearance *ap) {
+            if (!ap || !AACBgPageColor(ap.backgroundColor, bar.traitCollection)) return nil;
+            UINavigationBarAppearance *n = [ap copy];
+            n.backgroundColor = UIColor.clearColor;
+            n.backgroundEffect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterial];
+            return n;
+        };
+        UINavigationBarAppearance *a1 = fix(bar.standardAppearance), *a2 = fix(bar.scrollEdgeAppearance), *a3 = fix(bar.compactAppearance);
+        if (a1) bar.standardAppearance = a1;
+        if (a2) bar.scrollEdgeAppearance = a2;
+        if (a3) bar.compactAppearance = a3;
+    }
+    if (AACBgPageColor(bar.barTintColor, bar.traitCollection)) bar.barTintColor = nil;
+    if (AACBgPageColor(bar.backgroundColor, bar.traitCollection)) AACBgClearView(bar);
+}
+
 // Ô danh sách: nền kính mờ nhẹ để vẫn đọc rõ chữ mà thấy màu nền phía sau; phần lót nền bên trong ô trong suốt
 static void AACBgCell(UIView *cell) {
     if (!gBgOn || !gBgCells) return;
@@ -12086,12 +13071,19 @@ static void AACBgSweep(UIView *v, CGSize win, int depth, int *budget, UIColor *r
     if (!v || depth > 11 || (*budget)-- <= 0 || v.hidden) return;
     if ([v isKindOfClass:AACMeshView.class] || objc_getAssociatedObject(v, kNoTouch)) return;
     if ([v isKindOfClass:UITableViewCell.class] || [v isKindOfClass:UICollectionViewCell.class]) {
-        if (gBgCells) AACBgCell(v);
+        if (gBgCells) { AACBgCell(v); return; }
+        // Ô vốn trong suốt: vẫn dọn phần lót nền cùng màu trang bên trong (nhãn, ô icon nền trắng…)
+        UIView *cv = [v respondsToSelector:@selector(contentView)] ? [(id)v contentView] : v;
+        CGFloat r0 = 0, g0 = 0, b0 = 0, a0 = 0, a1 = 0;
+        BOOL cellClear = !v.backgroundColor || !AACBgRGB(v.backgroundColor, v.traitCollection, &r0, &g0, &b0, &a0) || a0 < 0.05;
+        BOOL cvClear = !cv.backgroundColor || !AACBgRGB(cv.backgroundColor, cv.traitCollection, &r0, &g0, &b0, &a1) || a1 < 0.05;
+        if (ref && cellClear && cvClear) { int b2 = 80; for (UIView *sub in cv.subviews) AACBgSweep(sub, win, 0, &b2, ref); }
         return;
     }
-    if ([v isKindOfClass:UIVisualEffectView.class] || [v isKindOfClass:UINavigationBar.class] || [v isKindOfClass:UITabBar.class] ||
+    if ([v isKindOfClass:UINavigationBar.class]) { AACBgNavBar((UINavigationBar *)v); }
+    if ([v isKindOfClass:UIVisualEffectView.class] || [v isKindOfClass:UITabBar.class] ||
         [v isKindOfClass:UIToolbar.class] || [v isKindOfClass:UIImageView.class]) return;
-    UIColor *c = AACBgOrigOf(v) ?: v.backgroundColor;
+    UIColor *c = AACBgOrigOf(v) ?: (v.backgroundColor ?: (v.layer.backgroundColor ? [UIColor colorWithCGColor:v.layer.backgroundColor] : nil));
     CGSize s = v.bounds.size;
     BOOL big = s.width >= win.width * 0.6 && s.height >= win.height * 0.25;
     if (AACBgPageColor(c, v.traitCollection)) {
@@ -12147,6 +13139,10 @@ static void AACBgSweepVC(UIViewController *vc) {
     AACBgEnsure(w);
     int budget = 900;
     AACBgSweep(vc.view, w.bounds.size, 0, &budget, nil);
+    // cả các view nằm thẳng trên cửa sổ (thanh đầu trang, nền thanh trạng thái…)
+    UIColor *pg = w.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark ? UIColor.blackColor : UIColor.whiteColor;
+    budget = 300;
+    for (UIView *sub in w.subviews) if (![sub isKindOfClass:AACMeshView.class]) AACBgSweep(sub, w.bounds.size, 0, &budget, pg);
 }
 
 static NSArray<UIWindow *> *AACAllWindows(void) {
@@ -12274,64 +13270,6 @@ static void AACBgApplyAll(void) {
 }
 @end
 
-// Thước vạch: kéo ngang để chỉnh, vạch lớn mỗi 5 nấc, kim đen có chấm ở giữa
-@interface AACRulerSlider : UIControl
-@property (nonatomic, assign) CGFloat minValue, maxValue, step, value;
-@end
-@implementation AACRulerSlider {
-    CGFloat _startX, _startV;
-    NSInteger _lastTick;
-}
-- (instancetype)initWithFrame:(CGRect)f {
-    if ((self = [super initWithFrame:f])) {
-        self.backgroundColor = UIColor.clearColor;
-        self.opaque = NO;
-        self.contentMode = UIViewContentModeRedraw;
-        [self addGestureRecognizer:[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(aacPan:)]];
-    }
-    return self;
-}
-- (CGSize)intrinsicContentSize { return CGSizeMake(UIViewNoIntrinsicMetric, 52); }
-// Chỉ bắt kéo ngang; kéo dọc vẫn cuộn trang
-- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)g {
-    if (![g isKindOfClass:UIPanGestureRecognizer.class]) return [super gestureRecognizerShouldBegin:g];
-    if (!self.enabled) return NO;
-    CGPoint v = [(UIPanGestureRecognizer *)g velocityInView:self];
-    return fabs(v.x) > fabs(v.y);
-}
-- (void)setValue:(CGFloat)v {
-    CGFloat st = self.step > 0 ? self.step : 1;
-    v = round(v / st) * st;
-    _value = MAX(self.minValue, MIN(self.maxValue, v));
-    [self setNeedsDisplay];
-}
-- (void)aacPan:(UIPanGestureRecognizer *)g {
-    if (g.state == UIGestureRecognizerStateBegan) { _startX = [g translationInView:self].x; _startV = self.value; _lastTick = lround(self.value / MAX(0.0001, self.step)); }
-    CGFloat dx = [g translationInView:self].x - _startX;
-    self.value = _startV - dx / 10.0 * self.step;   // 10 điểm mỗi nấc
-    NSInteger tick = lround(self.value / MAX(0.0001, self.step));
-    if (tick != _lastTick) { _lastTick = tick; [[UISelectionFeedbackGenerator new] selectionChanged]; [self sendActionsForControlEvents:UIControlEventValueChanged]; }
-}
-- (void)drawRect:(CGRect)r {
-    CGSize s = self.bounds.size;
-    CGFloat sp = 10, cx = s.width / 2, st = MAX(0.0001, self.step);
-    CGFloat pos = (self.value - self.minValue) / st;
-    NSInteger n = lround((self.maxValue - self.minValue) / st);
-    CGContextRef ctx = UIGraphicsGetCurrentContext();
-    for (NSInteger i = 0; i <= n; i++) {
-        CGFloat x = cx + (i - pos) * sp;
-        if (x < -2 || x > s.width + 2) continue;
-        BOOL major = i % 5 == 0;
-        CGFloat fade = 1 - MIN(1, fabs(x - cx) / (s.width / 2)) * 0.85;
-        CGFloat h = major ? 22 : 15;
-        [[UIColor.labelColor colorWithAlphaComponent:(major ? 0.55 : 0.32) * fade] setFill];
-        CGContextFillRect(ctx, CGRectMake(round(x) - 1, (s.height - h) / 2 + 6, 2, h));
-    }
-    [UIColor.labelColor setFill];
-    CGContextFillRect(ctx, CGRectMake(cx - 1.5, 6, 3, s.height - 8));
-    CGContextFillEllipseInRect(ctx, CGRectMake(cx - 3.5, 2, 7, 7));
-}
-@end
 
 // ---- Trang Màu nền (bố cục như Joi, bỏ “Theo ảnh bìa”)
 @interface AACBgVC : AACBaseTableVC <UIColorPickerViewControllerDelegate>
@@ -12339,7 +13277,6 @@ static void AACBgApplyAll(void) {
 @property (nonatomic, strong) UIView *content;
 @property (nonatomic, assign) NSInteger editIndex;
 @property (nonatomic, assign) BOOL previewDark;
-@property (nonatomic, strong) UILabel *grainSizeL, *grainAmtL;
 @end
 
 @implementation AACBgVC
@@ -12528,13 +13465,15 @@ static void AACBgApplyAll(void) {
     tile.userInteractionEnabled = NO;
     [c addSubview:tile];
     CGFloat rx = 20 + tsz.width + 20, rw = W - rx - 20, ry = y;
-    CGFloat d = 30;
+    // Các chấm màu luôn nằm trên một hàng: nhiều màu thì chấm nhỏ lại
+    NSUInteger nd = MAX((NSUInteger)1, gBgColors.count);
+    CGFloat gap = nd > 5 ? 5 : 8, d = MIN(30, floor((rw - gap * (nd - 1)) / nd));
     for (NSUInteger i = 0; i < gBgColors.count; i++) {
         UIButton *b = [self aacDot:gBgColors[i] tag:(NSInteger)i d:d];
-        b.frame = CGRectMake(rx + (i % 4) * (d + 10), ry + (i / 4) * (d + 10), d, d);
+        b.frame = CGRectMake(rx + i * (d + gap), ry + (30 - d) / 2, d, d);
         [c addSubview:b];
     }
-    ry += ((gBgColors.count + 3) / 4) * (d + 10) + 2;
+    ry += 30 + 10;
     UIButton *plus = [self aacRound:@"plus" action:@selector(aacAdd) d:32], *minus = [self aacRound:@"minus" action:@selector(aacRemove) d:32];
     plus.frame = CGRectMake(rx, ry, 32, 32);
     minus.frame = CGRectMake(rx + 40, ry, 32, 32);
@@ -12551,15 +13490,16 @@ static void AACBgApplyAll(void) {
     ry += 34 + 12;
     NSArray *names = @[AACL(@"Tốc độ"), AACL(@"Độ đậm")];
     for (int k = 0; k < 2; k++) {
-        UILabel *l = [self aacLabel:names[k] font:AACRoundedFont(14, UIFontWeightBold) color:UIColor.secondaryLabelColor];
-        l.frame = CGRectMake(rx, ry, rw, 18);
-        [c addSubview:l];
-        AACPillSlider *s = [[AACPillSlider alloc] initWithFrame:CGRectMake(rx, ry + 20, rw, 28)];
-        s.value = k == 0 ? gBgSpeed : gBgStrength;
-        if (k == 0) s.enabled = gBgAnim;
-        [s addTarget:self action:k == 0 ? @selector(aacSpeed:) : @selector(aacStrength:) forControlEvents:UIControlEventValueChanged];
-        [c addSubview:s];
-        ry += 20 + 28 + 10;
+        // Thước chỉnh (0–100 %), chấm là mức mặc định
+        AACRulerRow *row = [[AACRulerRow alloc] initWithTitle:names[k] min:0 max:100 step:1 def:(k == 0 ? 30 : 60)
+                                                        value:round((k == 0 ? gBgSpeed : gBgStrength) * 100)
+                                                       format:^NSString *(CGFloat v) { return [NSString stringWithFormat:@"%d %%", (int)lround(v)]; }];
+        row.titleLabel.font = AACRoundedFont(14, UIFontWeightBold);
+        row.frame = CGRectMake(rx, ry, rw, 58);
+        if (k == 0) row.ruler.enabled = gBgAnim;
+        [row.ruler addTarget:self action:k == 0 ? @selector(aacSpeed:) : @selector(aacStrength:) forControlEvents:UIControlEventValueChanged];
+        [c addSubview:row];
+        ry += 58 + 6;
     }
     y = MAX(y + tsz.height + 34, ry) + 16;
     // Bảng màu pastel: một hàng cuộn ngang, mỗi màn 5 mục
@@ -12623,23 +13563,17 @@ static void AACBgApplyAll(void) {
     }
     NSArray *gl = @[AACL(@"Kích thước hạt"), AACL(@"Độ đậm hạt")];
     for (int k = 0; k < 2; k++) {
-        UILabel *l = [self aacLabel:gl[k] font:AACRoundedFont(15, UIFontWeightBold) color:UIColor.secondaryLabelColor];
-        l.frame = CGRectMake(16, cy + 4, cw - 110, 20);
-        [card addSubview:l];
-        UILabel *v = [self aacLabel:@"" font:AACRoundedFont(14, UIFontWeightSemibold) color:UIColor.secondaryLabelColor];
-        v.textAlignment = NSTextAlignmentRight;
-        v.frame = CGRectMake(cw - 106, cy + 4, 90, 20);
-        [card addSubview:v];
-        AACRulerSlider *r = [[AACRulerSlider alloc] initWithFrame:CGRectMake(16, cy + 26, cw - 32, 40)];
-        if (k == 0) { r.minValue = 1; r.maxValue = 5; r.step = 0.1; r.value = gBgGrainSize; self.grainSizeL = v; }
-        else { r.minValue = 0; r.maxValue = 100; r.step = 1; r.value = round(gBgGrainAmt * 100); self.grainAmtL = v; }
-        r.enabled = gBgGrain;
-        r.alpha = gBgGrain ? 1 : 0.4;
-        [r addTarget:self action:k == 0 ? @selector(aacGrainSize:) : @selector(aacGrainAmt:) forControlEvents:UIControlEventValueChanged];
-        [card addSubview:r];
-        cy += 26 + 40 + 8;
+        AACRulerRow *row = k == 0
+            ? [[AACRulerRow alloc] initWithTitle:gl[k] min:1 max:5 step:0.1 def:2.0 value:gBgGrainSize
+                                          format:^NSString *(CGFloat v) { return [NSString stringWithFormat:@"%.1f", v]; }]
+            : [[AACRulerRow alloc] initWithTitle:gl[k] min:0 max:100 step:1 def:25 value:round(gBgGrainAmt * 100)
+                                          format:^NSString *(CGFloat v) { return [NSString stringWithFormat:@"%d %%", (int)lround(v)]; }];
+        row.frame = CGRectMake(16, cy + 6, cw - 32, 58);
+        row.ruler.enabled = gBgGrain;
+        [row.ruler addTarget:self action:k == 0 ? @selector(aacGrainSize:) : @selector(aacGrainAmt:) forControlEvents:UIControlEventValueChanged];
+        [card addSubview:row];
+        cy += 6 + 58 + 4;
     }
-    [self aacGrainLabels];
     card.frame = CGRectMake(16, y, cw, cy + 6);
     [c addSubview:card];
     y += cy + 6 + 10;
@@ -12651,11 +13585,6 @@ static void AACBgApplyAll(void) {
     y += note.bounds.size.height + 30;
     c.frame = CGRectMake(0, 0, W, y);
     self.tableView.tableHeaderView = c;
-}
-
-- (void)aacGrainLabels {
-    self.grainSizeL.text = [NSString stringWithFormat:@"%.1f", gBgGrainSize];
-    self.grainAmtL.text = [NSString stringWithFormat:@"%d %%", (int)lround(gBgGrainAmt * 100)];
 }
 
 - (void)aacToggleStyleBtn:(UIButton *)b {
@@ -12673,11 +13602,11 @@ static void AACBgApplyAll(void) {
 - (void)aacOn:(UISwitch *)s { gBgOn = s.isOn; [self aacChanged]; }
 - (void)aacCells:(UISwitch *)s { gBgCells = s.isOn; [self aacChanged]; }
 - (void)aacGrainOn:(UISwitch *)s { gBgGrain = s.isOn; [self aacChanged]; [self aacBuild]; }
-- (void)aacGrainSize:(AACRulerSlider *)r { gBgGrainSize = r.value; [self aacGrainLabels]; [self aacChanged]; }
-- (void)aacGrainAmt:(AACRulerSlider *)r { gBgGrainAmt = r.value / 100.0; [self aacGrainLabels]; [self aacChanged]; }
+- (void)aacGrainSize:(AACRulerSlider *)r { gBgGrainSize = r.value; [self aacChanged]; }
+- (void)aacGrainAmt:(AACRulerSlider *)r { gBgGrainAmt = r.value / 100.0; [self aacChanged]; }
 - (void)aacAnim:(AACCapsuleSeg *)s { gBgAnim = s.selectedIndex == 1; [self aacChanged]; [self aacBuild]; }
-- (void)aacSpeed:(AACPillSlider *)s { gBgSpeed = s.value; [self aacChanged]; }
-- (void)aacStrength:(AACPillSlider *)s { gBgStrength = s.value; [self aacChanged]; }
+- (void)aacSpeed:(AACRulerSlider *)s { gBgSpeed = s.value / 100.0; [self aacChanged]; }
+- (void)aacStrength:(AACRulerSlider *)s { gBgStrength = s.value / 100.0; [self aacChanged]; }
 
 - (void)aacCustom {
     [NSUserDefaults.standardUserDefaults setInteger:-1 forKey:kBgPresetKey];
@@ -12943,7 +13872,8 @@ static const NSInteger kAACHomeSecs[9] = {0, 12, 1, 2, 9, 3, 8, 5, 10};
             default: title = AACL(@"Dịch ngôn ngữ app, dylib ngoài"); sym = @"character.bubble.fill"; col = [UIColor colorWithRed:0.45 green:0.40 blue:0.92 alpha:1]; break;
         }
     }
-    cell.imageView.image = sym ? AACIconSquare(sym, col) : AACDonateGlyph();
+    cell.imageView.image = sym ? AACIconSquare(sym, col)
+                               : (AACIconStyleIOS() ? AACDonateGlyph() : (AACPhosphorImage(@"hand-heart", 30, 28, [UIColor colorWithRed:1 green:0.36 blue:0.54 alpha:1]) ?: AACDonateGlyph()));
     cell.textLabel.attributedText = AACTitleWithBadge(title, badge, tf);
     cell.accessoryView = AACChevronAccessory(val);
     return cell;
@@ -13141,15 +14071,18 @@ static const NSInteger kAACHomeSecs[9] = {0, 12, 1, 2, 9, 3, 8, 5, 10};
     [rb setTitle:AACL(@"Đặt lại") forState:UIControlStateNormal];
     rb.titleLabel.font = AACRoundedFont(15, UIFontWeightSemibold);
     [rb addTarget:self action:@selector(aacFontScaleReset:) forControlEvents:UIControlEventTouchUpInside];
-    AACScaleSlider *sl = [AACScaleSlider new];
+    // Thước chỉnh 60–160 %, chấm là 100 % (mặc định): kéo qua rung, gần thì hút vào
+    AACRulerSlider *sl = [[AACRulerSlider alloc] initWithFrame:CGRectZero];
     sl.translatesAutoresizingMaskIntoConstraints = NO;
     sl.tag = 7311;
-    sl.minimumValue = 0.6f;
-    sl.maximumValue = 1.6f;
-    sl.value = cur;
-    [sl addTarget:self action:@selector(aacFontScaleChanging:) forControlEvents:UIControlEventValueChanged];
-    [sl addTarget:self action:@selector(aacFontScaleCommit:)
- forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
+    sl.minValue = 60;
+    sl.maxValue = 160;
+    sl.step = 1;
+    sl.defaultValue = 100;
+    sl.format = ^NSString *(CGFloat v) { return [NSString stringWithFormat:@"%d%%", (int)lround(v)]; };
+    sl.valueLabel = val;
+    sl.value = round(cur * 100);
+    [sl addTarget:self action:@selector(aacFontScaleRuled:) forControlEvents:UIControlEventValueChanged];
 
     UIButton *ib = AACInfoButton(AACL(@"Cỡ chữ: kéo thanh để chỉnh, áp dụng sau khi mở lại ứng dụng."), 3, self);
     ib.translatesAutoresizingMaskIntoConstraints = NO;
@@ -13174,9 +14107,9 @@ static const NSInteger kAACHomeSecs[9] = {0, 12, 1, 2, 9, 3, 8, 5, 10};
         [val.centerYAnchor constraintEqualToAnchor:title.centerYAnchor],
         [sl.leadingAnchor constraintEqualToAnchor:g.leadingAnchor],
         [sl.trailingAnchor constraintEqualToAnchor:g.trailingAnchor],
-        [sl.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:8],
-        [sl.bottomAnchor constraintEqualToAnchor:cv.bottomAnchor constant:-6],
-        [sl.heightAnchor constraintEqualToConstant:44],
+        [sl.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:6],
+        [sl.bottomAnchor constraintEqualToAnchor:cv.bottomAnchor constant:-8],
+        [sl.heightAnchor constraintEqualToConstant:34],
     ]];
     return c;
 }
@@ -13214,12 +14147,17 @@ static const NSInteger kAACHomeSecs[9] = {0, 12, 1, 2, 9, 3, 8, 5, 10};
     [NSUserDefaults.standardUserDefaults setFloat:v forKey:kFontScaleKey];
 }
 
+- (void)aacFontScaleRuled:(AACRulerSlider *)sl {
+    float v = MAX(0.6f, MIN(1.6f, (float)(sl.value / 100.0)));
+    [NSUserDefaults.standardUserDefaults setFloat:v forKey:kFontScaleKey];
+}
+
 - (void)aacFontScaleReset:(UIButton *)b {
     [NSUserDefaults.standardUserDefaults setFloat:1.0f forKey:kFontScaleKey];
     UIView *sv = [b.superview viewWithTag:7311];
-    if ([sv isKindOfClass:UISlider.class]) {
-        ((UISlider *)sv).value = 1.0f;
-        [self aacFontScaleChanging:(UISlider *)sv];
+    if ([sv isKindOfClass:AACRulerSlider.class]) {
+        ((AACRulerSlider *)sv).value = 100;
+        [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium] impactOccurred];
     }
 }
 
