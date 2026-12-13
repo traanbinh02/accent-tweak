@@ -695,7 +695,7 @@ static NSDictionary *AACLangEnglish(void) {
         @"Đang nhập phông chữ…": @"Importing fonts…",
         @"Mới": @"New",
         @"Bong bóng": @"Bubbles",
-        @"Bé ở chân trang đổi skin, hiệu ứng và bạn đồng hành mỗi 5 giây.": @"The footer pet changes its skin, effect and companion every 5 seconds.",
+        @"Bé ở chân trang đổi hiệu ứng và bạn đồng hành mỗi 5 giây; skin giữ nguyên.": @"The footer pet changes its effect and companion every 5 seconds; its skin stays the same.",
         @"Chạm bé đã mở để xem, đổi skin, vật phẩm, bạn đồng hành, hiệu ứng hoặc đặt ở chân trang. Mỗi ngày có 10 quả trứng mới trong mục Thú cưng.": @"Tap an unlocked pet to view it, change its skin, item, companion or effect, or put it in the footer. There are 10 new eggs every day in Pets.",
         @"Cài kẹp sao": @"Star hair clip",
         @"Cá vàng": @"Goldfish",
@@ -6307,7 +6307,8 @@ static UIFont *AACPanelWebFont(int mode, CGFloat size, UIFontWeight w) {
     }
     if (!ps) return nil;
     AAC_FONT_INNER_SCOPE;
-    return [UIFont fontWithName:ps size:size];
+    // Google Sans Flex / Plus Jakarta Sans trông to hơn SF: nhỏ lại 5 điểm (không nhỏ hơn 9)
+    return [UIFont fontWithName:ps size:MAX(9, size - 5)];
 }
 
 static NSString *AACPanelFontLabel(int mode) {
@@ -10398,7 +10399,26 @@ static UIFont *AACSysFont(CGFloat size, UIFontWeight w);
     [super viewDidLoad];
     self.title = AACL(@"Ghi công");
     self.tableView.rowHeight = UITableViewAutomaticDimension;
-    self.tableView.estimatedRowHeight = 52;
+    self.tableView.estimatedRowHeight = 36;
+    self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;   // không gạch giữa các dòng
+}
+// Không nền trắng, chữ nhỏ và mảnh
+- (void)tableView:(UITableView *)tv willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)ip {
+    [super tableView:tv willDisplayCell:cell forRowAtIndexPath:ip];
+    cell.backgroundView = nil;
+    cell.selectedBackgroundView = nil;
+    cell.backgroundColor = UIColor.clearColor;
+    cell.textLabel.font = AACRoundedFont(15, UIFontWeightRegular);
+    cell.textLabel.textColor = UIColor.labelColor;
+}
+// Lời cảm ơn viết nghiêng
+- (void)tableView:(UITableView *)tv willDisplayFooterView:(UIView *)v forSection:(NSInteger)s {
+    [super tableView:tv willDisplayFooterView:v forSection:s];
+    if (![v isKindOfClass:UITableViewHeaderFooterView.class]) return;
+    UILabel *l = ((UITableViewHeaderFooterView *)v).textLabel;
+    NSString *t = l.text ?: @"";
+    l.attributedText = [[NSAttributedString alloc] initWithString:t attributes:@{
+        NSFontAttributeName: AACDescFont(12.5), NSForegroundColorAttributeName: UIColor.secondaryLabelColor, NSObliquenessAttributeName: @0.18 }];
 }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return 1; }
 - (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s { return (NSInteger)[AACCreditVC aacRows].count; }
@@ -12506,13 +12526,12 @@ static inline CGFloat AACRnd(CGFloat a, CGFloat b) { return a + (b - a) * (arc4r
     }
 }
 
-// Mỗi 5 giây: đổi skin, hiệu ứng, bạn đồng hành (giữ nguyên loài và vật phẩm)
+// Mỗi 5 giây: đổi hiệu ứng, bạn đồng hành (giữ nguyên loài, skin và vật phẩm)
 - (void)aacAutoStep {
     if (!self.autoLook || _held || _busy || !self.window || _tick % 50 != 0) return;
     NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
     if ([d objectForKey:kPetAutoKey] && ![d boolForKey:kPetAutoKey]) return;
     AACPetSpec n = _spec;
-    n.pal = (int)arc4random_uniform(AACPET_PALS);
     n.comp = (int)arc4random_uniform(AACPET_COMPS);
     n.fx = 1 + (int)arc4random_uniform(AACPET_FX - 1);
     _spec = n;
@@ -12995,7 +13014,7 @@ static void AACLayoutTiles(UIView *row, NSArray<UIButton *> *tiles, int perRow) 
         UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
         c.tag = 9002;
         c.textLabel.text = AACL(@"Tự đổi diện mạo");
-        c.detailTextLabel.text = AACL(@"Bé ở chân trang đổi skin, hiệu ứng và bạn đồng hành mỗi 5 giây.");
+        c.detailTextLabel.text = AACL(@"Bé ở chân trang đổi hiệu ứng và bạn đồng hành mỗi 5 giây; skin giữ nguyên.");
         c.detailTextLabel.numberOfLines = 0;
         c.selectionStyle = UITableViewCellSelectionStyleNone;
         UISwitch *sw = [UISwitch new];
