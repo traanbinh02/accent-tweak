@@ -679,6 +679,12 @@ static NSDictionary *AACLangEnglish(void) {
         @"Mỗi kiểu chữ sẽ dùng kiểu tương ứng trong họ này. Đóng hẳn và mở lại ứng dụng để áp dụng.": @"Each text style will use the matching style of this family. Fully close and reopen the app to apply.",
         @"Đang nhập phông chữ…": @"Importing fonts…",
         @"Mới": @"New",
+        @"Giao diện Accent": @"Accent appearance",
+        @"Kiểu icon": @"Icon style",
+        @"Icon iOS": @"iOS icons",
+        @"Icon màu": @"Colour icons",
+        @"Icon màu — không nền, mỗi mục một màu": @"Colour icons — no background, a colour for each item",
+        @"Icon iOS — ô vuông màu như Cài đặt": @"iOS icons — coloured squares like Settings",
         @"Lưới màu tự chọn, chuyển động phía sau nội dung ứng dụng.": @"Your own colour mesh, moving behind the app content.",
         @"Nền hạt": @"Grain",
         @"Kích thước hạt": @"Grain size",
@@ -6446,7 +6452,40 @@ static NSString *AACThumbLabel(NSInteger kind, NSInteger st) {
 
 // ---- Giao diện kiểu Chroma: biểu tượng ô vuông màu, huy hiệu, mũi tên đậm, thẻ xem trước
 
+// Kiểu icon: 0 = icon màu không nền (mặc định, mỗi mục một màu) · 1 = icon iOS (ô vuông màu như Cài đặt)
+static NSString *const kIconStyleKey = @"AccentColorAll_IconStyle";
+static int gIconStyle = -1;
+static BOOL AACIconStyleIOS(void) {
+    if (gIconStyle < 0) gIconStyle = (int)[NSUserDefaults.standardUserDefaults integerForKey:kIconStyleKey] == 1 ? 1 : 0;
+    return gIconStyle == 1;
+}
+static void AACSetIconStyleIOS(BOOL ios) {
+    gIconStyle = ios ? 1 : 0;
+    [NSUserDefaults.standardUserDefaults setInteger:gIconStyle forKey:kIconStyleKey];
+}
+
 static UIImage *AACIconSquare(NSString *symbol, UIColor *color) {
+    if (!AACIconStyleIOS()) {
+        // Icon màu: hình đặc, không nền, màu chọn ngẫu nhiên (cố định theo từng biểu tượng)
+        static const uint32_t pal[14] = {0xFF5C8A, 0xFF8A3D, 0xF5B800, 0x34C759, 0x1EB8A6, 0x2F9BFF, 0x5B6CFF,
+                                         0x9B5CFF, 0xD65CF0, 0xFF4F6E, 0x00B3D6, 0x7AC70C, 0xFF7A59, 0x8E7CFF};
+        NSUInteger h = 5381;
+        for (NSUInteger i = 0; i < symbol.length; i++) h = h * 33 + [symbol characterAtIndex:i];
+        uint32_t v = pal[h % 14];
+        UIColor *c = [UIColor colorWithRed:((v >> 16) & 255) / 255.0 green:((v >> 8) & 255) / 255.0 blue:(v & 255) / 255.0 alpha:1];
+        NSString *fill = [symbol hasSuffix:@".fill"] ? symbol : [symbol stringByAppendingString:@".fill"];
+        UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:21 weight:UIImageSymbolWeightSemibold];
+        UIImage *g = [UIImage systemImageNamed:fill withConfiguration:cfg] ?: [UIImage systemImageNamed:symbol withConfiguration:cfg];
+        UIGraphicsImageRenderer *rr = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(30, 30)];
+        UIImage *img = [rr imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
+            UIImage *t = [g imageWithTintColor:c renderingMode:UIImageRenderingModeAlwaysOriginal];
+            CGSize gs = t.size;
+            CGFloat k = MIN(1, 28 / MAX(gs.width, gs.height));
+            gs = CGSizeMake(gs.width * k, gs.height * k);
+            [t drawInRect:CGRectMake((30 - gs.width) / 2, (30 - gs.height) / 2, gs.width, gs.height)];
+        }];
+        return [img imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+    }
     CGSize sz = CGSizeMake(30, 30);
     UIGraphicsImageRenderer *r = [[UIGraphicsImageRenderer alloc] initWithSize:sz];
     UIImage *img = [r imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
@@ -8993,7 +9032,12 @@ static NSString *AACDebugHeader(void) {
     tv.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     tv.editable = NO;
     tv.backgroundColor = UIColor.clearColor;
-    tv.font = [UIFont monospacedSystemFontOfSize:11 weight:UIFontWeightRegular];
+    UIFont *mono;
+    {
+        AAC_FONT_INNER_SCOPE;   // nội dung nhật ký giữ phông hệ thống, không theo phông của Accent/ứng dụng
+        mono = [UIFont monospacedSystemFontOfSize:11 weight:UIFontWeightRegular];
+    }
+    tv.font = mono;
     tv.textContainerInset = UIEdgeInsetsMake(16, 12, 30, 12);
     tv.text = self.text;
     [self.view addSubview:tv];
@@ -9007,10 +9051,12 @@ static NSString *AACDebugHeader(void) {
 }
 @end
 
+static UIFont *AACSysFont(CGFloat size, UIFontWeight w);
 @interface AACDebugVC : AACBaseTableVC
 @property (nonatomic, copy) NSArray<NSArray<NSString *> *> *items;   // [tiêu đề, nội dung]
 @end
 
+// Khác: giao diện Accent (kiểu chữ, kiểu icon) + nhật ký gỡ lỗi (chỉ hiện khi có dữ liệu)
 @implementation AACDebugVC
 - (instancetype)init { return [super initWithStyle:UITableViewStyleInsetGrouped]; }
 - (void)aacLoad {
@@ -9024,8 +9070,6 @@ static NSString *AACDebugHeader(void) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title = AACL(@"Khác");
-    self.tableView.rowHeight = UITableViewAutomaticDimension;
-    self.tableView.estimatedRowHeight = 70;
     [self aacLoad];
 }
 - (NSString *)aacAll {
@@ -9033,20 +9077,25 @@ static NSString *AACDebugHeader(void) {
     for (NSArray *it in self.items) [s appendFormat:@"\n===== %@ =====\n%@\n", it[0], it[1]];
     return s;
 }
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return 2; }
-- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s { return s == 0 ? (NSInteger)self.items.count : 3; }
-- (NSString *)tableView:(UITableView *)tv titleForHeaderInSection:(NSInteger)s { return s == 0 ? AACL(@"Nhật ký gỡ lỗi") : nil; }
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return self.items.count ? 3 : 1; }
+- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s { return s == 0 ? 2 : (s == 1 ? (NSInteger)self.items.count : 3); }
+- (NSString *)tableView:(UITableView *)tv titleForHeaderInSection:(NSInteger)s { return s == 0 ? AACL(@"Giao diện Accent") : (s == 1 ? AACL(@"Nhật ký gỡ lỗi") : nil); }
 - (NSString *)tableView:(UITableView *)tv titleForFooterInSection:(NSInteger)s {
-    return s == 1 ? AACL(@"Ghi lại lỗi của cả ứng dụng, không riêng Accent: crash do bất kỳ tweak/dylib nào, lần bị iOS đóng khi chạy nền và chẩn đoán MetricKit. Gửi nhật ký cho tác giả để được hỗ trợ.") : nil;
+    return s == 2 ? AACL(@"Ghi lại lỗi của cả ứng dụng, không riêng Accent: crash do bất kỳ tweak/dylib nào, lần bị iOS đóng khi chạy nền và chẩn đoán MetricKit. Gửi nhật ký cho tác giả để được hỗ trợ.") : nil;
 }
 - (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
-    UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
+    UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
     if (ip.section == 0) {
-        NSArray *it = self.items[(NSUInteger)ip.row];
-        c.tag = 9002;
-        c.textLabel.text = it[0];
-        NSString *t = [it[1] stringByReplacingOccurrencesOfString:@"\n" withString:@" "];
-        c.detailTextLabel.text = t.length > 160 ? [[t substringToIndex:160] stringByAppendingString:@"…"] : t;
+        c.textLabel.text = ip.row == 0 ? AACL(@"Kiểu chữ của Accent") : AACL(@"Kiểu icon");
+        NSString *v = ip.row == 0 ? (AACPanelPlain() ? AACL(@"Thường") : AACL(@"Đậm")) : (AACIconStyleIOS() ? AACL(@"Icon iOS") : AACL(@"Icon màu"));
+        c.accessoryView = AACChevronAccessory(v);
+        return c;
+    }
+    if (ip.section == 1) {
+        // chỉ tiêu đề nhỏ; chạm để xem đầy đủ
+        c.tag = 9001;
+        c.textLabel.text = self.items[(NSUInteger)ip.row][0];
+        c.textLabel.font = AACSysFont(15, UIFontWeightSemibold);
         c.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
         return c;
     }
@@ -9055,9 +9104,44 @@ static NSString *AACDebugHeader(void) {
     c.textLabel.textColor = ip.row == 2 ? UIColor.systemRedColor : self.view.tintColor;
     return c;
 }
+- (void)tableView:(UITableView *)tv willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)ip {
+    [super tableView:tv willDisplayCell:cell forRowAtIndexPath:ip];
+    if (ip.section == 1) cell.textLabel.font = AACSysFont(15, UIFontWeightSemibold);
+}
+- (void)aacReloadAll {
+    if (self.navigationController) AACStyleNavBar(self.navigationController);
+    for (UIViewController *vc in self.navigationController.viewControllers)
+        if ([vc isKindOfClass:UITableViewController.class]) [((UITableViewController *)vc).tableView reloadData];
+}
+- (void)aacPick:(NSInteger)which cell:(UITableViewCell *)cell {
+    NSString *title = which == 0 ? AACL(@"Kiểu chữ của Accent") : AACL(@"Kiểu icon");
+    NSArray *names = which == 0 ? @[AACL(@"Đậm — phông hiện tại"), AACL(@"Thường — phông gốc iOS, không đậm")]
+                                : @[AACL(@"Icon màu — không nền, mỗi mục một màu"), AACL(@"Icon iOS — ô vuông màu như Cài đặt")];
+    NSInteger cur = which == 0 ? (AACPanelPlain() ? 1 : 0) : (AACIconStyleIOS() ? 1 : 0);
+    UIAlertController *ac = [UIAlertController alertControllerWithTitle:title message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak typeof(self) ws = self;
+    for (NSInteger i = 0; i < 2; i++) {
+        NSString *t = names[(NSUInteger)i];
+        if (cur == i) t = [@"✓ " stringByAppendingString:t];
+        [ac addAction:[UIAlertAction actionWithTitle:t style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+            if (which == 0) {
+                [NSUserDefaults.standardUserDefaults setInteger:i forKey:kPanelFontKey];
+                gPanelFontMode = (int)i;
+            } else {
+                AACSetIconStyleIOS(i == 1);
+            }
+            [ws aacReloadAll];
+        }]];
+    }
+    [ac addAction:[UIAlertAction actionWithTitle:AACL(@"Huỷ") style:UIAlertActionStyleCancel handler:nil]];
+    ac.popoverPresentationController.sourceView = cell ?: self.view;
+    ac.popoverPresentationController.sourceRect = (cell ?: self.view).bounds;
+    [self presentViewController:ac animated:YES completion:nil];
+}
 - (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
     [tv deselectRowAtIndexPath:ip animated:YES];
-    if (ip.section == 0) {
+    if (ip.section == 0) { [self aacPick:ip.row cell:[tv cellForRowAtIndexPath:ip]]; return; }
+    if (ip.section == 1) {
         AACTextVC *v = [AACTextVC new];
         v.title = self.items[(NSUInteger)ip.row][0];
         v.text = [AACDebugHeader() stringByAppendingString:self.items[(NSUInteger)ip.row][1]];
@@ -9076,7 +9160,8 @@ static NSString *AACDebugHeader(void) {
     ClearCrash();
     [NSFileManager.defaultManager removeItemAtPath:AACMXPath() error:nil];
     [NSUserDefaults.standardUserDefaults removeObjectForKey:kLastKillKey];
-    [self.navigationController popViewControllerAnimated:YES];
+    [self aacLoad];
+    [tv reloadData];
 }
 @end
 
@@ -12102,12 +12187,12 @@ static void AACBgApplyAll(void) {
     if ((self = [super initWithFrame:f])) { self.backgroundColor = UIColor.clearColor; self.opaque = NO; self.contentMode = UIViewContentModeRedraw; }
     return self;
 }
-- (CGSize)intrinsicContentSize { return CGSizeMake(UIViewNoIntrinsicMetric, 40); }
+- (CGSize)intrinsicContentSize { return CGSizeMake(UIViewNoIntrinsicMetric, 28); }
 - (void)setValue:(CGFloat)v { _value = MAX(0, MIN(1, v)); [self setNeedsDisplay]; }
 - (void)setEnabled:(BOOL)e { [super setEnabled:e]; self.alpha = e ? 1 : 0.45; }
 - (void)drawRect:(CGRect)r {
     CGSize s = self.bounds.size;
-    CGFloat tw = 52, th = 32, th2 = 8, x0 = tw / 2, x1 = s.width - tw / 2, cx = x0 + (x1 - x0) * self.value, cy = s.height / 2;
+    CGFloat tw = 36, th = 22, th2 = 5, x0 = tw / 2, x1 = s.width - tw / 2, cx = x0 + (x1 - x0) * self.value, cy = s.height / 2;
     [[UIColor.labelColor colorWithAlphaComponent:0.1] setFill];
     [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, cy - th2 / 2, s.width, th2) cornerRadius:th2 / 2] fill];
     [UIColor.labelColor setFill];
@@ -12120,8 +12205,8 @@ static void AACBgApplyAll(void) {
     CGContextRestoreGState(ctx);
 }
 - (void)aacTrack:(UITouch *)t {
-    CGFloat x = [t locationInView:self].x, w = self.bounds.size.width - 52;
-    self.value = w > 0 ? (x - 26) / w : 0;
+    CGFloat x = [t locationInView:self].x, w = self.bounds.size.width - 36;
+    self.value = w > 0 ? (x - 18) / w : 0;
     [self sendActionsForControlEvents:UIControlEventValueChanged];
 }
 - (BOOL)beginTrackingWithTouch:(UITouch *)t withEvent:(UIEvent *)e { [self aacTrack:t]; return YES; }
@@ -12154,7 +12239,7 @@ static void AACBgApplyAll(void) {
             UILabel *l = [UILabel new];
             l.text = s;
             l.textAlignment = NSTextAlignmentCenter;
-            l.font = AACRoundedFont(17, UIFontWeightBold);
+            l.font = AACRoundedFont(14, UIFontWeightBold);
             [self addSubview:l];
             [ls addObject:l];
         }
@@ -12173,8 +12258,8 @@ static void AACBgApplyAll(void) {
         _labels[i].frame = CGRectMake(w * i, 0, w, s.height);
         _labels[i].textColor = (NSInteger)i == self.selectedIndex ? UIColor.labelColor : UIColor.secondaryLabelColor;
     }
-    _pill.frame = CGRectMake(w * self.selectedIndex + 4, 4, w - 8, s.height - 8);
-    _pill.layer.cornerRadius = (s.height - 8) / 2;
+    _pill.frame = CGRectMake(w * self.selectedIndex + 3, 3, w - 6, s.height - 6);
+    _pill.layer.cornerRadius = (s.height - 6) / 2;
 }
 - (void)setSelectedIndex:(NSInteger)i { _selectedIndex = i; [self setNeedsLayout]; }
 - (void)aacTap:(UIControl *)c forEvent:(UIEvent *)e {
@@ -12223,13 +12308,13 @@ static void AACBgApplyAll(void) {
 - (void)aacPan:(UIPanGestureRecognizer *)g {
     if (g.state == UIGestureRecognizerStateBegan) { _startX = [g translationInView:self].x; _startV = self.value; _lastTick = lround(self.value / MAX(0.0001, self.step)); }
     CGFloat dx = [g translationInView:self].x - _startX;
-    self.value = _startV - dx / 12.0 * self.step;   // 12 điểm mỗi nấc
+    self.value = _startV - dx / 10.0 * self.step;   // 10 điểm mỗi nấc
     NSInteger tick = lround(self.value / MAX(0.0001, self.step));
     if (tick != _lastTick) { _lastTick = tick; [[UISelectionFeedbackGenerator new] selectionChanged]; [self sendActionsForControlEvents:UIControlEventValueChanged]; }
 }
 - (void)drawRect:(CGRect)r {
     CGSize s = self.bounds.size;
-    CGFloat sp = 12, cx = s.width / 2, st = MAX(0.0001, self.step);
+    CGFloat sp = 10, cx = s.width / 2, st = MAX(0.0001, self.step);
     CGFloat pos = (self.value - self.minValue) / st;
     NSInteger n = lround((self.maxValue - self.minValue) / st);
     CGContextRef ctx = UIGraphicsGetCurrentContext();
@@ -12238,13 +12323,13 @@ static void AACBgApplyAll(void) {
         if (x < -2 || x > s.width + 2) continue;
         BOOL major = i % 5 == 0;
         CGFloat fade = 1 - MIN(1, fabs(x - cx) / (s.width / 2)) * 0.85;
-        CGFloat h = major ? 30 : 20;
+        CGFloat h = major ? 22 : 15;
         [[UIColor.labelColor colorWithAlphaComponent:(major ? 0.55 : 0.32) * fade] setFill];
         CGContextFillRect(ctx, CGRectMake(round(x) - 1, (s.height - h) / 2 + 6, 2, h));
     }
     [UIColor.labelColor setFill];
-    CGContextFillRect(ctx, CGRectMake(cx - 2, 8, 4, s.height - 10));
-    CGContextFillEllipseInRect(ctx, CGRectMake(cx - 4.5, 3, 9, 9));
+    CGContextFillRect(ctx, CGRectMake(cx - 1.5, 6, 3, s.height - 8));
+    CGContextFillEllipseInRect(ctx, CGRectMake(cx - 3.5, 2, 7, 7));
 }
 @end
 
@@ -12265,15 +12350,11 @@ static void AACBgApplyAll(void) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     if (!gBgLoaded) AACBgLoad();
-    self.title = @"";
+    self.title = AACL(@"Màu nền");
     self.previewDark = self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
     self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
-    self.pageBg = [AACMeshView new];
-    self.pageBg.followSettings = YES;
-    self.pageBg.forceStyle = self.previewDark ? 2 : 1;
-    self.tableView.backgroundView = self.pageBg;
-    self.tableView.backgroundColor = UIColor.clearColor;
-    self.view.backgroundColor = UIColor.clearColor;
+    // Nút sáng/tối (xem trước) nằm cùng hàng nút quay lại
+    self.navigationItem.rightBarButtonItem = AACGlassItem(AACCircleButton(self.previewDark ? @"moon.fill" : @"sun.max.fill", self, @selector(aacToggleStyleBtn:)));
     self.preview = [AACMeshView new];
     self.preview.followSettings = YES;
     self.preview.forceStyle = self.previewDark ? 2 : 1;
@@ -12301,23 +12382,23 @@ static void AACBgApplyAll(void) {
     box.tag = tag;
     UIView *fr = [[UIView alloc] initWithFrame:CGRectMake(0, 0, sz.width, sz.height)];
     fr.userInteractionEnabled = NO;
-    fr.layer.cornerRadius = MIN(34, sz.width * 0.26);
+    fr.layer.cornerRadius = MIN(26, sz.width * 0.26);
     fr.layer.cornerCurve = kCACornerCurveContinuous;
     fr.clipsToBounds = YES;
-    fr.layer.borderWidth = sel ? 4 : 1;
+    fr.layer.borderWidth = sel ? 3 : 1;
     fr.layer.borderColor = (sel ? UIColor.labelColor : [UIColor.labelColor colorWithAlphaComponent:0.08]).CGColor;
     mesh.frame = fr.bounds;
     mesh.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     [fr addSubview:mesh];
     if (sel) {
-        UIImageView *chk = [[UIImageView alloc] initWithImage:AACGlyph(@"checkmark.circle.fill", 28, UIImageSymbolWeightBold, UIColor.labelColor)];
-        chk.center = CGPointMake(sz.width - 26, sz.height - 26);
+        UIImageView *chk = [[UIImageView alloc] initWithImage:AACGlyph(@"checkmark.circle.fill", 20, UIImageSymbolWeightBold, UIColor.labelColor)];
+        chk.center = CGPointMake(sz.width - 18, sz.height - 18);
         [fr addSubview:chk];
     }
     [box addSubview:fr];
-    UILabel *l = [self aacLabel:name font:AACRoundedFont(16, UIFontWeightBold) color:UIColor.labelColor];
+    UILabel *l = [self aacLabel:name font:AACRoundedFont(14, UIFontWeightBold) color:UIColor.labelColor];
     l.textAlignment = NSTextAlignmentCenter;
-    l.frame = CGRectMake(-10, sz.height + 10, sz.width + 20, 24);
+    l.frame = CGRectMake(-14, sz.height + 8, sz.width + 28, 20);
     l.adjustsFontSizeToFitWidth = YES;
     l.minimumScaleFactor = 0.7;
     [box addSubview:l];
@@ -12354,8 +12435,8 @@ static void AACBgApplyAll(void) {
 - (UIButton *)aacRound:(NSString *)sym action:(SEL)sel d:(CGFloat)d {
     UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
     b.frame = CGRectMake(0, 0, d, d);
-    [b setImage:AACGlyph(sym, 17, UIImageSymbolWeightBold, UIColor.labelColor) forState:UIControlStateNormal];
-    b.backgroundColor = AACDyn([UIColor colorWithWhite:1 alpha:0.75], [UIColor colorWithWhite:1 alpha:0.14]);
+    [b setImage:AACGlyph(sym, 13, UIImageSymbolWeightBold, UIColor.labelColor) forState:UIControlStateNormal];
+    b.backgroundColor = AACCardColor();
     b.layer.cornerRadius = d / 2;
     b.layer.borderWidth = 0.5;
     b.layer.borderColor = [UIColor colorWithWhite:0 alpha:0.06].CGColor;
@@ -12405,17 +12486,17 @@ static void AACBgApplyAll(void) {
 }
 
 - (UIView *)aacSettingRow:(NSString *)title sym:(NSString *)sym on:(BOOL)on action:(SEL)sel width:(CGFloat)w {
-    UIView *r = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, 64)];
+    UIView *r = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, 52)];
     UIImageView *ic = [[UIImageView alloc] initWithImage:AACIconSquare(sym, [UIColor colorWithWhite:0.56 alpha:1])];
-    ic.frame = CGRectMake(18, 14, 36, 36);
+    ic.frame = CGRectMake(14, 11, 30, 30);
     [r addSubview:ic];
-    UILabel *l = [self aacLabel:title font:AACRoundedFont(19, UIFontWeightBold) color:UIColor.labelColor];
-    l.frame = CGRectMake(70, 0, w - 160, 64);
+    UILabel *l = [self aacLabel:title font:AACRoundedFont(16, UIFontWeightBold) color:UIColor.labelColor];
+    l.frame = CGRectMake(56, 0, w - 140, 52);
     [r addSubview:l];
     UISwitch *s = [UISwitch new];
     s.on = on;
     s.onTintColor = UIColor.systemGreenColor;
-    s.center = CGPointMake(w - 18 - s.bounds.size.width / 2, 32);
+    s.center = CGPointMake(w - 14 - s.bounds.size.width / 2, 26);
     [s addTarget:self action:sel forControlEvents:UIControlEventValueChanged];
     [r addSubview:s];
     return r;
@@ -12427,84 +12508,76 @@ static void AACBgApplyAll(void) {
     UIView *c = [[UIView alloc] initWithFrame:CGRectMake(0, 0, W, 100)];
     self.content = c;
     BOOL dark = self.previewDark;
-    self.tableView.overrideUserInterfaceStyle = dark ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
-    // Tiêu đề lớn + nút sáng/tối
-    UILabel *title = [self aacLabel:AACL(@"Màu nền") font:AACRoundedFont(40, UIFontWeightHeavy) color:UIColor.labelColor];
-    title.frame = CGRectMake(24, 4, W - 120, 52);
-    [c addSubview:title];
-    UIButton *sun = [self aacRound:dark ? @"moon.fill" : @"sun.max.fill" action:@selector(aacToggleStyle) d:52];
-    sun.center = CGPointMake(W - 24 - 26, 30);
-    [c addSubview:sun];
-    CGFloat y = 84;
-    UILabel *h = [self aacLabel:AACL(@"Theo cá nhân") font:AACRoundedFont(24, UIFontWeightHeavy) color:UIColor.labelColor];
-    h.frame = CGRectMake(24, y, W - 48, 32);
+    CGFloat y = 14;
+    UILabel *h = [self aacLabel:AACL(@"Theo cá nhân") font:AACRoundedFont(20, UIFontWeightHeavy) color:UIColor.labelColor];
+    h.frame = CGRectMake(20, y, W - 40, 26);
     [c addSubview:h];
-    y += 36;
-    UILabel *sub = [self aacLabel:AACL(@"Lưới màu tự chọn, chuyển động phía sau nội dung ứng dụng.") font:AACRoundedFont(15, UIFontWeightMedium) color:UIColor.secondaryLabelColor];
-    sub.frame = CGRectMake(24, y, W - 48, 40);
+    y += 28;
+    UILabel *sub = [self aacLabel:AACL(@"Lưới màu tự chọn, chuyển động phía sau nội dung ứng dụng.") font:AACSysFont(13, UIFontWeightRegular) color:UIColor.secondaryLabelColor];
+    sub.frame = CGRectMake(20, y, W - 40, 40);
     [sub sizeToFit];
-    sub.frame = CGRectMake(24, y, W - 48, sub.bounds.size.height);
+    sub.frame = CGRectMake(20, y, W - 40, sub.bounds.size.height);
     [c addSubview:sub];
-    y += sub.bounds.size.height + 22;
-    // Ô xem trước + điều khiển bên phải
-    CGSize tsz = CGSizeMake(round(W * 0.34), round(W * 0.34 * 2.15));
+    y += sub.bounds.size.height + 16;
+    // Ô xem trước (cỡ như Joi) + điều khiển bên phải
+    CGSize tsz = CGSizeMake(round(W * 0.24), round(W * 0.24 * 2.2));
     self.preview.forceStyle = dark ? 2 : 1;
     [self.preview removeFromSuperview];
     UIView *tile = [self aacPhoneTile:self.preview name:AACL(@"Theo cá nhân") size:tsz selected:[self aacPresetCode] < 0 tag:-1];
-    tile.frame = CGRectMake(24, y, tsz.width, tsz.height + 40);
+    tile.frame = CGRectMake(20, y, tsz.width, tsz.height + 34);
     tile.userInteractionEnabled = NO;
     [c addSubview:tile];
-    CGFloat rx = 24 + tsz.width + 22, rw = W - rx - 24, ry = y;
-    CGFloat d = MIN(44, (rw - 3 * 10) / 4);
+    CGFloat rx = 20 + tsz.width + 20, rw = W - rx - 20, ry = y;
+    CGFloat d = 30;
     for (NSUInteger i = 0; i < gBgColors.count; i++) {
         UIButton *b = [self aacDot:gBgColors[i] tag:(NSInteger)i d:d];
         b.frame = CGRectMake(rx + (i % 4) * (d + 10), ry + (i / 4) * (d + 10), d, d);
         [c addSubview:b];
     }
-    ry += ((gBgColors.count + 3) / 4) * (d + 10) + 6;
-    UIButton *plus = [self aacRound:@"plus" action:@selector(aacAdd) d:46], *minus = [self aacRound:@"minus" action:@selector(aacRemove) d:46];
-    plus.frame = CGRectMake(rx, ry, 46, 46);
-    minus.frame = CGRectMake(rx + 58, ry, 46, 46);
+    ry += ((gBgColors.count + 3) / 4) * (d + 10) + 2;
+    UIButton *plus = [self aacRound:@"plus" action:@selector(aacAdd) d:32], *minus = [self aacRound:@"minus" action:@selector(aacRemove) d:32];
+    plus.frame = CGRectMake(rx, ry, 32, 32);
+    minus.frame = CGRectMake(rx + 40, ry, 32, 32);
     plus.alpha = gBgColors.count < AACBG_MAXC ? 1 : 0.4;
     minus.alpha = gBgColors.count > 2 ? 1 : 0.4;
     [c addSubview:plus];
     [c addSubview:minus];
-    ry += 46 + 18;
+    ry += 32 + 12;
     AACCapsuleSeg *seg = [[AACCapsuleSeg alloc] initWithTitles:@[AACL(@"Tĩnh"), AACL(@"Động")]];
     seg.selectedIndex = gBgAnim ? 1 : 0;
-    seg.frame = CGRectMake(rx, ry, rw, 48);
+    seg.frame = CGRectMake(rx, ry, rw, 34);
     [seg addTarget:self action:@selector(aacAnim:) forControlEvents:UIControlEventValueChanged];
     [c addSubview:seg];
-    ry += 48 + 18;
+    ry += 34 + 12;
     NSArray *names = @[AACL(@"Tốc độ"), AACL(@"Độ đậm")];
     for (int k = 0; k < 2; k++) {
-        UILabel *l = [self aacLabel:names[k] font:AACRoundedFont(17, UIFontWeightBold) color:UIColor.secondaryLabelColor];
-        l.frame = CGRectMake(rx, ry, rw, 24);
+        UILabel *l = [self aacLabel:names[k] font:AACRoundedFont(14, UIFontWeightBold) color:UIColor.secondaryLabelColor];
+        l.frame = CGRectMake(rx, ry, rw, 18);
         [c addSubview:l];
-        AACPillSlider *s = [[AACPillSlider alloc] initWithFrame:CGRectMake(rx, ry + 26, rw, 40)];
+        AACPillSlider *s = [[AACPillSlider alloc] initWithFrame:CGRectMake(rx, ry + 20, rw, 28)];
         s.value = k == 0 ? gBgSpeed : gBgStrength;
         if (k == 0) s.enabled = gBgAnim;
         [s addTarget:self action:k == 0 ? @selector(aacSpeed:) : @selector(aacStrength:) forControlEvents:UIControlEventValueChanged];
         [c addSubview:s];
-        ry += 26 + 40 + 14;
+        ry += 20 + 28 + 10;
     }
-    y = MAX(y + tsz.height + 40, ry) + 22;
+    y = MAX(y + tsz.height + 34, ry) + 16;
     // Bảng màu pastel: một hàng cuộn ngang, mỗi màn 5 mục
-    CGFloat pw = floor((W - 24 - 4 * 14) / 5.0) + 6, ph = 56;
-    UIScrollView *ps = [[UIScrollView alloc] initWithFrame:CGRectMake(0, y, W, ph + 34)];
+    CGFloat pw = floor((W - 20 - 4 * 12) / 5.0) + 4, ph = 34;
+    UIScrollView *ps = [[UIScrollView alloc] initWithFrame:CGRectMake(0, y, W, ph + 26)];
     ps.showsHorizontalScrollIndicator = NO;
     ps.clipsToBounds = NO;
     NSInteger cur = [self aacPresetCode];
-    CGFloat x = 18;
+    CGFloat x = 16;
     for (int i = 0; i < AACBG_PRESETS; i++) {
-        UIControl *b = [[UIControl alloc] initWithFrame:CGRectMake(x, 0, pw, ph + 34)];
+        UIControl *b = [[UIControl alloc] initWithFrame:CGRectMake(x, 0, pw, ph + 26)];
         b.tag = i;
         UIView *sw = [[UIView alloc] initWithFrame:CGRectMake(0, 0, pw, ph)];
         sw.userInteractionEnabled = NO;
-        sw.layer.cornerRadius = 14;
+        sw.layer.cornerRadius = 10;
         sw.layer.cornerCurve = kCACornerCurveContinuous;
         sw.clipsToBounds = YES;
-        sw.layer.borderWidth = cur == i ? 3 : 1;
+        sw.layer.borderWidth = cur == i ? 2.5 : 1;
         sw.layer.borderColor = (cur == i ? UIColor.labelColor : [UIColor colorWithWhite:0 alpha:0.08]).CGColor;
         int n = kAACBgPresets[i].n;
         for (int j = 0; j < n; j++) {
@@ -12514,71 +12587,69 @@ static void AACBgApplyAll(void) {
         }
         objc_setAssociatedObject(sw, kNoTouch, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         [b addSubview:sw];
-        UILabel *l = [self aacLabel:AACL([NSString stringWithUTF8String:kAACBgPresets[i].name]) font:AACRoundedFont(15, UIFontWeightBold) color:UIColor.secondaryLabelColor];
+        UILabel *l = [self aacLabel:AACL([NSString stringWithUTF8String:kAACBgPresets[i].name]) font:AACRoundedFont(12, UIFontWeightBold) color:UIColor.secondaryLabelColor];
         l.textAlignment = NSTextAlignmentCenter;
         l.adjustsFontSizeToFitWidth = YES;
         l.minimumScaleFactor = 0.7;
-        l.frame = CGRectMake(-6, ph + 8, pw + 12, 22);
+        l.frame = CGRectMake(-4, ph + 6, pw + 8, 16);
         [b addSubview:l];
         [b addTarget:self action:@selector(aacPresetTile:) forControlEvents:UIControlEventTouchUpInside];
         [ps addSubview:b];
-        x += pw + 14;
+        x += pw + 12;
     }
-    ps.contentSize = CGSizeMake(x + 4, ph + 34);
+    ps.contentSize = CGSizeMake(x + 4, ph + 26);
     [c addSubview:ps];
-    y += ph + 34 + 34;
+    y += ph + 26 + 22;
     // Thẻ cài đặt: bật màu nền, xuyên qua ô, nền hạt + thước chỉnh hạt
-    CGFloat cw = W - 40;
-    UIView *card = [[UIView alloc] initWithFrame:CGRectMake(20, y, cw, 10)];
-    card.backgroundColor = AACDyn([UIColor colorWithWhite:1 alpha:0.82], [UIColor colorWithWhite:0.12 alpha:0.82]);
-    card.layer.cornerRadius = 26;
+    CGFloat cw = W - 32;
+    UIView *card = [[UIView alloc] initWithFrame:CGRectMake(16, y, cw, 10)];
+    card.backgroundColor = AACCardColor();
+    card.layer.cornerRadius = 22;
     card.layer.cornerCurve = kCACornerCurveContinuous;
-    CGFloat cy = 6;
+    CGFloat cy = 4;
     NSArray *rows = @[ @[AACL(@"Màu nền ứng dụng"), @"paintbrush.fill", @(gBgOn), NSStringFromSelector(@selector(aacOn:))],
                        @[AACL(@"Xuyên qua ô danh sách"), @"square.stack.fill", @(gBgCells), NSStringFromSelector(@selector(aacCells:))],
                        @[AACL(@"Nền hạt"), @"circle.dashed", @(gBgGrain), NSStringFromSelector(@selector(aacGrainOn:))] ];
     for (NSUInteger i = 0; i < rows.count; i++) {
         if (i) {
-            UIView *sep = [[UIView alloc] initWithFrame:CGRectMake(70, cy, cw - 70, 0.5)];
+            UIView *sep = [[UIView alloc] initWithFrame:CGRectMake(56, cy, cw - 56, 0.5)];
             sep.backgroundColor = [UIColor.labelColor colorWithAlphaComponent:0.1];
             [card addSubview:sep];
         }
         UIView *r = [self aacSettingRow:rows[i][0] sym:rows[i][1] on:[rows[i][2] boolValue] action:NSSelectorFromString(rows[i][3]) width:cw];
-        r.frame = CGRectMake(0, cy, cw, 64);
+        r.frame = CGRectMake(0, cy, cw, 52);
         [card addSubview:r];
-        cy += 64;
+        cy += 52;
     }
     NSArray *gl = @[AACL(@"Kích thước hạt"), AACL(@"Độ đậm hạt")];
     for (int k = 0; k < 2; k++) {
-        UILabel *l = [self aacLabel:gl[k] font:AACRoundedFont(19, UIFontWeightBold) color:UIColor.secondaryLabelColor];
-        l.frame = CGRectMake(18, cy + 6, cw - 120, 26);
+        UILabel *l = [self aacLabel:gl[k] font:AACRoundedFont(15, UIFontWeightBold) color:UIColor.secondaryLabelColor];
+        l.frame = CGRectMake(16, cy + 4, cw - 110, 20);
         [card addSubview:l];
-        UILabel *v = [self aacLabel:@"" font:AACRoundedFont(17, UIFontWeightSemibold) color:UIColor.secondaryLabelColor];
+        UILabel *v = [self aacLabel:@"" font:AACRoundedFont(14, UIFontWeightSemibold) color:UIColor.secondaryLabelColor];
         v.textAlignment = NSTextAlignmentRight;
-        v.frame = CGRectMake(cw - 118, cy + 6, 100, 26);
+        v.frame = CGRectMake(cw - 106, cy + 4, 90, 20);
         [card addSubview:v];
-        AACRulerSlider *r = [[AACRulerSlider alloc] initWithFrame:CGRectMake(18, cy + 34, cw - 36, 52)];
+        AACRulerSlider *r = [[AACRulerSlider alloc] initWithFrame:CGRectMake(16, cy + 26, cw - 32, 40)];
         if (k == 0) { r.minValue = 1; r.maxValue = 5; r.step = 0.1; r.value = gBgGrainSize; self.grainSizeL = v; }
         else { r.minValue = 0; r.maxValue = 100; r.step = 1; r.value = round(gBgGrainAmt * 100); self.grainAmtL = v; }
         r.enabled = gBgGrain;
         r.alpha = gBgGrain ? 1 : 0.4;
         [r addTarget:self action:k == 0 ? @selector(aacGrainSize:) : @selector(aacGrainAmt:) forControlEvents:UIControlEventValueChanged];
         [card addSubview:r];
-        cy += 34 + 52 + 10;
+        cy += 26 + 40 + 8;
     }
     [self aacGrainLabels];
-    card.frame = CGRectMake(20, y, cw, cy + 8);
+    card.frame = CGRectMake(16, y, cw, cy + 6);
     [c addSubview:card];
-    y += cy + 8 + 12;
-    UILabel *note = [self aacLabel:AACL(@"Lưới màu chuyển động phía sau nội dung; nền trắng/đen của ứng dụng được làm trong suốt. Màn có nền riêng (ảnh, video) giữ nguyên. Tắt hẳn nên mở lại ứng dụng.") font:[UIFont systemFontOfSize:13] color:UIColor.secondaryLabelColor];
-    note.frame = CGRectMake(36, y, W - 72, 10);
+    y += cy + 6 + 10;
+    UILabel *note = [self aacLabel:AACL(@"Lưới màu chuyển động phía sau nội dung; nền trắng/đen của ứng dụng được làm trong suốt. Màn có nền riêng (ảnh, video) giữ nguyên. Tắt hẳn nên mở lại ứng dụng.") font:AACSysFont(12.5, UIFontWeightRegular) color:UIColor.secondaryLabelColor];
+    note.frame = CGRectMake(32, y, W - 64, 10);
     [note sizeToFit];
-    note.frame = CGRectMake(36, y, W - 72, note.bounds.size.height);
+    note.frame = CGRectMake(32, y, W - 64, note.bounds.size.height);
     [c addSubview:note];
-    y += note.bounds.size.height + 34;
-    y = [self aacBigRow:AACL(@"Trung tính") presets:kAACBgNeutral count:AACBG_NEUTRAL base:100 at:y width:W];
-    y = [self aacBigRow:AACL(@"Rực rỡ") presets:kAACBgVivid count:AACBG_VIVID base:200 at:y width:W];
-    c.frame = CGRectMake(0, 0, W, y + 20);
+    y += note.bounds.size.height + 30;
+    c.frame = CGRectMake(0, 0, W, y);
     self.tableView.tableHeaderView = c;
 }
 
@@ -12587,11 +12658,11 @@ static void AACBgApplyAll(void) {
     self.grainAmtL.text = [NSString stringWithFormat:@"%d %%", (int)lround(gBgGrainAmt * 100)];
 }
 
-- (void)aacToggleStyle {
+- (void)aacToggleStyleBtn:(UIButton *)b {
     self.previewDark = !self.previewDark;
-    self.pageBg.forceStyle = self.previewDark ? 2 : 1;
+    self.preview.forceStyle = self.previewDark ? 2 : 1;
+    [b setImage:AACGlyph(self.previewDark ? @"moon.fill" : @"sun.max.fill", 18, UIImageSymbolWeightSemibold, AACLavender()) forState:UIControlStateNormal];
     [[UISelectionFeedbackGenerator new] selectionChanged];
-    [self aacBuild];
 }
 
 - (void)aacChanged {
@@ -12819,14 +12890,14 @@ static const NSInteger kAACHomeSecs[9] = {0, 12, 1, 2, 9, 3, 8, 5, 10};
 - (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)sec {
     NSInteger s = [self aacRealSec:sec];
     if (s == 6) return 9;
-    if (s == 8 && self.aacPage == 0) return AACHasDebug() ? 3 : 2;
+    if (s == 8 && self.aacPage == 0) return 3;
     if (s == 11) return 1;
     if (s == 7) return 1;
     if (s == 5) return 8;
     if (s == 1) return 6;
     if (s == 2) return 3;
     if (s == 4) return 1;
-    if (s == 3) return 4;
+    if (s == 3) return 3;
     return 2;
 }
 - (NSString *)tableView:(UITableView *)tv titleForFooterInSection:(NSInteger)sec {
@@ -12847,7 +12918,7 @@ static const NSInteger kAACHomeSecs[9] = {0, 12, 1, 2, 9, 3, 8, 5, 10};
     if ([self aacRealSec:ip.section] == 11) {
         title = AACL(@"Muốn cảm ơn?"); sym = @"gift.fill"; col = [UIColor colorWithRed:0.93 green:0.45 blue:0.42 alpha:1];
     } else if ([self aacRealSec:ip.section] == 8 && ip.row == 2) {
-        title = AACL(@"Khác"); sym = @"ladybug.fill"; col = [UIColor colorWithWhite:0.45 alpha:1]; val = AACL(@"Gỡ lỗi");
+        title = AACL(@"Khác"); sym = @"ellipsis.circle.fill"; col = [UIColor colorWithWhite:0.45 alpha:1]; val = AACHasDebug() ? AACL(@"Gỡ lỗi") : nil;
     } else if ([self aacRealSec:ip.section] == 8) {
         if (ip.row == 0) { title = AACL(@"Tác giả"); sym = @"person.crop.circle.fill"; col = [UIColor colorWithRed:0.35 green:0.40 blue:0.95 alpha:1]; val = @"Trần Bình"; }
         else { title = @"Donate"; sym = nil; col = nil; val = nil; }
@@ -13019,7 +13090,6 @@ static const NSInteger kAACHomeSecs[9] = {0, 12, 1, 2, 9, 3, 8, 5, 10};
     }
     if (sec == 3) {
         if (ip.row == 2) [self.navigationController pushViewController:[AACFontManagerVC new] animated:YES];
-        if (ip.row == 3) [self aacPickPanelFont:[tv cellForRowAtIndexPath:ip]];
         return;
     }
     if (sec != 0) return;
