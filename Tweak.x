@@ -6307,8 +6307,8 @@ static UIFont *AACPanelWebFont(int mode, CGFloat size, UIFontWeight w) {
     }
     if (!ps) return nil;
     AAC_FONT_INNER_SCOPE;
-    // Google Sans Flex / Plus Jakarta Sans trông to hơn SF: nhỏ lại 5 điểm (không nhỏ hơn 9)
-    return [UIFont fontWithName:ps size:MAX(9, size - 5)];
+    // Google Sans Flex / Plus Jakarta Sans trông to hơn SF: nhỏ lại 3 điểm (không nhỏ hơn 10)
+    return [UIFont fontWithName:ps size:MAX(10, size - 3)];
 }
 
 static NSString *AACPanelFontLabel(int mode) {
@@ -7224,6 +7224,10 @@ static UIView *AACCardBG(UIColor *c, BOOL top, BOOL bot) {
     self.tableView.separatorColor = AACSepColor();
     self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(aacPanelFontReady) name:kAACPanelFontReady object:nil];
+    self.tableView.estimatedSectionHeaderHeight = 28;
+    self.tableView.estimatedSectionFooterHeight = 8;
+    if ([self.tableView respondsToSelector:@selector(setSectionHeaderTopPadding:)])   // iOS 15+
+        ((void (*)(id, SEL, CGFloat))objc_msgSend)(self.tableView, @selector(setSectionHeaderTopPadding:), 0);
 }
 
 // Phông Google Fonts vừa tải xong: vẽ lại trang với kiểu chữ mới
@@ -7269,6 +7273,16 @@ static UIView *AACCardBG(UIColor *c, BOOL top, BOOL bot) {
     }
     AACTintSwitches(cell.contentView);
     if (cell.accessoryView) AACTintSwitches(cell.accessoryView);
+}
+
+// Khoảng cách giữa các nhóm gọn lại: nhóm không có tiêu đề / chân mục chỉ chừa 8 điểm
+- (CGFloat)tableView:(UITableView *)tv heightForHeaderInSection:(NSInteger)s {
+    NSString *t = [self respondsToSelector:@selector(tableView:titleForHeaderInSection:)] ? [self tableView:tv titleForHeaderInSection:s] : nil;
+    return t.length ? UITableViewAutomaticDimension : (s == 0 ? 12 : 8);
+}
+- (CGFloat)tableView:(UITableView *)tv heightForFooterInSection:(NSInteger)s {
+    NSString *t = [self respondsToSelector:@selector(tableView:titleForFooterInSection:)] ? [self tableView:tv titleForFooterInSection:s] : nil;
+    return t.length ? UITableViewAutomaticDimension : 8;
 }
 
 - (void)tableView:(UITableView *)tv willDisplayHeaderView:(UIView *)v forSection:(NSInteger)s {
@@ -10313,7 +10327,7 @@ static UIFont *AACSysFont(CGFloat size, UIFontWeight w);
         // chỉ tiêu đề nhỏ; chạm để xem đầy đủ
         c.tag = 9001;
         c.textLabel.text = self.items[(NSUInteger)ip.row][0];
-        c.textLabel.font = AACSysFont(15, UIFontWeightSemibold);
+        c.textLabel.font = AACRoundedFont(15, UIFontWeightSemibold);
         c.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
         return c;
     }
@@ -10324,7 +10338,7 @@ static UIFont *AACSysFont(CGFloat size, UIFontWeight w);
 }
 - (void)tableView:(UITableView *)tv willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)ip {
     [super tableView:tv willDisplayCell:cell forRowAtIndexPath:ip];
-    if (ip.section == 1) cell.textLabel.font = AACSysFont(15, UIFontWeightSemibold);
+    if (ip.section == 1) cell.textLabel.font = AACRoundedFont(15, UIFontWeightSemibold);
 }
 - (void)aacReloadAll {
     if (self.navigationController) AACStyleNavBar(self.navigationController);
@@ -10534,7 +10548,7 @@ static UIFont *AACSysFont(CGFloat size, UIFontWeight w) {
 
     UILabel *title = [UILabel new];
     title.text = AACL(@"Bạn thích Accent chứ?");
-    title.font = AACSysFont(28, UIFontWeightBold);
+    title.font = AACRoundedFont(28, UIFontWeightBold);
     title.textColor = white;
     title.textAlignment = NSTextAlignmentCenter;
     title.numberOfLines = 0;
@@ -10542,7 +10556,7 @@ static UIFont *AACSysFont(CGFloat size, UIFontWeight w) {
     title.minimumScaleFactor = 0.75;
     UILabel *body = [UILabel new];
     body.text = [NSString stringWithFormat:AACL(@"Mình làm Accent trong thời gian rảnh. Nếu nó giúp trải nghiệm của bạn tốt hơn, %@ sẽ giúp mình tiếp tục."), [AACThanksVC aacPhrase:self.item]];
-    body.font = AACSysFont(17, UIFontWeightRegular);
+    body.font = AACDescFont(17);
     body.textColor = [UIColor colorWithWhite:1 alpha:0.62];
     body.textAlignment = NSTextAlignmentCenter;
     body.numberOfLines = 0;
@@ -10561,7 +10575,7 @@ static UIFont *AACSysFont(CGFloat size, UIFontWeight w) {
     [go setImage:[AACFoodGlyph(self.item, 24) imageWithTintColor:white renderingMode:UIImageRenderingModeAlwaysOriginal] forState:UIControlStateNormal];
     [go setTitle:[NSString stringWithFormat:AACL(@"Mời mình %@"), [AACThanksVC aacPhrase:self.item]] forState:UIControlStateNormal];
     [go setTitleColor:white forState:UIControlStateNormal];
-    go.titleLabel.font = AACSysFont(20, UIFontWeightSemibold);
+    go.titleLabel.font = AACRoundedFont(20, UIFontWeightSemibold);
     go.titleLabel.adjustsFontSizeToFitWidth = YES;
     go.titleLabel.minimumScaleFactor = 0.7;
 #pragma clang diagnostic push
@@ -10578,7 +10592,7 @@ static UIFont *AACSysFont(CGFloat size, UIFontWeight w) {
     [later setTitle:AACL(@"Để sau") forState:UIControlStateNormal];
     [later setTitleColor:[UIColor colorWithWhite:1 alpha:0.55] forState:UIControlStateNormal];
     [later setTitleColor:[UIColor colorWithWhite:1 alpha:0.3] forState:UIControlStateHighlighted];
-    later.titleLabel.font = AACSysFont(18, UIFontWeightSemibold);
+    later.titleLabel.font = AACRoundedFont(18, UIFontWeightSemibold);
     [later addTarget:self action:@selector(aacLater) forControlEvents:UIControlEventTouchUpInside];
 
     for (UIView *v in @[wrap, title, body, go, later]) { v.translatesAutoresizingMaskIntoConstraints = NO; [card addSubview:v]; }
@@ -12776,7 +12790,7 @@ static UIButton *AACPetTile(UIImage *img, NSString *title, BOOL selected, NSInte
     AACPixelate(iv);
     iv.contentMode = UIViewContentModeCenter;
     iv.userInteractionEnabled = NO;
-    iv.tag = 31;
+    iv.tag = 77031;   // tag riêng, không trùng số thứ tự bé/skin (trước dùng 31/32 nên bé #32, #33 và skin 31, 32 bị đặt sai ô)
     [b addSubview:iv];
     if (title.length) {
         UILabel *l = [UILabel new];
@@ -12786,7 +12800,7 @@ static UIButton *AACPetTile(UIImage *img, NSString *title, BOOL selected, NSInte
         l.textAlignment = NSTextAlignmentCenter;
         l.adjustsFontSizeToFitWidth = YES;
         l.minimumScaleFactor = 0.7;
-        l.tag = 32;
+        l.tag = 77032;
         [b addSubview:l];
     }
     [b addTarget:target action:action forControlEvents:UIControlEventTouchUpInside];
@@ -12799,7 +12813,8 @@ static void AACLayoutTiles(UIView *row, NSArray<UIButton *> *tiles, int perRow) 
     for (NSUInteger i = 0; i < tiles.count; i++) {
         UIButton *b = tiles[i];
         b.frame = CGRectMake(pad + i * (w + pad), 4, w, H - 8);
-        UIView *iv = [b viewWithTag:31], *l = [b viewWithTag:32];
+        UIView *iv = nil, *l = nil;
+        for (UIView *v in b.subviews) { if (v.tag == 77031) iv = v; else if (v.tag == 77032) l = v; }
         CGFloat lh = l ? 16 : 0;
         iv.frame = CGRectMake(0, 2, w, H - 12 - lh);
         l.frame = CGRectMake(2, H - 10 - lh, w - 4, lh);
