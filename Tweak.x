@@ -694,6 +694,18 @@ static NSDictionary *AACLangEnglish(void) {
         @"Mỗi kiểu chữ sẽ dùng kiểu tương ứng trong họ này. Đóng hẳn và mở lại ứng dụng để áp dụng.": @"Each text style will use the matching style of this family. Fully close and reopen the app to apply.",
         @"Đang nhập phông chữ…": @"Importing fonts…",
         @"Mới": @"New",
+        @"Hàng rào gỗ": @"Wooden fence",
+        @"Lồng sắt": @"Iron cage",
+        @"Vườn cỏ": @"Grass garden",
+        @"Tự do": @"Free roam",
+        @"Bát nước": @"Water bowl",
+        @"Bát thức ăn": @"Food bowl",
+        @"Hết nước rồi…": @"Out of water…",
+        @"Đói quá…": @"So hungry…",
+        @"Chuồng": @"Enclosure",
+        @"Vườn thú mini ở chân trang: hàng rào gỗ, lồng sắt hoặc vườn cỏ. Trong chuồng bé chỉ đi lại bên trong.": @"A mini zoo in the footer: wooden fence, iron cage or grass garden. Inside an enclosure the pet only walks around within it.",
+        @"Bát ăn & nước": @"Food & water bowls",
+        @"Thức ăn và nước vơi dần theo thời gian và mỗi lần bé ăn uống. Chạm vào bát để đổ đầy.": @"Food and water run low over time and each time your pet eats or drinks. Tap a bowl to refill it.",
         @"Ếch": @"Frog",
         @"Rùa": @"Turtle",
         @"Voi": @"Elephant",
@@ -7324,7 +7336,9 @@ static void AACStyleCellFonts(UITableViewCell *cell) {
     [super layoutSubviews];
     UIView *l = [self viewWithTag:77051];
     CGSize s = self.bounds.size;
-    l.frame = CGRectMake(self.inset, 6, MAX(60, s.width - 2 * self.inset), MAX(0, s.height - 16));
+    CGFloat w = MAX(60, s.width - 2 * self.inset);
+    CGSize fit = [l sizeThatFits:CGSizeMake(w, CGFLOAT_MAX)];
+    l.frame = CGRectMake(self.inset, 6, w, ceil(fit.height));
 }
 @end
 
@@ -7409,7 +7423,7 @@ static void AACStyleCellFonts(UITableViewCell *cell) {
     return t.length ? UITableViewAutomaticDimension : (s == 0 ? 12 : 8);
 }
 // Chân mục tự vẽ (view thường, UIKit không chèn thêm chữ): chữ nằm sát ngay dưới nhóm, không khoảng trống thừa
-static CGFloat AACFooterInset(UITableView *tv) { return tv.layoutMargins.left + 18; }
+static CGFloat AACFooterInset(UITableView *tv) { return tv.layoutMargins.left; }   // thẳng hàng với tiêu đề nhóm
 - (UIView *)tableView:(UITableView *)tv viewForFooterInSection:(NSInteger)s {
     NSString *t = [self respondsToSelector:@selector(tableView:titleForFooterInSection:)] ? [self tableView:tv titleForFooterInSection:s] : nil;
     if (!t.length) return nil;
@@ -7430,7 +7444,7 @@ static CGFloat AACFooterInset(UITableView *tv) { return tv.layoutMargins.left + 
     CGFloat w = MAX(60, tv.bounds.size.width - 2 * AACFooterInset(tv));
     CGRect r = [t boundingRectWithSize:CGSizeMake(w, CGFLOAT_MAX) options:NSStringDrawingUsesLineFragmentOrigin
                              attributes:@{ NSFontAttributeName: AACDescFont(12.5) } context:nil];
-    return ceil(r.size.height) + 18;
+    return ceil(r.size.height) + 22;
 }
 
 - (void)tableView:(UITableView *)tv willDisplayHeaderView:(UIView *)v forSection:(NSInteger)s {
@@ -9180,7 +9194,6 @@ static UIImage *AACRowIconFixed(NSString *sym, UIColor *tint) {
 - (NSString *)tableView:(UITableView *)tv titleForFooterInSection:(NSInteger)s {
     NSInteger id_ = [self aacSec:s];
     if (id_ == 2) return AACL(@"Dấu chấm trên thước là giá trị mặc định: kéo qua sẽ rung nhẹ, đến gần sẽ tự hút vào. Chạm hai lần vào thước để về mặc định.");
-    if (id_ == 9) return AACL(@"Một số hiệu ứng viết lại theo Touch-Viz của OwnGoal Studio (giấy phép MIT), dựa trên LNTouchVisualizer của @LeoNatan (giấy phép MIT).");
     return nil;
 }
 
@@ -12403,7 +12416,235 @@ static CGFloat AACSnapCell(CGFloat want, CGFloat sc) {
     return MAX(1.0, floor(want * sc + 0.01)) / sc;
 }
 
+// ==== Vườn thú mini ở chân trang: chuồng (bật/tắt), bát thức ăn và bát nước vơi dần theo thời gian
+static NSString *const kPetPenKey   = @"AccentColorAll_PetPen";      // 0 tự do · 1 hàng rào gỗ · 2 lồng sắt · 3 vườn cỏ
+static NSString *const kPetBowlsKey = @"AccentColorAll_PetBowls";    // bật bát ăn + bát nước
+static NSString *const kPetFoodKey  = @"AccentColorAll_PetFood";     // mức còn lại (0…1) lúc lưu
+static NSString *const kPetFoodTKey = @"AccentColorAll_PetFoodTime";
+static NSString *const kPetWaterKey = @"AccentColorAll_PetWater";
+static NSString *const kPetWaterTKey = @"AccentColorAll_PetWaterTime";
+
+static NSInteger AACPetPen(void) { return MAX(0, MIN(3, [NSUserDefaults.standardUserDefaults integerForKey:kPetPenKey])); }
+static BOOL AACPetBowlsOn(void) {
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    return [d objectForKey:kPetBowlsKey] ? [d boolForKey:kPetBowlsKey] : YES;
+}
+static NSString *AACPetPenName(NSInteger p) {
+    switch (p) {
+        case 1: return AACL(@"Hàng rào gỗ");
+        case 2: return AACL(@"Lồng sắt");
+        case 3: return AACL(@"Vườn cỏ");
+        default: return AACL(@"Tự do");
+    }
+}
+
+// Bát: kind 0 thức ăn · 1 nước. Mức vơi dần: thức ăn hết sau 8 giờ, nước sau 6 giờ; mỗi lần bé ăn/uống bớt 15%.
+@interface AACPetBowl : UIControl
+@property (nonatomic, assign) int kind;
+@property (nonatomic, strong) UIImageView *img;
+@property (nonatomic, assign) CGFloat cell;
+- (CGFloat)level;
+- (void)setLevel:(CGFloat)v;
+- (void)refresh;
+@end
+
+@implementation AACPetBowl
+- (NSString *)aacKey { return self.kind ? kPetWaterKey : kPetFoodKey; }
+- (NSString *)aacTKey { return self.kind ? kPetWaterTKey : kPetFoodTKey; }
+- (CGFloat)level {
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    if (![d objectForKey:[self aacKey]]) return 1;
+    double v = [d doubleForKey:[self aacKey]], t = [d doubleForKey:[self aacTKey]];
+    double el = MAX(0, CFAbsoluteTimeGetCurrent() - t), period = self.kind ? 6 * 3600.0 : 8 * 3600.0;
+    return (CGFloat)MAX(0, MIN(1, v - el / period));
+}
+- (void)setLevel:(CGFloat)v {
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    [d setDouble:MAX(0, MIN(1, v)) forKey:[self aacKey]];
+    [d setDouble:CFAbsoluteTimeGetCurrent() forKey:[self aacTKey]];
+    [self refresh];
+}
+static UIImage *AACBowlImage(int kind, int lv) {
+    static UIImage *cache[2][5];
+    if (cache[kind][lv]) return cache[kind][lv];
+    enum { W = 16, H = 9 };
+    uint32_t px[H * W];
+    memset(px, 0, sizeof px);
+    uint32_t bowl = kind ? 0x4F9BFF : 0xF0465A, bowlD = kind ? 0x2F6BD6 : 0xB82C3E, rim = kind ? 0x9ECBFF : 0xFF8A9A;
+    uint32_t c1 = kind ? 0x6EC6FF : 0xB7774A, c2 = kind ? 0x3A9AD6 : 0x8A5232;
+    #define BP(X, Y, C) do { int _x = (X) + 1, _y = (Y) + 1; if (_x >= 0 && _x < W && _y >= 0 && _y < H) px[_y * W + _x] = 0xFF000000u | (C); } while (0)
+    if (lv >= 4) for (int x = 4; x <= 9; x++) BP(x, 0, ((x * 3) % 4) ? c1 : c2);
+    if (lv >= 3) for (int x = 2; x <= 11; x++) BP(x, 1, ((x * 5) % 3) ? c1 : c2);
+    for (int x = 0; x <= 13; x++) BP(x, 2, (x == 0 || x == 13) ? rim : (lv >= 2 ? (((x * 7) % 3) ? c1 : c2) : (lv == 1 && (x % 4 == 1) ? c1 : 0x3A3440)));
+    if (kind && lv >= 2) BP(3, 2, 0xFFFFFF);
+    for (int x = 0; x <= 13; x++) BP(x, 3, x == 2 ? 0xFFFFFF : bowl);
+    for (int x = 1; x <= 12; x++) BP(x, 4, bowl);
+    for (int x = 2; x <= 11; x++) BP(x, 5, bowlD);
+    #undef BP
+    // viền tối
+    uint32_t cp[H * W];
+    memcpy(cp, px, sizeof cp);
+    for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
+        if (cp[y * W + x]) continue;
+        if ((x > 0 && cp[y * W + x - 1]) || (x < W - 1 && cp[y * W + x + 1]) || (y > 0 && cp[(y - 1) * W + x]) || (y < H - 1 && cp[(y + 1) * W + x]))
+            px[y * W + x] = 0xFF000000u | AACPET_K;
+    }
+    cache[kind][lv] = AACPixelImage(px, W, H);
+    return cache[kind][lv];
+}
+- (instancetype)initWithKind:(int)kind cell:(CGFloat)cell {
+    if ((self = [super initWithFrame:CGRectMake(0, 0, 40, 30)])) {
+        _kind = kind;
+        _cell = cell;
+        _img = [UIImageView new];
+        AACPixelate(_img);
+        _img.contentMode = UIViewContentModeScaleToFill;
+        _img.userInteractionEnabled = NO;
+        [self addSubview:_img];
+        self.accessibilityLabel = kind ? AACL(@"Bát nước") : AACL(@"Bát thức ăn");
+        [self addTarget:self action:@selector(aacRefill) forControlEvents:UIControlEventTouchUpInside];
+        [self refresh];
+    }
+    return self;
+}
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGSize s = self.bounds.size, is = self.img.image.size;
+    CGFloat w = is.width * self.cell, h = is.height * self.cell;
+    self.img.frame = CGRectMake(round((s.width - w) / 2), s.height - h, w, h);
+}
+- (void)refresh {
+    CGFloat v = [self level];
+    int lv = v < 0.02 ? 0 : (v < 0.25 ? 1 : (v < 0.5 ? 2 : (v < 0.75 ? 3 : 4)));
+    self.img.image = AACBowlImage(self.kind, lv);
+    [self setNeedsLayout];
+}
+// Chạm vào bát: đổ đầy lại
+- (void)aacRefill {
+    [self setLevel:1];
+    [[UINotificationFeedbackGenerator new] notificationOccurred:UINotificationFeedbackTypeSuccess];
+    UIImage *sp = AACEmoteImage(self.kind ? AACEmoteDrop : AACEmoteCarrot);
+    for (int i = 0; i < 3; i++) {
+        UIImageView *e = [[UIImageView alloc] initWithImage:sp];
+        AACPixelate(e);
+        e.contentMode = UIViewContentModeScaleToFill;
+        e.bounds = CGRectMake(0, 0, sp.size.width * self.cell * 0.8, sp.size.height * self.cell * 0.8);
+        e.center = CGPointMake(self.bounds.size.width / 2 + (i - 1) * 8, 4);
+        [self addSubview:e];
+        [UIView animateWithDuration:0.8 delay:0.08 * i options:UIViewAnimationOptionCurveEaseOut animations:^{
+            e.center = CGPointMake(e.center.x, e.center.y - 16);
+            e.alpha = 0;
+        } completion:^(BOOL f) { [e removeFromSuperview]; }];
+    }
+}
+@end
+
+// Nền chuồng (vẽ sau lưng bé) và song lồng (vẽ trước mặt bé), từng ô pixel khớp điểm ảnh
+@interface AACHabitatView : UIView
+@property (nonatomic, assign) NSInteger style;
+@property (nonatomic, assign) BOOL front;
+@property (nonatomic, assign) CGFloat cell, groundY;   // groundY: toạ độ mặt đất (theo view này)
+@end
+
+@implementation AACHabitatView
+- (instancetype)initWithFrame:(CGRect)f {
+    if ((self = [super initWithFrame:f])) {
+        self.backgroundColor = UIColor.clearColor;
+        self.opaque = NO;
+        self.userInteractionEnabled = NO;
+        self.contentMode = UIViewContentModeRedraw;
+        objc_setAssociatedObject(self, kNoTouch, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    return self;
+}
+static void AACHRect(CGContextRef c, CGFloat x, CGFloat y, CGFloat w, CGFloat h, uint32_t col, CGFloat a) {
+    CGContextSetFillColorWithColor(c, AACHexColor(col, a).CGColor);
+    CGContextFillRect(c, CGRectMake(x, y, w, h));
+}
+- (void)drawRect:(CGRect)r {
+    CGContextRef c = UIGraphicsGetCurrentContext();
+    CGSize s = self.bounds.size;
+    CGFloat k = self.cell > 0 ? self.cell : 2, gy = self.groundY, sc = AACScreenScale(self);
+    CGFloat (^snap)(CGFloat) = ^CGFloat(CGFloat v) { return round(v * sc) / sc; };
+    uint32_t K = AACPET_K;
+    if (self.front) {
+        if (self.style != 2) return;
+        // song lồng sắt phía trước
+        uint32_t bar = 0x5A606C, hi = 0x8A94A2;
+        AACHRect(c, 0, 0, s.width, snap(2 * k), K, 1);
+        AACHRect(c, 0, snap(k * 0.5), s.width, snap(k), bar, 1);
+        for (CGFloat x = snap(2 * k); x < s.width - k; x += snap(10 * k)) {
+            AACHRect(c, x, 0, snap(k), gy + snap(2 * k), bar, 0.9);
+            AACHRect(c, x, 0, snap(k * 0.5), gy + snap(2 * k), hi, 0.6);
+        }
+        AACHRect(c, s.width - snap(k), 0, snap(k), gy + snap(2 * k), bar, 0.9);
+        AACHRect(c, 0, gy + snap(k), s.width, snap(2 * k), bar, 1);
+        return;
+    }
+    if (self.style == 0) return;
+    // mặt đất
+    uint32_t g1 = self.style == 2 ? 0xE8D2A0 : 0x7CCB6A, g2 = self.style == 2 ? 0xD0B47A : 0x5AAE52, g3 = self.style == 2 ? 0xF4E2B8 : 0x9EE08A;
+    CGFloat gh = snap(5 * k);
+    AACHRect(c, 0, gy, s.width, gh, g1, 1);
+    AACHRect(c, 0, gy, s.width, snap(k), g3, 1);
+    for (CGFloat x = 0; x < s.width; x += snap(3 * k)) {
+        int n = (int)(x / k);
+        if (n % 3 == 0) AACHRect(c, x, gy - snap(k), snap(k), snap(k), g1, 1);   // ngọn cỏ / rơm
+        if (n % 5 == 2) AACHRect(c, x, gy + snap(2 * k), snap(k), snap(k), g2, 1);
+    }
+    AACHRect(c, 0, gy + gh, s.width, snap(k * 0.6), K, 0.25);
+    if (self.style == 1) {   // hàng rào gỗ phía sau
+        uint32_t wood = 0xC08A50, woodD = 0x7A4E2A, woodH = 0xE0B07A;
+        CGFloat ph = snap(16 * k), top = gy - ph;
+        for (int rr = 0; rr < 2; rr++) {
+            CGFloat ry = top + snap((rr ? 10 : 4) * k);
+            AACHRect(c, 0, ry - snap(k * 0.5), s.width, snap(3 * k), K, 1);
+            AACHRect(c, 0, ry, s.width, snap(2 * k), wood, 1);
+            AACHRect(c, 0, ry, s.width, snap(k * 0.6), woodH, 1);
+        }
+        for (CGFloat x = snap(4 * k); x < s.width - 2 * k; x += snap(14 * k)) {
+            AACHRect(c, x - snap(k * 0.5), top - snap(k * 0.5), snap(4 * k), ph + snap(k), K, 1);
+            AACHRect(c, x, top, snap(3 * k), ph, wood, 1);
+            AACHRect(c, x, top, snap(k), ph, woodH, 1);
+            AACHRect(c, x + snap(2 * k), top, snap(k), ph, woodD, 1);
+            AACHRect(c, x + snap(k), top - snap(k), snap(k), snap(k), wood, 1);   // đầu cọc nhọn
+        }
+    } else if (self.style == 2) {   // lồng: vách sau mờ
+        uint32_t bar = 0x8A94A2;
+        AACHRect(c, 0, 0, s.width, gy, 0xC8CCD6, 0.18);
+        for (CGFloat x = snap(7 * k); x < s.width; x += snap(10 * k)) AACHRect(c, x, snap(2 * k), snap(k * 0.6), gy - snap(2 * k), bar, 0.35);
+        AACHRect(c, 0, snap(gy * 0.45), s.width, snap(k * 0.6), bar, 0.3);
+    } else {   // vườn cỏ: bụi cây hai góc, hoa nhỏ
+        uint32_t leaf = 0x5AAE52, leafD = 0x3E8A3E, leafH = 0x8ED878;
+        CGFloat bw = snap(18 * k), bh = snap(12 * k);
+        for (int side = 0; side < 2; side++) {
+            CGFloat bx = side ? s.width - bw - snap(2 * k) : snap(2 * k), by = gy - bh;
+            for (int i = 0; i < 3; i++) {
+                CGFloat cx = bx + bw * (0.25 + 0.25 * i), cy = by + bh * (i == 1 ? 0.35 : 0.55), rad = (i == 1 ? 0.42 : 0.34) * bw;
+                CGContextSetFillColorWithColor(c, AACHexColor(K, 1).CGColor);
+                CGContextFillEllipseInRect(c, CGRectMake(cx - rad - k * 0.6, cy - rad * 0.8 - k * 0.6, 2 * rad + 1.2 * k, 1.6 * rad + 1.2 * k));
+            }
+            for (int i = 0; i < 3; i++) {
+                CGFloat cx = bx + bw * (0.25 + 0.25 * i), cy = by + bh * (i == 1 ? 0.35 : 0.55), rad = (i == 1 ? 0.42 : 0.34) * bw;
+                CGContextSetFillColorWithColor(c, AACHexColor(i == 1 ? leaf : leafD, 1).CGColor);
+                CGContextFillEllipseInRect(c, CGRectMake(cx - rad, cy - rad * 0.8, 2 * rad, 1.6 * rad));
+                AACHRect(c, snap(cx - rad * 0.4), snap(cy - rad * 0.5), snap(k), snap(k), leafH, 1);
+            }
+            AACHRect(c, bx, gy - snap(k), bw, snap(k), leafD, 1);
+        }
+        static const uint32_t fl[3] = {0xFF6FAE, 0xFFC93C, 0xFFFFFF};
+        for (int i = 0; i < 6; i++) {
+            CGFloat fx = snap(s.width * (0.18 + 0.13 * i));
+            AACHRect(c, fx, gy - snap(2 * k), snap(k), snap(2 * k), leafD, 1);
+            AACHRect(c, fx - snap(k), gy - snap(3 * k), snap(3 * k), snap(k), fl[i % 3], 1);
+            AACHRect(c, fx, gy - snap(4 * k), snap(k), snap(k), fl[i % 3], 1);
+        }
+    }
+}
+@end
+
 @interface AACPetView : UIView <UIGestureRecognizerDelegate>
+@property (nonatomic, weak) AACPetBowl *foodBowl, *waterBowl;   // bát ăn / bát nước cạnh bé (nếu có)
 @property (nonatomic, assign) AACPetSpec spec;
 @property (nonatomic, assign) BOOL followCurrent;   // tự đổi theo pet đang dùng
 @property (nonatomic, assign) BOOL wanders;         // thỉnh thoảng bước tại chỗ (vẫn đứng giữa)
@@ -12431,6 +12672,8 @@ static CGFloat AACSnapCell(CGFloat want, CGFloat sc) {
     CGPoint _roam;                       // đang đứng lệch khỏi chỗ gốc bao nhiêu (đi lại 8 hướng)
     BOOL _roaming;
     int _roamGen, _fxLive;
+    CGFloat _strokeX;                    // vuốt ve: vị trí, chiều, số lần
+    int _strokeDir, _strokes;
     UIImageView *_compV;                 // bạn đồng hành
     int _compKind, _compT, _compLand, _compBug, _compBugDir, _compFlap;
     BOOL _held, _walking, _busy, _scrollWas, _sweat;
@@ -12462,6 +12705,10 @@ static CGFloat AACSnapCell(CGFloat want, CGFloat sc) {
         lp.minimumPressDuration = 0.3;
         lp.allowableMovement = 10000;
         lp.delegate = self;
+        // Vuốt ngang qua lại trên bé (vuốt ve) → lim dim rồi ngủ
+        UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(aacStroke:)];
+        pan.delegate = self;
+        [self addGestureRecognizer:pan];
         [self addGestureRecognizer:t];
         [self addGestureRecognizer:lp];
         self.isAccessibilityElement = YES;
@@ -12479,6 +12726,14 @@ static CGFloat AACSnapCell(CGFloat want, CGFloat sc) {
 }
 
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)g shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)o { return NO; }
+// Vuốt ve chỉ nhận khi kéo ngang (kéo dọc vẫn cuộn trang)
+- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)g {
+    if ([g isKindOfClass:UIPanGestureRecognizer.class]) {
+        CGPoint v = [(UIPanGestureRecognizer *)g velocityInView:self];
+        return fabs(v.x) > fabs(v.y) * 1.2 && !_held;
+    }
+    return YES;
+}
 
 - (void)setSpec:(AACPetSpec)spec { _spec = spec; [self aacRender]; [self aacSetupComp]; }
 
@@ -12707,6 +12962,7 @@ static CGFloat AACSnapCell(CGFloat want, CGFloat sc) {
     [self aacCompStep];
     [self aacFxStep];
     [self aacAutoStep];
+    if (_tick % 300 == 0) { [self.foodBowl refresh]; [self.waterBowl refresh]; }   // bát vơi dần
 }
 
 - (void)aacSetFace:(int)f ticks:(int)n {
@@ -12861,6 +13117,16 @@ static CGFloat AACSnapCell(CGFloat want, CGFloat sc) {
 
 // Hành động ngẫu nhiên khi rảnh
 - (void)aacRandomAct {
+    // Có bát: thỉnh thoảng (đói/khát thì thường hơn) đi tới bát ăn hoặc uống
+    if (self.foodBowl || self.waterBowl) {
+        CGFloat fl = self.foodBowl ? [self.foodBowl level] : 1, wl = self.waterBowl ? [self.waterBowl level] : 1;
+        uint32_t chance = (MIN(fl, wl) < 0.3) ? 40 : 16;
+        if (arc4random_uniform(100) < chance) {
+            AACPetBowl *b = (!self.waterBowl || (self.foodBowl && (fl < wl || (fl == wl && arc4random_uniform(2))))) ? self.foodBowl : self.waterBowl;
+            [self aacGoToBowl:b];
+            return;
+        }
+    }
     // Có vùng đi lại: nửa số lần là đi dạo 8 hướng / phi nước đại / chạy vòng, còn lại là các động tác khác
     if (self.roamBounds && self.wanders) {
         uint32_t m = arc4random_uniform(100);
@@ -13011,10 +13277,128 @@ static CGFloat AACSnapCell(CGFloat want, CGFloat sc) {
         return;
     }
     if (_faceLeft > 0 && _face == 5) { [self aacSetFace:5 ticks:12]; [self aacHop:10]; return; }
-    [self aacSetFace:2 ticks:12];
-    [self aacHop:12];
     [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight] impactOccurred];
-    [self aacEmote:AACEmoteHeart];
+    [self aacTapReact];
+}
+
+// Chạm một lần: phản ứng ngẫu nhiên như con vật thật (vui, giật mình, ngượng, kêu, liếm, nháy mắt, tò mò…)
+- (void)aacTapReact {
+    switch (arc4random_uniform(16)) {
+        case 0: [self aacSetFace:2 ticks:12]; [self aacHop:12]; [self aacEmote:AACEmoteHeart]; break;
+        case 1: [self aacSetFace:3 ticks:10]; [self aacEmote:AACEmoteBang dx:0 rise:14 life:0.8]; [self aacHop:6]; break;
+        case 2: [self aacSetFace:13 ticks:18]; [self aacEmote:AACEmoteHeart dx:-6 rise:16 life:1.0]; break;
+        case 3: [self aacNeigh]; break;
+        case 4: [self aacSetFace:15 ticks:14]; [self aacEmote:AACEmoteSpark dx:-8 rise:12 life:0.8]; break;
+        case 5: [self aacSetFace:16 ticks:16]; [self aacHop:5]; break;
+        case 6: [self aacSetFace:11 ticks:16]; [self aacEmote:AACEmoteAsk dx:4 rise:16 life:1.1]; [self aacFace:-_dir]; break;
+        case 7: [self aacWag]; break;
+        case 8: [self aacStarEyes]; break;
+        case 9: [self aacSetFace:12 ticks:16]; [self aacEmote:AACEmoteNote dx:-6 rise:20 life:1.0]; [self aacHop:8]; break;
+        case 10: [self aacSetFace:19 ticks:16]; break;
+        case 11: [self aacSpin]; break;
+        case 12: [self aacSetFace:5 ticks:16]; [self aacHeartBurst]; break;
+        case 13: {   // hắt xì
+            [self aacSetFace:8 ticks:7];
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                if (self->_held) return;
+                [self aacSetFace:3 ticks:6]; [self aacShake:3 times:3]; [self aacEmote:AACEmoteBang dx:-6 rise:12 life:0.7];
+            });
+            break;
+        }
+        case 14: [self aacSniff]; break;
+        default: [self aacSetFace:10 ticks:12]; [self aacJump:16 then:nil]; break;
+    }
+}
+
+// ---- Vuốt ve để ru ngủ
+- (void)aacStroke:(UIPanGestureRecognizer *)g {
+    CGFloat x = [g translationInView:self].x;
+    if (g.state == UIGestureRecognizerStateBegan) {
+        _strokeX = x; _strokeDir = 0; _strokes = 0;
+        [self aacLockScroll:YES];
+        return;
+    }
+    if (g.state == UIGestureRecognizerStateChanged) {
+        CGFloat d = x - _strokeX;
+        if (fabs(d) > 14) {
+            int dir = d > 0 ? 1 : -1;
+            if (dir != _strokeDir) { _strokeDir = dir; _strokes++; [self aacStroked]; }
+            _strokeX = x;
+        }
+        return;
+    }
+    [self aacLockScroll:NO];
+}
+- (void)aacStroked {
+    [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleSoft] impactOccurred];
+    _roamGen++;   // đang đi thì đứng lại cho vuốt ve
+    if (_idle > AACPET_SLEEP) { [self aacEmote:AACEmoteHeart dx:(CGFloat)arc4random_uniform(10) - 5 rise:12 life:0.9]; return; }   // đang ngủ: ngủ say hơn
+    if (_strokes <= 1) {
+        _idle = 0;
+        [self aacSetFace:13 ticks:20];
+        [self aacEmote:AACEmoteHeart dx:-4 rise:14 life:1.0];
+    } else if (_strokes <= 3) {
+        [self aacSetFace:7 ticks:24];
+        [self aacCrouch:6];
+        [self aacEmote:AACEmoteZ dx:8 rise:14 life:1.0];
+    } else {
+        [self aacGoToSleep];
+    }
+}
+- (void)aacGoToSleep {
+    _faceLeft = 0;
+    _busy = NO;
+    _idle = AACPET_SLEEP + 1;
+    _zIn = 0;
+    [self aacCrouch:12];
+    [self aacRender];
+    [self aacEmote:AACEmoteZ dx:8 rise:20 life:1.4];
+}
+
+// ---- Ăn / uống ở bát
+- (void)aacGoToBowl:(AACPetBowl *)bowl {
+    if (!bowl || bowl.superview != self.superview) return;
+    CGPoint bc = bowl.center, hc = self.center;
+    CGFloat w = [self aacBodyRect].size.width;
+    BOOL left = bc.x < hc.x + _roam.x;
+    CGPoint t = CGPointMake((left ? bc.x + w * 0.4 : bc.x - w * 0.4) - hc.x,
+                            (CGRectGetMaxY(bowl.frame) - 1) - (hc.y + self.bounds.size.height / 2 - 3));
+    CGRect L = [self aacRoamLimits];
+    if (!CGRectIsNull(L)) {
+        t.x = MAX(CGRectGetMinX(L), MIN(CGRectGetMaxX(L), t.x));
+        t.y = MAX(CGRectGetMinY(L), MIN(CGRectGetMaxY(L), t.y));
+    } else {
+        t = CGPointMake(MAX(-60, MIN(60, t.x)), 0);
+    }
+    __weak AACPetView *ws = self;
+    __weak AACPetBowl *wb = bowl;
+    [self aacRoamTo:t speed:42 gallop:NO done:^{ [ws aacEatFrom:wb left:left]; }];
+}
+- (void)aacEatFrom:(AACPetBowl *)bowl left:(BOOL)left {
+    if (!bowl || _held) return;
+    [self aacFace:left ? 1 : -1];
+    if ([bowl level] < 0.02) {   // bát trống: buồn, đòi ăn
+        [self aacSetFace:9 ticks:26];
+        [self aacSay:bowl.kind ? AACL(@"Hết nước rồi…") : AACL(@"Đói quá…")];
+        [self aacEmote:AACEmoteCloud dx:0 rise:3 life:2.0];
+        return;
+    }
+    _busy = YES;
+    [self aacCrouch:22];
+    [self aacSetFace:13 ticks:22];
+    int kind = bowl.kind;
+    for (int i = 0; i < 4; i++) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.45 * i * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (self->_held) return;
+        [self aacEmote:(kind ? AACEmoteDrop : AACEmoteCarrot) dx:-10 rise:6 life:0.7];
+    });
+    __weak AACPetBowl *wb = bowl;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.1 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        self->_busy = NO;
+        AACPetBowl *b = wb;
+        if (b) [b setLevel:[b level] - 0.15];
+        [self aacSetFace:2 ticks:12];
+        [self aacEmote:AACEmoteHeart dx:4 rise:18 life:1.0];
+    });
 }
 
 - (void)aacLockScroll:(BOOL)lock {
@@ -13862,7 +14246,7 @@ static void AACLayoutTiles(UIView *row, NSArray<UIButton *> *tiles, int perRow) 
 }
 - (void)viewWillAppear:(BOOL)animated { [super viewWillAppear:animated]; [self.tableView reloadData]; }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return 2; }
-- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s { return s == 0 ? 2 : (AACPET_COUNT + 3) / 4; }
+- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s { return s == 0 ? 4 : (AACPET_COUNT + 3) / 4; }
 - (CGFloat)tableView:(UITableView *)tv heightForRowAtIndexPath:(NSIndexPath *)ip { return ip.section == 0 ? UITableViewAutomaticDimension : 96; }
 - (NSString *)tableView:(UITableView *)tv titleForHeaderInSection:(NSInteger)s {
     return s == 1 ? [NSString stringWithFormat:AACL(@"Đã mở %lu/%d bé"), (unsigned long)AACPetOwned().count, AACPET_COUNT] : nil;
@@ -13871,6 +14255,28 @@ static void AACLayoutTiles(UIView *row, NSArray<UIButton *> *tiles, int perRow) 
     return s == 1 ? AACL(@"Chạm bé đã mở để xem, đổi skin, vật phẩm, bạn đồng hành, hiệu ứng hoặc đặt ở chân trang. Mỗi ngày có 10 quả trứng mới trong mục Thú cưng.") : nil;
 }
 - (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
+    if (ip.section == 0 && ip.row == 2) {   // chuồng
+        UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
+        c.tag = 9002;
+        c.textLabel.text = AACL(@"Chuồng");
+        c.detailTextLabel.text = AACL(@"Vườn thú mini ở chân trang: hàng rào gỗ, lồng sắt hoặc vườn cỏ. Trong chuồng bé chỉ đi lại bên trong.");
+        c.detailTextLabel.numberOfLines = 0;
+        c.accessoryView = AACChevronAccessory(AACPetPenName(AACPetPen()));
+        return c;
+    }
+    if (ip.section == 0 && ip.row == 3) {   // bát ăn & nước
+        UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
+        c.tag = 9002;
+        c.textLabel.text = AACL(@"Bát ăn & nước");
+        c.detailTextLabel.text = AACL(@"Thức ăn và nước vơi dần theo thời gian và mỗi lần bé ăn uống. Chạm vào bát để đổ đầy.");
+        c.detailTextLabel.numberOfLines = 0;
+        c.selectionStyle = UITableViewCellSelectionStyleNone;
+        UISwitch *sw = [UISwitch new];
+        sw.on = AACPetBowlsOn();
+        [sw addTarget:self action:@selector(aacBowls:) forControlEvents:UIControlEventValueChanged];
+        c.accessoryView = sw;
+        return c;
+    }
     if (ip.section == 0 && ip.row == 1) {
         UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
         c.tag = 9002;
@@ -13933,6 +14339,26 @@ static void AACLayoutTiles(UIView *row, NSArray<UIButton *> *tiles, int perRow) 
     AACPetEditVC *v = [AACPetEditVC new];
     v.petId = i;
     [self.navigationController pushViewController:v animated:YES];
+}
+- (void)aacBowls:(UISwitch *)sw { [NSUserDefaults.standardUserDefaults setBool:sw.isOn forKey:kPetBowlsKey]; }
+- (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
+    [tv deselectRowAtIndexPath:ip animated:YES];
+    if (ip.section != 0 || ip.row != 2) return;
+    UIAlertController *ac = [UIAlertController alertControllerWithTitle:AACL(@"Chuồng") message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak typeof(self) ws = self;
+    for (NSInteger i = 0; i < 4; i++) {
+        NSString *t = AACPetPenName(i);
+        if (AACPetPen() == i) t = [@"✓ " stringByAppendingString:t];
+        [ac addAction:[UIAlertAction actionWithTitle:t style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+            [NSUserDefaults.standardUserDefaults setInteger:i forKey:kPetPenKey];
+            [ws.tableView reloadData];
+        }]];
+    }
+    [ac addAction:[UIAlertAction actionWithTitle:AACL(@"Huỷ") style:UIAlertActionStyleCancel handler:nil]];
+    UITableViewCell *cell = [tv cellForRowAtIndexPath:ip];
+    ac.popoverPresentationController.sourceView = cell ?: self.view;
+    ac.popoverPresentationController.sourceRect = (cell ?: self.view).bounds;
+    [self presentViewController:ac animated:YES completion:nil];
 }
 - (void)aacAutoLook:(UISwitch *)sw {
     [NSUserDefaults.standardUserDefaults setBool:sw.isOn forKey:kPetAutoKey];
@@ -15439,6 +15865,7 @@ static void AACBgApplyAll(void) {
     [super viewWillAppear:animated];
     [self aacRefreshNavItems];
     [self.tableView reloadData];
+    [self aacRefreshZoo];
 }
 
 // Trang chính: trái = chế độ tối, phải = xong. Trang con: trái = quay lại.
@@ -15500,33 +15927,88 @@ static void AACBgApplyAll(void) {
     }];
 }
 
+static NSInteger gFooterPen = -1, gFooterBowls = -1;
+
 - (void)buildAuthorFooter {
-    AACPassView *box = [[AACPassView alloc] initWithFrame:CGRectMake(0, 0, 320, 150)];
+    NSInteger pen = AACPetPen();
+    BOOL bowls = AACPetBowlsOn();
+    gFooterPen = pen; gFooterBowls = bowls;
+    CGFloat W = self.tableView.bounds.size.width > 10 ? self.tableView.bounds.size.width : 320;
+    CGFloat petTop = pen ? 62 : 18, petBot = petTop + 70, habTop = pen ? 6 : 0;
+    AACPassView *box = [[AACPassView alloc] initWithFrame:CGRectMake(0, 0, W, petBot + (pen ? 18 : 8) + 44)];
     box.clipsToBounds = NO;
     box.layer.zPosition = 5;   // bé đi lên phần Tác giả vẫn nằm trên các ô
-    // Pet tương tác phía trên dòng giới thiệu (đổi bé khác trong mục Trò chơi)
     AACPetDailyRotate();
+    CGFloat cell = AACSnapCell(1.7, AACScreenScale(self.tableView));
+    // Vườn thú mini: nền chuồng phía sau, song lồng phía trước
+    AACHabitatView *back = nil, *front = nil;
+    CGRect habR = CGRectMake(16, habTop, W - 32, petBot - habTop + 12);
+    if (pen) {
+        back = [[AACHabitatView alloc] initWithFrame:habR];
+        back.style = pen; back.cell = cell; back.groundY = petBot - 3 - habTop;
+        back.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+        [box addSubview:back];
+        front = [[AACHabitatView alloc] initWithFrame:habR];
+        front.style = pen; front.cell = cell; front.groundY = petBot - 3 - habTop; front.front = YES;
+        front.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+        if (pen == 1 || pen == 3) {   // bảng tên kiểu sở thú
+            UILabel *sign = [UILabel new];
+            sign.tag = 77061;
+            sign.text = AACPetNick(AACPetCurrentId());
+            sign.font = AACRoundedFont(9, UIFontWeightBold);
+            sign.textColor = UIColor.whiteColor;
+            sign.textAlignment = NSTextAlignmentCenter;
+            sign.backgroundColor = AACHexColor(0xA8703E, 1);
+            sign.layer.cornerRadius = 3;
+            sign.layer.masksToBounds = YES;
+            sign.layer.borderWidth = 1;
+            sign.layer.borderColor = AACHexColor(AACPET_K, 1).CGColor;
+            [sign sizeToFit];
+            sign.frame = CGRectMake(10, petBot - habTop - 3 - 36, ceil(sign.bounds.size.width) + 10, 14);
+            [back addSubview:sign];
+        }
+    }
     AACPetView *pet = [[AACPetView alloc] initWithFrame:CGRectMake(0, 0, 64, 70)];
     pet.followCurrent = YES;
     pet.wanders = YES;
     pet.autoLook = YES;
-    // Vùng đi lại: từ đầu nhóm Tác giả (nhóm cuối của trang chính) xuống tới chỗ đứng gốc của bé
     __weak typeof(self) wsf = self;
     __weak UIView *wbox = box;
+    __weak UIView *wback = back;
     pet.roamBounds = ^CGRect {
         AACSettingsVC *sv = wsf;
         UIView *bx = wbox;
+        if (!sv || !bx) return CGRectNull;
+        if (pen) {   // trong chuồng: chỉ đi lại trong khung
+            UIView *hb = wback;
+            CGRect h = hb ? hb.frame : CGRectMake(16, habTop, bx.bounds.size.width - 32, petBot - habTop);
+            return CGRectMake(CGRectGetMinX(h) + 6, CGRectGetMinY(h) + 2, h.size.width - 12, petBot - CGRectGetMinY(h) - 2);
+        }
+        // tự do: từ đầu nhóm Tác giả (nhóm cuối của trang chính) xuống tới chỗ đứng gốc của bé
         UITableView *tv = sv.tableView;
         NSInteger last = tv.numberOfSections - 1;
-        if (!sv || !bx || last < 0) return CGRectNull;
+        if (last < 0) return CGRectNull;
         CGRect sec = [bx convertRect:[tv rectForSection:last] fromView:tv];
-        CGFloat top = CGRectGetMinY(sec) + 6, bottom = 18 + 70;
+        CGFloat top = CGRectGetMinY(sec) + 6, bottom = petBot;
         if (bottom - top < 70) top = bottom - 70;
         return CGRectMake(14, top, bx.bounds.size.width - 28, bottom - top);
     };
     pet.cell = 1.7;   // ≈ cỡ pet của Rex; làm tròn theo điểm ảnh màn hình
     pet.translatesAutoresizingMaskIntoConstraints = NO;
+    if (bowls) {   // bát thức ăn (trái) + bát nước (phải), đứng trên mặt đất
+        AACPetBowl *food = [[AACPetBowl alloc] initWithKind:0 cell:cell], *water = [[AACPetBowl alloc] initWithKind:1 cell:cell];
+        CGFloat inset = pen ? 34 : 40;
+        food.frame = CGRectMake(inset - 20, petBot - 1 - 30, 40, 30);
+        food.autoresizingMask = UIViewAutoresizingFlexibleRightMargin;
+        water.frame = CGRectMake(W - inset - 20, petBot - 1 - 30, 40, 30);
+        water.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
+        [box addSubview:food];
+        [box addSubview:water];
+        pet.foodBowl = food;
+        pet.waterBowl = water;
+    }
     [box addSubview:pet];
+    if (front) [box addSubview:front];
     UILabel *a = [UILabel new];
     a.text = AACL(@"Tinh chỉnh nhỏ, khác biệt lớn — dành cho mọi ứng dụng.");
     a.tag = 77041;
@@ -15538,15 +16020,31 @@ static void AACBgApplyAll(void) {
     [box addSubview:a];
     [NSLayoutConstraint activateConstraints:@[
         [pet.centerXAnchor constraintEqualToAnchor:box.centerXAnchor],
-        [pet.topAnchor constraintEqualToAnchor:box.topAnchor constant:18],
+        [pet.topAnchor constraintEqualToAnchor:box.topAnchor constant:petTop],
         [pet.widthAnchor constraintEqualToConstant:64],
         [pet.heightAnchor constraintEqualToConstant:70],
         [a.centerXAnchor constraintEqualToAnchor:box.centerXAnchor],
-        [a.topAnchor constraintEqualToAnchor:pet.bottomAnchor constant:8],
+        [a.topAnchor constraintEqualToAnchor:pet.bottomAnchor constant:(pen ? 18 : 8)],
         [a.leadingAnchor constraintGreaterThanOrEqualToAnchor:box.leadingAnchor constant:24],
         [a.trailingAnchor constraintLessThanOrEqualToAnchor:box.trailingAnchor constant:-24],
     ]];
     self.tableView.tableFooterView = box;
+}
+
+// Quay về trang chính sau khi đổi chuồng / bát: dựng lại chân trang; cập nhật bảng tên
+- (void)aacRefreshZoo {
+    if (self.aacPage != 0) return;
+    if (AACPetPen() != gFooterPen || (NSInteger)AACPetBowlsOn() != gFooterBowls) { [self buildAuthorFooter]; return; }
+    UILabel *sign = (UILabel *)[self.tableView.tableFooterView viewWithTag:77061];
+    if ([sign isKindOfClass:UILabel.class]) {
+        NSString *n = AACPetNick(AACPetCurrentId());
+        if (![sign.text isEqualToString:n]) {
+            sign.text = n;
+            CGRect f = sign.frame;
+            f.size.width = ceil([sign sizeThatFits:CGSizeMake(200, 14)].width) + 10;
+            sign.frame = f;
+        }
+    }
 }
 
 - (void)viewDidLayoutSubviews {
