@@ -694,6 +694,37 @@ static NSDictionary *AACLangEnglish(void) {
         @"Mỗi kiểu chữ sẽ dùng kiểu tương ứng trong họ này. Đóng hẳn và mở lại ứng dụng để áp dụng.": @"Each text style will use the matching style of this family. Fully close and reopen the app to apply.",
         @"Đang nhập phông chữ…": @"Importing fonts…",
         @"Mới": @"New",
+        @"Đi dù lượn nào!": @"Paragliding time!",
+        @"Lên trời chơi thôi~": @"Up to the sky~",
+        @"Bay cao bay xa!": @"Fly high, fly far!",
+        @"Mình là phi công dù lượn!": @"I'm a paraglider pilot!",
+        @"Bung dù!": @"Chute open!",
+        @"Gió mát quá~": @"Such a nice breeze~",
+        @"Nhìn từ trên cao đẹp ghê!": @"The view up here is great!",
+        @"Lượn lờ lượn lờ~": @"Gliding along~",
+        @"Yaaay, bay nè!": @"Yaaay, flying!",
+        @"Đáp nhẹ như lông!": @"Light as a feather!",
+        @"Lần nữa nha!": @"Again!",
+        @"10 điểm hạ cánh!": @"Perfect 10 landing!",
+        @"Bay đã quá trời!": @"That was awesome!",
+        @"Cất dù thôi~": @"Packing up the glider~",
+        @"Mai bay tiếp nha!": @"Fly again tomorrow!",
+        @"Ơ, đồ chơi của mình mà!": @"Hey, that's my toy!",
+        @"Trả đây, trả đây!": @"Give it back!",
+        @"Đừng lấy của mình mà…": @"Don't take it…",
+        @"Huhu, đồ chơi của mình…": @"Waah, my toy…",
+        @"Bạn lấy làm gì vậy?": @"What are you taking it for?",
+        @"Chờ mình với!": @"Wait for me!",
+        @"Để mình lấy lại!": @"I'll get it back!",
+        @"Của mình! Của mình!": @"Mine! Mine!",
+        @"Chạy lại lấy nè!": @"Running to get it!",
+        @"Lấy lại được rồi!": @"Got it back!",
+        @"Hehe, của mình!": @"Hehe, it's mine!",
+        @"Chơi tiếp thôi~": @"Back to playing~",
+        @"Đừng giành nữa nha!": @"Don't snatch it again!",
+        @"Cất rồi hả… thôi được.": @"Put away… oh well.",
+        @"Hết chơi rồi sao…": @"No more playing…",
+        @"Để mai chơi tiếp vậy…": @"Guess I'll play tomorrow…",
         @"Ổ trứng gà": @"Chicken nest",
         @"Cục ta cục tác!": @"Bawk bawk!",
         @"Tui – Ông": @"Tui – Ông",
@@ -15304,6 +15335,14 @@ static NSString *AACLineFrom(NSString *key) {
             @"shrink": @[@"Teo nhỏ xíu luôn!", @"Mình tí hon nè~", @"Nhỏ như hạt đậu!"],
             @"sizeBack": @[@"Về cỡ cũ rồi~", @"Vừa vặn nhất!", @"Phù, bình thường lại!"],
             @"clone": @[@"Phân thân chi thuật!", @"Ba mình luôn nè!", @"Đoán xem mình thật là ai?"],
+            @"para": @[@"Đi dù lượn nào!", @"Lên trời chơi thôi~", @"Bay cao bay xa!", @"Mình là phi công dù lượn!"],
+            @"paraOpen": @[@"Bung dù!", @"Gió mát quá~", @"Nhìn từ trên cao đẹp ghê!", @"Lượn lờ lượn lờ~", @"Yaaay, bay nè!"],
+            @"paraLand": @[@"Hạ cánh an toàn!", @"Đáp nhẹ như lông!", @"Lần nữa nha!", @"10 điểm hạ cánh!"],
+            @"paraEnd": @[@"Bay đã quá trời!", @"Cất dù thôi~", @"Mai bay tiếp nha!"],
+            @"toyTaken": @[@"Ơ, đồ chơi của mình mà!", @"Trả đây, trả đây!", @"Đừng lấy của mình mà…", @"Huhu, đồ chơi của mình…", @"Bạn lấy làm gì vậy?"],
+            @"toyChase": @[@"Chờ mình với!", @"Để mình lấy lại!", @"Của mình! Của mình!", @"Chạy lại lấy nè!"],
+            @"toyBack": @[@"Lấy lại được rồi!", @"Hehe, của mình!", @"Chơi tiếp thôi~", @"Đừng giành nữa nha!"],
+            @"toyStored": @[@"Cất rồi hả… thôi được.", @"Hết chơi rồi sao…", @"Để mai chơi tiếp vậy…"],
             @"happy": @[@"Yeah!", @"Vui quá đi~", @"Chơi tiếp nha!", @"Hihi~", @"Thích ghê á!", @"Hôm nay vui ghê!", @"Yêu bạn nhất!", @"Tung tăng~", @"La la la~", @"Tuyệt vời!"],
             @"sulk": @[@"Hứ!", @"Không thèm nói chuyện nữa", @"Hứ, đi đi", @"Dỗ đi rồi tính~", @"Giận rồi đó!", @"Không chơi với bạn nữa", @"Hờn cả thế giới…", @"Đừng đụng vào mình", @"Cho kẹo mới hết giận", @"Hứ hứ hứ!"],
             @"unsulk": @[@"Thôi được rồi~", @"Hết giận rồi đó", @"Lần này tha cho~", @"Hì, làm lành nha", @"Vuốt nữa đi~", @"Dỗ khéo ghê~"],
@@ -15931,7 +15970,7 @@ static NSString *AACDogBreedName(NSInteger b) {
 static NSInteger AACZooSig(void) {
     return AACPetPen() | (AACPetBowlOn(0) << 2) | (AACZooOn(kZooTankKey) << 3) | (AACZooOn(kZooDogKey) << 4) | (AACZooOn(kZooLeashKey) << 5)
          | (AACPetBowlOn(1) << 6) | ([NSUserDefaults.standardUserDefaults integerForKey:@"AccentColorAll_ZooWeather"] << 7)
-         | ([NSUserDefaults.standardUserDefaults integerForKey:kZooBreedKey] << 12) | (AACZooOn(kZooDecorKey) << 17) | (AACZooOn(@"AccentColorAll_ZooPoolPets") << 18) | (AACZooOn(@"AccentColorAll_ZooBuddies") << 19) | ((NSInteger)[NSUserDefaults.standardUserDefaults boolForKey:@"AccentColorAll_PetStill"] << 20);
+         | ([NSUserDefaults.standardUserDefaults integerForKey:kZooBreedKey] << 12) | (AACZooOn(kZooDecorKey) << 17) | (AACZooOn(@"AccentColorAll_ZooPoolPets") << 18) | (AACZooOn(@"AccentColorAll_ZooBuddies") << 19) | ((NSInteger)[NSUserDefaults.standardUserDefaults boolForKey:@"AccentColorAll_PetStill"] << 20) | ((NSInteger)[NSUserDefaults.standardUserDefaults boolForKey:@"AccentColorAll_PetOutside"] << 21);
 }
 
 // Ảnh pixel từ bản đồ ký tự + bảng màu, tự thêm viền tối một ô
@@ -16469,6 +16508,7 @@ static UIImage *AACDishImage(int d) {
 @property (nonatomic, assign) BOOL wanders;         // thỉnh thoảng bước tại chỗ (vẫn đứng giữa)
 @property (nonatomic, assign) BOOL depthSort;       // ở bãi đất chân trang: xếp lớp theo độ sâu (đứng thấp hơn thì vẽ đè lên)
 @property (nonatomic, assign) BOOL stillTricks;     // đứng yên một chỗ: thỉnh thoảng làm ảo thuật tại chỗ
+@property (nonatomic, assign) BOOL dormant;         // bé đang ra ngoài app: bản ở chân trang ẩn và đứng im
 @property (nonatomic, assign) BOOL autoLook;        // tự đổi skin / hiệu ứng / bạn đồng hành mỗi 5 giây
 @property (nonatomic, copy) CGRect (^roamBounds)(void);   // vùng được đi lại (toạ độ của view cha); nil = đứng tại chỗ
 @property (nonatomic, assign) CGFloat cell;         // cỡ một ô pixel (điểm); 0 = theo khung
@@ -16915,6 +16955,10 @@ static CAEmitterCell *AACWxCell(int which, float birth, CGFloat k, CGFloat yAcc,
     int _morphSp, _morphPal, _morphT, _trickGen;   // biến hình · lượt ảo thuật
     BOOL _ghost;                                   // đang tàng hình
     UIImageView *_flyV, *_flyV2, *_umbV;  // đồ bay · giỏ khinh khí cầu · ô che mưa
+    UIImageView *_paraV;                  // cánh dù lượn
+    UIImageView *_grabbed;                // đồ chơi đang bị người dùng cầm đi
+    int _grabKind;
+    CGPoint _grabOff;
     BOOL _coat, _rainSet;                 // áo mưa · đã chọn đồ đi mưa
     BOOL _swimming, _trip;
     UIView *_overlay;                    // lớp phủ toàn màn hình khi đi cửa thần kỳ
@@ -17199,6 +17243,7 @@ static CAEmitterCell *AACWxCell(int which, float birth, CGFloat k, CGFloat yAcc,
 }
 
 - (void)aacStep {
+    if (self.dormant) return;
     _tick++;
     if (_tick % 8 == 0) [self aacDepthUpdate];
     if (_morphT > 0 && --_morphT == 0) [self aacMorphBack];
@@ -17572,7 +17617,7 @@ static CAEmitterCell *AACWxCell(int which, float birth, CGFloat k, CGFloat yAcc,
     _lastTap = now;
     if (_offscreen || _trip) return;
     if (_ghost) { _taps = 0; [self aacGhostEnd:YES]; return; }   // đang tàng hình bị chạm trúng
-    if (_toyKind >= 17 && _toyKind <= 22 && !_held) { _taps = 0; [self aacFlyCrash]; return; }   // đang bay bị chạm: rớt xuống
+    if (((_toyKind >= 17 && _toyKind <= 22) || (_toyKind == 25 && _paraV)) && !_held) { _taps = 0; [self aacFlyCrash]; return; }   // đang bay bị chạm: rớt xuống
     if (_napT > 0) _napT = 0;
     BOOL wasSleeping = _idle > AACPET_SLEEP, wasDrowsy = _idle > AACPET_DROWSY;
     if (_lieT > 0) { _lieT = 0; _busy = NO; wasDrowsy = YES; }   // đang nằm nghỉ: giật mình đứng dậy
@@ -17873,7 +17918,36 @@ static CAEmitterCell *AACWxCell(int which, float birth, CGFloat k, CGFloat yAcc,
 // ---- Đồ chơi và phương tiện: bé lấy đồ ở rương ra chơi liên tục (chơi ngẫu nhiên 6–15 giây, nghỉ 5 giây rồi đổi món)
 // 0 ván trượt · 1 giày patin · 2 xe scooter đạp chân · 3 cà kheo · 4 bạt nhún · 5 ô · 6 diều · 7 bóng đá · 8 bong bóng
 // 9 xe đạp · 10 xe máy · 11 buggy địa hình · 12 bóng chuyền · 13 bóng rổ · 14 xích đu · 15 thú nhún · 16 đu quay
-#define AACTOY_COUNT 25   // + 17 chong chóng bay · 18 dù lượn · 19 trực thăng · 20 UFO · 21 khinh khí cầu · 22 tên lửa · 23 xem TV · 24 nghe nhạc
+#define AACTOY_COUNT 26   // + 25 dù lượn từ trên cao · 17 chong chóng bay · 18 dù lượn · 19 trực thăng · 20 UFO · 21 khinh khí cầu · 22 tên lửa · 23 xem TV · 24 nghe nhạc
+// Cánh dù lượn sọc cầu vồng, dây dù chụm xuống chỗ bé đeo
+static UIImage *AACParaImage(void) {
+    static UIImage *img;
+    if (img) return img;
+    enum { W = 26, H = 15 };
+    uint32_t px[W * H], cp[W * H];
+    memset(px, 0, sizeof px);
+    static const uint32_t col[6] = {0xF0465A, 0xFF9A3C, 0xFFD23C, 0x6CCB5F, 0x4F9CF0, 0x9B6CF0};
+    for (int y = 0; y < 7; y++) for (int x = 0; x < W; x++) {
+        double nx = (x - 12.5) / 12.6, ny = (y - 6.5) / 6.5;
+        if (nx * nx + ny * ny > 1) continue;
+        uint32_t c = col[(x / 4 + 6) % 6];
+        if (y >= 5) c = AACMix(c, 0x1E1A24, 0.25);   // mép dưới cánh dù
+        else if (y <= 1) c = AACMix(c, 0xFFFFFF, 0.25);
+        px[y * W + x] = 0xFF000000u | c;
+    }
+    for (int i = 0; i < 4; i++) {   // dây dù
+        double x0 = 2 + i * 7.3, x1 = 12.5;
+        for (int y = 7; y < H; y++) { double t = (y - 7) / (double)(H - 8); int x = (int)lround(x0 + (x1 - x0) * t); if (x >= 0 && x < W) px[y * W + x] = 0xFF000000u | 0x5A5462; }
+    }
+    memcpy(cp, px, sizeof cp);
+    for (int y = 0; y < 7; y++) for (int x = 0; x < W; x++) {
+        if (cp[y * W + x]) continue;
+        if ((x > 0 && cp[y * W + x - 1]) || (x < W - 1 && cp[y * W + x + 1]) || (y > 0 && cp[(y - 1) * W + x]) || (y < 6 && cp[(y + 1) * W + x]))
+            px[y * W + x] = 0xFF000000u | AACPET_K;
+    }
+    img = AACPixelImage(px, W, H);
+    return img;
+}
 // TV gỗ có ăng-ten: 4 khung hình (phong cảnh, hoạt hình mèo, sọc màu, trời sao)
 static UIImage *AACTVImage(int f) {
     static UIImage *cache[4];
@@ -17935,6 +18009,7 @@ static UIImage *AACToyImage(int t) {
         case 15: im = AACArt(AACArt_spring); break;
         case 16: im = AACArt(AACArt_carousel); break;
         case 23: im = AACTVImage(0); break;
+        case 25: im = AACParaImage(); break;
         case 24: { static const char *const r[7] = {"....hhhhhhhh....", "....h......h....", "rrrrrrrrrrrrrrrr", "rkkkrrssssrrkkkr", "rkwkrrsSssrrkwkr", "rkkkrrrrrrrrkkkr", "rrrrrrrrrrrrrrrr"};
             im = AACCharArtEx(r, 7, YES, ^uint32_t(char c) { return c == 'r' ? 0xF0465A : (c == 'k' ? 0x2A2630 : (c == 'w' ? 0xA8B0BC : (c == 's' ? 0x6EC6FF : (c == 'S' ? 0xFFFFFF : (c == 'h' ? 0x3A3440 : 0))))); }); break; }
         default: im = AACArt(AACArt_bubble); break;
@@ -17980,11 +18055,110 @@ static BOOL AACToyFromChest(int t) { return t <= 3 || t == 6 || t == 7 || t == 8
     _toyV = [[UIImageView alloc] initWithImage:AACToyImage(t)];
     AACPixelate(_toyV);
     _toyV.contentMode = UIViewContentModeScaleToFill;
-    _toyV.userInteractionEnabled = NO;
+    [self aacGrabbable:_toyV];
     if (t == 5 || t == 6 || t == 9 || t == 10 || t == 11 || t == 15) [self.rig addSubview:_toyV];   // xe, thú nhún che chân bé
     else [self.rig insertSubview:_toyV belowSubview:self.body];
     [self setNeedsLayout];
     [self layoutIfNeeded];
+}
+// Người dùng giật đồ chơi của bé: kéo đi đâu cũng được; thả vào rương thì cất, thả chỗ khác thì bé chạy theo lấy lại
+- (void)aacGrabbable:(UIView *)v {
+    if (!v || !self.roamBounds) { v.userInteractionEnabled = NO; return; }
+    v.userInteractionEnabled = YES;
+    UIPanGestureRecognizer *pg = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(aacToyGrab:)];
+    [v addGestureRecognizer:pg];
+}
+- (void)aacToyGrab:(UIPanGestureRecognizer *)g {
+    UIView *sv = self.superview;
+    if (!sv) return;
+    CGPoint p = [g locationInView:sv];
+    if (g.state == UIGestureRecognizerStateBegan) {
+        UIImageView *src = (UIImageView *)g.view;
+        if (_grabbed || ![src isKindOfClass:UIImageView.class] || !src.image || _held) return;
+        BOOL inRig = [src isDescendantOfView:self.rig];
+        CGRect fr = [src.superview convertRect:src.frame toView:sv];
+        UIImageView *c = [[UIImageView alloc] initWithImage:src.image];
+        AACPixelate(c);
+        c.contentMode = UIViewContentModeScaleToFill;
+        c.userInteractionEnabled = NO;
+        c.bounds = CGRectMake(0, 0, fr.size.width, fr.size.height);
+        c.center = CGPointMake(CGRectGetMidX(fr), CGRectGetMidY(fr));
+        if (inRig) c.transform = CGAffineTransformMakeScale(_dir, 1);
+        c.layer.zPosition = 700;
+        [sv addSubview:c];
+        src.alpha = 0;   // bản gốc ẩn đi, giữ lại tới khi thả tay để cử chỉ không bị huỷ
+        [_props removeObject:src];
+        if (src == _toyV) _toyV = nil;
+        _grabbed = c;
+        _grabKind = _toyKind;
+        _grabOff = CGPointMake(p.x - c.center.x, p.y - c.center.y);
+        [self aacLockScroll:YES];
+        _roamGen++;
+        _roaming = NO;
+        [self aacToyEnd];
+        _busy = YES;
+        [[UIImpactFeedbackGenerator new] impactOccurred];
+        [self aacSetFace:9 ticks:30];
+        [self aacEmote:AACEmoteDrop dx:-8 rise:-4 life:0.8];
+        [self aacSay:AACPetLine(@"toyTaken")];
+        CGAffineTransform t0 = c.transform;
+        [UIView animateWithDuration:0.15 animations:^{ c.transform = CGAffineTransformScale(t0, 1.15, 1.15); }];
+        return;
+    }
+    UIImageView *c = _grabbed;
+    if (!c) return;
+    if (g.state == UIGestureRecognizerStateChanged) {
+        c.center = CGPointMake(p.x - _grabOff.x, p.y - _grabOff.y);
+        CGFloat mx = [self aacMidX];
+        if (fabs(c.center.x - mx) > 8) [self aacFace:c.center.x < mx ? 1 : -1];   // bé nhìn theo món đồ
+        return;
+    }
+    if (g.state != UIGestureRecognizerStateEnded && g.state != UIGestureRecognizerStateCancelled && g.state != UIGestureRecognizerStateFailed) return;
+    [g.view removeFromSuperview];
+    _grabbed = nil;
+    [self aacLockScroll:NO];
+    c.transform = CGAffineTransformScale(c.transform, 1 / 1.15, 1 / 1.15);
+    int kind = _grabKind;
+    __weak AACPetView *ws = self;
+    UIView *chest = self.toyChest;
+    if (chest && chest.superview == sv && CGRectContainsPoint(CGRectInset(chest.frame, -14, -14), c.center)) {   // cất vào rương
+        [UIView animateWithDuration:0.35 animations:^{ c.center = CGPointMake(CGRectGetMidX(chest.frame), CGRectGetMidY(chest.frame)); c.transform = CGAffineTransformMakeScale(0.1, 0.1); c.alpha = 0; } completion:^(BOOL f) { [c removeFromSuperview]; }];
+        [self aacSetFace:21 ticks:30];
+        [self aacSay:AACPetLine(@"toyStored")];
+        _busy = NO;
+        _toyIn = AACRestTicks() * 2;
+        return;
+    }
+    // rơi xuống chỗ thả
+    CGPoint land = CGPointMake(c.center.x, c.center.y + 6);
+    c.layer.zPosition = self.depthSort ? AACZ(CGRectGetMaxY(c.frame) + 6) : 0;
+    [UIView animateWithDuration:0.25 delay:0 options:UIViewAnimationOptionCurveEaseIn animations:^{ c.center = land; } completion:nil];
+    if (!self.roamBounds) { [UIView animateWithDuration:0.4 delay:1.2 options:0 animations:^{ c.alpha = 0; } completion:^(BOOL f) { [c removeFromSuperview]; }]; _busy = NO; [self aacSulk]; return; }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        AACPetView *s = ws;
+        if (!s) { [c removeFromSuperview]; return; }
+        [s aacSetFace:24 ticks:20];
+        [s aacSay:AACPetLine(@"toyChase")];
+        CGFloat side = c.center.x < [s aacMidX] ? 1 : -1;
+        CGPoint t = [s aacClampRoam:CGPointMake(c.center.x + side * 16 - s.center.x, [s aacRoamYFeet:CGRectGetMaxY(c.frame)])];
+        s->_busy = YES;
+        [s aacRoamTo:t speed:160 gallop:YES done:^{
+            AACPetView *s2 = ws;
+            [UIView animateWithDuration:0.25 animations:^{ c.alpha = 0; c.transform = CGAffineTransformScale(c.transform, 0.5, 0.5); } completion:^(BOOL f) { [c removeFromSuperview]; }];
+            if (!s2) return;
+            s2->_busy = NO;
+            if (s2->_held) return;
+            [s2 aacHop:8];
+            [s2 aacSetFace:12 ticks:16];
+            [s2 aacSay:AACPetLine(@"toyBack")];
+            if (kind >= 0 && kind < AACTOY_COUNT && kind != 5) {
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                    AACPetView *s3 = ws;
+                    if (s3 && !s3->_busy && !s3->_held && s3->_toyKind < 0) { s3->_toyT = AACPlayTicks(); [s3 aacPlayToy:kind]; }
+                });
+            }
+        }];
+    });
 }
 // Đạo cụ lớn đặt cạnh bé (xích đu, đu quay, cột rổ): hiện ra kèm lấp lánh
 - (UIImageView *)aacProp:(UIImage *)im center:(CGFloat)cx bottom:(CGFloat)by behind:(BOOL)behind {
@@ -17997,6 +18171,8 @@ static BOOL AACToyFromChest(int t) { return t <= 3 || t == 6 || t == 7 || t == 8
     v.userInteractionEnabled = NO;
     v.frame = CGRectMake([self aacSnap:cx - im.size.width * k / 2], [self aacSnap:by - im.size.height * k], im.size.width * k, im.size.height * k);
     v.alpha = 0;
+    CGRect pbr = [self convertRect:[self aacBodyRect] toView:sv];
+    if (behind || !CGRectIntersectsRect(CGRectInset(v.frame, 4, 4), CGRectOffset(pbr, [self aacSnap:_roam.x] - self.transform.tx, [self aacSnap:_roam.y] - self.transform.ty))) [self aacGrabbable:v];   // món che lên người bé thì không cầm được (để vẫn chạm được bé)
     if (behind) [sv insertSubview:v belowSubview:self]; else [sv insertSubview:v aboveSubview:self];
     AACZNear(v, self, behind ? -0.5 : 0.5);
     [UIView animateWithDuration:0.25 animations:^{ v.alpha = 1; }];
@@ -18007,6 +18183,8 @@ static BOOL AACToyFromChest(int t) { return t <= 3 || t == 6 || t == 7 || t == 8
 - (CGFloat)aacMidX { return self.center.x + _roam.x; }
 
 - (void)aacToyEnd {
+    [_paraV removeFromSuperview];
+    _paraV = nil;
     [_toyV.layer removeAllAnimations];
     [_toyV removeFromSuperview];
     _toyV = nil;
@@ -18319,6 +18497,13 @@ static BOOL AACToyFromChest(int t) { return t <= 3 || t == 6 || t == 7 || t == 8
             break;
         }
         case 17: case 18: case 19: case 20: case 21: case 22: [self aacFly:t]; break;
+        case 25: {   // dù lượn: phóng lên cao, bung dù, lượn đong đưa xuống đất
+            _toyKind = 25;
+            [self aacSetFace:24 ticks:16];
+            [self aacSay:AACPetLine(@"para")];
+            [self aacParaLoop:0];
+            break;
+        }
         case 23: case 24: {   // xem TV · nghe nhạc: đặt TV trước mặt / loa sau lưng
             _toyKind = t;
             CGFloat w = [self aacBodyRect].size.width, off = t == 23 ? -(w * 0.55 + 14) : (w * 0.5 + 10);
@@ -18351,6 +18536,75 @@ static BOOL AACToyFromChest(int t) { return t <= 3 || t == 6 || t == 7 || t == 8
             [self aacBubbleLoop];
             break;
     }
+}
+// Dù lượn: mỗi lượt phóng lên cao → bung dù → lượn 4 chặng đong đưa → đáp đất
+- (void)aacParaClose {
+    UIImageView *v = _paraV;
+    _paraV = nil;
+    if (!v) return;
+    [UIView animateWithDuration:0.3 animations:^{ v.transform = CGAffineTransformMakeScale(1.1, 0.2); v.alpha = 0; } completion:^(BOOL f) { [v removeFromSuperview]; }];
+}
+- (void)aacParaLoop:(int)n {
+    if (_held || _toyKind != 25) return;
+    CGRect L = [self aacRoamLimits];
+    if (_toyT <= 0 || CGRectIsNull(L)) { [self aacParaClose]; [self aacSay:AACPetLine(@"paraEnd")]; [self aacToyEnd]; return; }
+    CGFloat landY = MAX(CGRectGetMinY(L), MIN(CGRectGetMaxY(L), _roam.y));
+    CGFloat topY = MAX(CGRectGetMinY(L), landY - 170);
+    if (landY - topY < 40) { [self aacToyEnd]; return; }
+    int gen = ++_roamGen;
+    [self aacCrouch:2];
+    [self aacEmote:AACEmoteSpark dx:0 rise:10 life:0.6];
+    _roam.y = topY;
+    [self aacDepthUpdate];
+    __weak AACPetView *ws = self;
+    [UIView animateWithDuration:0.6 delay:0.15 options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionAllowUserInteraction animations:^{ [self aacApplyRoam]; } completion:^(BOOL f) {
+        AACPetView *s = ws;
+        if (!s || gen != s->_roamGen || s->_toyKind != 25 || s->_held) return;
+        CGFloat k = [s aacScale];
+        UIImage *im = AACParaImage();
+        UIImageView *pv = [[UIImageView alloc] initWithImage:im];
+        AACPixelate(pv);
+        pv.contentMode = UIViewContentModeScaleToFill;
+        pv.userInteractionEnabled = NO;
+        CGRect br = [s aacBodyRect];
+        pv.layer.anchorPoint = CGPointMake(0.5, 1);
+        pv.bounds = CGRectMake(0, 0, im.size.width * k, im.size.height * k);
+        pv.layer.position = CGPointMake(CGRectGetMidX(br), CGRectGetMinY(br) + 7 * k);
+        [s addSubview:pv];
+        [s->_paraV removeFromSuperview];
+        s->_paraV = pv;
+        pv.transform = CGAffineTransformMakeScale(0.2, 0.2);
+        [UIView animateWithDuration:0.35 delay:0 usingSpringWithDamping:0.55 initialSpringVelocity:0 options:0 animations:^{ pv.transform = CGAffineTransformIdentity; } completion:nil];
+        if (n % 2 == 0) [s aacSay:AACPetLine(@"paraOpen")];
+        [s aacParaLeg:0 land:landY gen:gen loop:n];
+    }];
+}
+- (void)aacParaLeg:(int)i land:(CGFloat)landY gen:(int)gen loop:(int)n {
+    if (gen != _roamGen || _toyKind != 25 || _held) return;
+    CGRect L = [self aacRoamLimits];
+    if (CGRectIsNull(L)) return;
+    __weak AACPetView *ws = self;
+    if (i >= 4) {   // đáp đất
+        [self aacParaClose];
+        [self aacCrouch:3];
+        [self aacSetFace:12 ticks:14];
+        if (arc4random_uniform(2)) [self aacSay:AACPetLine(@"paraLand")];
+        [self aacDepthUpdate];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [ws aacParaLoop:n + 1]; });
+        return;
+    }
+    CGFloat side = (i % 2) ? 1 : -1;
+    if (arc4random_uniform(3) == 0) side = -side;
+    CGFloat nx = MAX(CGRectGetMinX(L), MIN(CGRectGetMaxX(L), _roam.x + side * (18 + arc4random_uniform(26))));
+    CGFloat ny = _roam.y + (landY - _roam.y) / (4 - i);
+    if (fabs(nx - _roam.x) > 2) [self aacFace:nx < _roam.x ? 1 : -1];
+    _roam = CGPointMake(nx, ny);
+    UIImageView *pv = _paraV;
+    CGFloat tilt = (nx < self.transform.tx ? 1 : -1) * 0.14;
+    [UIView animateWithDuration:0.85 delay:0 options:UIViewAnimationOptionCurveEaseInOut | UIViewAnimationOptionAllowUserInteraction animations:^{
+        [self aacApplyRoam];
+        pv.transform = CGAffineTransformMakeRotation(tilt);
+    } completion:^(BOOL f) { [ws aacParaLeg:i + 1 land:landY gen:gen loop:n]; }];
 }
 // Xem TV: cười, ngạc nhiên, xúc động theo phim
 - (void)aacTVWatch:(int)n {
@@ -19623,9 +19877,16 @@ static void AACPortalClose(UIImageView *v) {
         return;
     }
     if (g.state == UIGestureRecognizerStateChanged) {
-        CGFloat dx = (p.x - _grab.x) * _dir, dy = p.y - _grab.y;
-        dx = MAX(-240, MIN(240, dx));
-        dy = MAX(-160, MIN(120, dy));
+        CGFloat sx = p.x - _grab.x, dy = p.y - _grab.y;
+        CGRect LL = [self aacRoamLimits];
+        if (!CGRectIsNull(LL)) {   // kéo tới đâu cũng được trong vùng bé được đi (ngoài app: cả màn hình)
+            sx = MAX(CGRectGetMinX(LL) - _roam.x, MIN(CGRectGetMaxX(LL) - _roam.x, sx));
+            dy = MAX(CGRectGetMinY(LL) - _roam.y - 20, MIN(CGRectGetMaxY(LL) - _roam.y, dy));
+        } else {
+            sx = MAX(-240, MIN(240, sx));
+            dy = MAX(-160, MIN(120, dy));
+        }
+        CGFloat dx = sx * _dir;
         _lastDY = dy;
         CGFloat v = dx - _lastDX;
         if ((v > 3 && _swing < -3) || (v < -3 && _swing > 3)) _flips++;
@@ -19905,7 +20166,7 @@ static inline CGFloat AACRnd(CGFloat a, CGFloat b) { return a + (b - a) * (arc4r
 }
 - (void)aacDepthUpdate {
     if (!self.depthSort) return;
-    BOOL fly = _toyKind >= 17 && _toyKind <= 22;
+    BOOL fly = (_toyKind >= 17 && _toyKind <= 22) || _toyKind == 25;
     self.layer.zPosition = (_held || fly) ? 500 : AACZ(self.center.y + _roam.y + self.bounds.size.height / 2 - 3);
 }
 - (CGFloat)aacRoamYFeet:(CGFloat)fy { return fy - (self.center.y + self.bounds.size.height / 2 - 3); }   // độ dời dọc để chân bé đứng ở fy
@@ -20384,7 +20645,7 @@ static UIImage *AACHenEggImage(BOOL cracked) {
         AACPetSpec s = { sp, pal, 0, 0, 0 };
         _sp = s;
         _dirL = arc4random_uniform(2) ? 1 : -1;
-        _speed = sp == 41 ? 1.5 : (sp == 38 ? 0.7 : (sp == 28 || sp == 34 ? 0.8 : 1.0));
+        _speed = sp == 41 ? 1.5 : (sp == 38 || sp == 44 ? 0.7 : (sp == 28 || sp == 34 || sp == 29 ? 0.8 : (sp == 37 ? 0.35 : (sp == 27 ? 1.3 : 1.0))));
         _rest = 10 + (int)arc4random_uniform(40);
         self.backgroundColor = UIColor.clearColor;
         self.clipsToBounds = NO;
@@ -20535,7 +20796,10 @@ static UIImage *AACHenEggImage(BOOL cracked) {
             _face = 24; _faceT = 50;
             break;
         }
-        default: _actT = 30; _face = 12; _faceT = 30; break;   // voi: phun nước
+        case 38: _actT = 30; _face = 12; _faceT = 30; break;   // voi: phun nước
+        case 22: _actT = 40; _face = 13; _faceT = 40; break;   // mèo: ngồi liếm lông, lim dim
+        case 37: _actT = 40; _face = 1; _faceT = 40; break;    // rùa: rụt cổ ngủ
+        default: _actT = 18; _face = 12; _faceT = 18; [self aacSound]; break;   // thỏ, cừu, ngỗng…: nhảy tưng tưng, kêu
     }
 }
 - (void)aacEndAct {
@@ -20586,7 +20850,9 @@ static UIImage *AACHenEggImage(BOOL cracked) {
         case 157: if (t % 6 == 0) { _hopH = 4 * _k; _hopN = _hopT = 4; } break;
         case 34: if (t % 5 == 0) { _hopH = 3 * _k; _hopN = _hopT = 4; } break;
         case 25: _rolled = (t / 8) % 2 == 1; break;
-        default: if (t % 3 == 0) [self aacSpray]; break;
+        case 38: if (t % 3 == 0) [self aacSpray]; break;
+        case 22: case 37: break;
+        default: if (t % 6 == 0) { _hopH = (_sp.sp == 27 ? 7 : 4) * _k; _hopN = _hopT = 5; } break;
     }
 }
 - (void)aacTick {
@@ -20620,6 +20886,7 @@ static UIImage *AACHenEggImage(BOOL cracked) {
             }
             if (nearPet || arc4random_uniform(3) == 0) [self aacStartAct];
         } else {
+            if (_sp.sp == 27 && _hopT == 0) { _hopH = 5 * _k; _hopN = _hopT = 5; }   // thỏ nhảy cóc khi đi
             _pos.x += dx / d * _speed;
             _pos.y += dy / d * _speed;
             if (fabs(dx) > 0.5) _dirL = dx < 0 ? 1 : -1;
@@ -20649,9 +20916,17 @@ static UIImage *AACHenEggImage(BOOL cracked) {
     self.layer.zPosition = AACZ(_pos.y);
 }
 @end
-// Thả 6 bạn thú vào bãi đất
+// Màu tự nhiên của một loài: lấy bé đầu tiên của loài đó trong bộ sưu tập
+static int AACNaturalPal(int sp) {
+    for (int i = 0; i < AACPET_COUNT; i++) { AACPetSpec c = AACPetCatalog(i); if (c.sp == sp) return c.pal; }
+    return 0;
+}
+// Thả các bạn thú vào bãi đất
 static void AACZooBuddiesAdd(UIView *box, AACPetView *pet, CGRect area, CGFloat k, CGRect avoid) {
-    static const int sp[7] = {38, 25, 34, 28, 65, 41, 157}, pal[7] = {4, 5, 3, 1, 4, 0, 0};
+    enum { NB = 12 };
+    static const int sp[NB] = {38, 25, 34, 28, 65, 41, 157, 27, 44, 29, 37, 22};
+    int pal[NB] = {4, 5, 3, 1, 4, 0, 0, 0, 0, 0, 0, 0};
+    for (int i = 7; i < NB; i++) pal[i] = AACNaturalPal(sp[i]);
     AACZooBuddy *hen = nil;
     CGFloat sc = AACScreenScale(box), ck = AACSnapCell(k * 0.8, sc);
     // ổ trứng phía trước bãi
@@ -20660,13 +20935,13 @@ static void AACZooBuddiesAdd(UIView *box, AACPetView *pet, CGRect area, CGFloat 
     nest.frame = CGRectMake(round(CGRectGetMinX(area) + area.size.width * 0.40 - nsz.width / 2), round(CGRectGetMaxY(area) - 18 - nsz.height), nsz.width, nsz.height);
     AACDepth(nest);
     [box addSubview:nest];
-    for (int i = 0; i < 7; i++) {
+    for (int i = 0; i < NB; i++) {
         AACZooBuddy *b = [[AACZooBuddy alloc] initWithSpecies:sp[i] pal:pal[i] cell:k];
         b.area = area;
         b.avoid = avoid;
         b.pet = pet;
         [box addSubview:b];
-        CGPoint p = CGPointMake(CGRectGetMinX(area) + area.size.width * (0.08 + 0.16 * i) + (CGFloat)arc4random_uniform(12), CGRectGetMinY(area) + arc4random_uniform((uint32_t)MAX(1, area.size.height)));
+        CGPoint p = CGPointMake(CGRectGetMinX(area) + area.size.width * (0.05 + 0.9 * i / (NB - 1)) + (CGFloat)arc4random_uniform(12) - 6, CGRectGetMinY(area) + arc4random_uniform((uint32_t)MAX(1, area.size.height)));
         if (CGRectContainsPoint(CGRectInset(avoid, -10, -8), p)) p.y = MIN(CGRectGetMaxY(area), CGRectGetMaxY(avoid) + 12);
         [b aacPlaceAt:p];
         if (sp[i] == 28) { hen = b; b.nest = nest; }
@@ -23565,6 +23840,9 @@ static NSInteger gFooterZoo = -1;
     };
     pet.cell = 1.7;   // ≈ cỡ pet của Rex; làm tròn theo điểm ảnh màn hình
     pet.depthSort = YES;
+    BOOL petOut = [NSUserDefaults.standardUserDefaults boolForKey:kPetOutsideKey];   // bé đang ra ngoài app: vườn không còn bé (chỉ 1 bé)
+    if (petOut) { pet.dormant = YES; pet.hidden = YES; pet.userInteractionEnabled = NO; }
+    AACPetView *mate = petOut ? nil : pet;
     pet.translatesAutoresizingMaskIntoConstraints = NO;
     // hồ cá (trái) và chuồng chó (phải) đứng trên mặt đất
     CGFloat sc = AACScreenScale(self.tableView), cellT = AACSnapCell(1.5, sc), cellD = AACSnapCell(1.3, sc);
@@ -23649,7 +23927,7 @@ static NSInteger gFooterZoo = -1;
     cell = cell0;
     // bát thức ăn (trái) + bát nước (phải), bật riêng từng bát; giữ để kéo thả, chạm để đổ đầy
     AACPetBowl *food = nil, *water = nil;
-    __weak AACPetView *wpet = pet;
+    __weak AACPetView *wpet = mate;
     void (^notice)(AACPetBowl *) = ^(AACPetBowl *b) { [wpet aacBowlNotice:b]; };
     if (foodOn) {
         food = [[AACPetBowl alloc] initWithKind:0 cell:cell];
@@ -23681,7 +23959,7 @@ static NSInteger gFooterZoo = -1;
         dog.groundY = petBot - 1;
         dog.depth = pen ? 14 : 8;
         dog.fieldH = fieldH - 8;
-        dog.pet = pet;
+        dog.pet = mate;
         dog.breed = [NSUserDefaults.standardUserDefaults integerForKey:kZooBreedKey];
         dog.treeRight = poolX - 6;
         dog.poolRect = poolB.frame;
@@ -23691,7 +23969,7 @@ static NSInteger gFooterZoo = -1;
     }
     [box addSubview:pet];
     [box addSubview:poolF];   // thành hồ trước mặt bé (bé bơi thì che nửa người dưới)
-    if (AACZooOn(kZooBuddyKey)) AACZooBuddiesAdd(box, pet, CGRectMake(28, petBot + 8, W - 56, fieldH - 12), AACSnapCell(1.3, sc), CGRectUnion(poolB.frame, poolF.frame));
+    if (AACZooOn(kZooBuddyKey)) AACZooBuddiesAdd(box, mate, CGRectMake(28, petBot + 8, W - 56, fieldH - 12), AACSnapCell(1.3, sc), CGRectUnion(poolB.frame, poolF.frame));
     if (front) [box addSubview:front];
     if (AACZooWeatherSetting() != 13) {   // thời tiết: trời phía sau, hạt rơi phía trước
         CGRect wr = CGRectMake(0, 0, W, fieldBot + 3);
@@ -23699,7 +23977,7 @@ static NSInteger gFooterZoo = -1;
         for (AACWeatherView *v in @[sky, fall]) {
             v.cell = cell;
             v.groundY = fieldBot - 1;
-            v.pet = pet;
+            v.pet = mate;
             v.autoresizingMask = UIViewAutoresizingFlexibleWidth;
         }
         fall.front = YES;
