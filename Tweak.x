@@ -717,9 +717,9 @@ static NSDictionary *AACLangEnglish(void) {
         @"Cặp đôi hoàn hảo~": @"Perfect duo~",
         @"Lắc lư cùng nhau~": @"Groove together~",
         @"Nhấn đúp bằng 2 ngón": @"Double-tap with two fingers",
-        @"Mỗi quả là một bé, có bé mới và bé đã gặp. Mở hết thì online thêm 30 phút trong app để có 10 quả tiếp theo.": @"Each egg holds a pet, some new and some you've met. Once they're all open, stay in the app for 30 more minutes to get the next 10.",
+        @"Mỗi quả là một bé, có bé mới và bé đã gặp. Online đủ 10 phút trong app để có 10 quả tiếp theo khi mở hết lứa hiện tại.": @"Each egg holds a pet, some new and some you've met. Spend 10 minutes in the app to get the next 10 eggs once the current batch is hatched.",
         @"Online thêm %d phút trong app để mở 10 quả tiếp theo. Xem các bé đã mở trong Bộ sưu tập.": @"Stay in the app %d more minutes to open the next 10 eggs. See your hatched pets in Collection.",
-        @"Chạm bé đã mở để xem, đổi skin, vật phẩm, bạn đồng hành, hiệu ứng hoặc đặt ở chân trang. Mở hết trứng thì online 30 phút trong app để có 10 quả tiếp theo (mục Thú cưng).": @"Tap an unlocked pet to view it, change its skin, item, companion or effect, or put it in the footer. Once all eggs are open, stay in the app for 30 minutes to get the next 10 (in Pets).",
+        @"Chạm bé đã mở để xem, đổi skin, vật phẩm, bạn đồng hành, hiệu ứng hoặc đặt ở chân trang. Online đủ 10 phút trong app để có 10 quả tiếp theo khi mở hết trứng (mục Thú cưng).": @"Tap an unlocked pet to view it, change its skin, item, companion or effect, or put it in the footer. Spend 10 minutes in the app to get the next 10 eggs once the current batch is hatched (in Pets).",
         @"Đi dù lượn nào!": @"Paragliding time!",
         @"Lên trời chơi thôi~": @"Up to the sky~",
         @"Bay cao bay xa!": @"Fly high, fly far!",
@@ -7488,11 +7488,11 @@ static UIFont *AACRoundedFontOriginal(CGFloat size, UIFontWeight w) {
     return d ? [UIFont fontWithDescriptor:d size:size] : f;
 }
 
-// Giảm 3pt trên cỡ chữ thực tế của cả năm kiểu phông; giữ cỡ tối thiểu để chữ nhỏ vẫn đọc được.
+// Giảm 5pt trên cỡ chữ thực tế của cả năm kiểu phông; giữ cỡ tối thiểu để chữ nhỏ vẫn đọc được.
 static UIFont *AACRoundedFont(CGFloat size, UIFontWeight w) {
     AAC_FONT_INNER_SCOPE;
     UIFont *f = AACRoundedFontOriginal(size, w);
-    return [f fontWithSize:MAX(7.0, f.pointSize - 3.0)];
+    return [f fontWithSize:MAX(7.0, size - 5.0)];
 }
 
 // Chữ mô tả (chân mục, dòng phụ, ghi chú): theo Kiểu chữ của Accent, không theo phông nhập ở mục Phông chữ
@@ -7504,7 +7504,7 @@ static void AACStyleNavBar(UINavigationController *nav) {
     ap.backgroundColor = AACBgColor();
     ap.shadowColor = UIColor.clearColor;
     ap.titleTextAttributes = @{ NSForegroundColorAttributeName: UIColor.labelColor,
-                                NSFontAttributeName: AACPanelPlain() ? ({ AAC_FONT_INNER_SCOPE; [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold]; }) : AACRoundedFont(18, UIFontWeightBold) };
+                                NSFontAttributeName: AACPanelPlain() ? ({ AAC_FONT_INNER_SCOPE; [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold]; }) : AACRoundedFont(18, UIFontWeightBold) };
     nav.navigationBar.standardAppearance = ap;
     nav.navigationBar.scrollEdgeAppearance = ap;
     nav.navigationBar.compactAppearance = ap;
@@ -14438,7 +14438,7 @@ static void AACPetSaveCustom(int i, AACPetSpec s) {
 static NSString *const kEggDayKey    = @"AccentColorAll_EggDay";     // ngày của lứa trứng (yyyyMMdd)
 static NSString *const kEggIdsKey    = @"AccentColorAll_EggIds";     // 10 bé trong 10 quả của lứa hiện tại
 static NSString *const kEggActiveKey = @"AccentColorAll_EggActiveSec";   // số giây đã online trong app kể từ lứa trứng hiện tại
-#define AACEGG_WAIT 1800   // online đủ 30 phút thì có 10 quả tiếp theo
+#define AACEGG_WAIT 600   // online đủ 10 phút thì có 10 quả tiếp theo
 static double AACEggActiveSec(void) { return [NSUserDefaults.standardUserDefaults doubleForKey:kEggActiveKey]; }
 static int AACEggWaitMin(void) { return (int)ceil(MAX(0, AACEGG_WAIT - AACEggActiveSec()) / 60.0); }
 __attribute__((constructor)) static void AACEggClockInit(void) {   // đếm thời gian app đang mở trên màn hình
@@ -14486,7 +14486,7 @@ static NSArray<NSNumber *> *AACEggDailyIds(void) {
     NSInteger today = AACToday();
     NSArray *saved = [d arrayForKey:kEggIdsKey];
     if ([d integerForKey:kEggDayKey] != 0 && saved.count == 10 && [saved.firstObject isKindOfClass:NSNumber.class]) {
-        // lứa cũ còn trứng, hoặc chưa online đủ 30 phút: giữ nguyên
+        // lứa cũ còn trứng, hoặc chưa online đủ 10 phút: giữ nguyên
         if (((NSUInteger)[d integerForKey:kEggUsedKey] & 0x3FF) != 0x3FF || AACEggActiveSec() < AACEGG_WAIT) return saved;
     }
     NSArray<NSNumber *> *owned = AACPetOwned();
@@ -14512,7 +14512,7 @@ static NSArray<NSNumber *> *AACEggDailyIds(void) {
     [d setObject:pick forKey:kEggIdsKey];
     [d setInteger:today forKey:kEggDayKey];
     [d setInteger:0 forKey:kEggUsedKey];
-    [d setDouble:0 forKey:kEggActiveKey];   // bắt đầu đếm 30 phút cho lứa sau
+    [d setDouble:0 forKey:kEggActiveKey];   // bắt đầu đếm 10 phút cho lứa sau
     return pick;
 }
 
@@ -15418,10 +15418,10 @@ static NSString *AACPetPenName(NSInteger p) {
 static NSString *const kPetPronounKey = @"AccentColorAll_PetPronoun";
 static NSInteger AACPetPronoun(void) {
     id v = [NSUserDefaults.standardUserDefaults objectForKey:kPetPronounKey];
-    return v ? [v integerValue] : 7;   // mặc định: Tui – Ông
+    return [v integerValue] == 8 ? 1 : 0;   // giữ ID cũ 7/8; mặc định: Tui – Ông
 }
 static NSArray<NSArray<NSString *> *> *AACPronounSets(void) {
-    return @[@[@"mình", @"bạn"], @[@"tớ", @"cậu"], @[@"em", @"anh"], @[@"em", @"chị"], @[@"con", @"bố"], @[@"con", @"mẹ"], @[@"bé", @"sen"], @[@"tui", @"ông"], @[@"tui", @"bà"]];
+    return @[@[@"tui", @"ông"], @[@"tui", @"bà"]];
 }
 static NSString *AACPronounName(NSInteger i) {
     NSArray *sets = AACPronounSets();
@@ -15433,7 +15433,7 @@ static NSString *AACPronounName(NSInteger i) {
 static NSString *AACPronounApply(NSString *s) {
     NSInteger p = AACPetPronoun();
     NSArray<NSArray<NSString *> *> *sets = AACPronounSets();
-    if (p <= 0 || p >= (NSInteger)sets.count || gLangTable || !s.length) return s;
+    if (p < 0 || p >= (NSInteger)sets.count || gLangTable || !s.length) return s;
     static NSSet<NSString *> *keep;
     static NSRegularExpression *re;
     static dispatch_once_t once;
@@ -22640,7 +22640,7 @@ static void AACLayoutTiles(UIView *row, NSArray<UIButton *> *tiles, int perRow) 
     return s == 1 ? [NSString stringWithFormat:AACL(@"Đã mở %lu/%d bé"), (unsigned long)AACPetOwned().count, AACPET_COUNT] : nil;
 }
 - (NSString *)tableView:(UITableView *)tv titleForFooterInSection:(NSInteger)s {
-    return s == 1 ? AACL(@"Chạm bé đã mở để xem, đổi skin, vật phẩm, bạn đồng hành, hiệu ứng hoặc đặt ở chân trang. Mở hết trứng thì online 30 phút trong app để có 10 quả tiếp theo (mục Thú cưng).") : nil;
+    return s == 1 ? AACL(@"Chạm bé đã mở để xem, đổi skin, vật phẩm, bạn đồng hành, hiệu ứng hoặc đặt ở chân trang. Online đủ 10 phút trong app để có 10 quả tiếp theo khi mở hết trứng (mục Thú cưng).") : nil;
 }
 - (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
     if (ip.section == 0 && ip.row == 2) {   // chuồng
@@ -22875,7 +22875,7 @@ static void AACLayoutTiles(UIView *row, NSArray<UIButton *> *tiles, int perRow) 
             NSString *t = AACPronounName(i);
             if (cur == i) t = [@"✓ " stringByAppendingString:t];
             [pc addAction:[UIAlertAction actionWithTitle:t style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
-                [NSUserDefaults.standardUserDefaults setInteger:i forKey:kPetPronounKey];
+                [NSUserDefaults.standardUserDefaults setInteger:i + 7 forKey:kPetPronounKey];
                 [wsp.tableView reloadData];
             }]];
         }
@@ -23053,7 +23053,7 @@ static void AACLayoutTiles(UIView *row, NSArray<UIButton *> *tiles, int perRow) 
 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
-    // đã online đủ 30 phút sau khi mở hết: nạp lứa trứng mới
+    // đã online đủ 10 phút và mở hết trứng: nạp lứa trứng mới
     if (_state == 0 && [self aacLeft] == 0 && AACEggActiveSec() >= AACEGG_WAIT) {
         _ids = AACEggDailyIds();
         [self aacShuffleSlots];
@@ -23139,7 +23139,7 @@ static void AACLayoutTiles(UIView *row, NSArray<UIButton *> *tiles, int perRow) 
     NSUInteger used = [self aacUsed];
     int left = [self aacLeft];
     _titleL.text = left ? AACL(@"Chọn một quả trứng") : AACL(@"Hết trứng rồi");
-    _subL.text = left ? AACL(@"Mỗi quả là một bé, có bé mới và bé đã gặp. Mở hết thì online thêm 30 phút trong app để có 10 quả tiếp theo.")
+    _subL.text = left ? AACL(@"Mỗi quả là một bé, có bé mới và bé đã gặp. Online đủ 10 phút trong app để có 10 quả tiếp theo khi mở hết lứa hiện tại.")
                       : [NSString stringWithFormat:AACL(@"Online thêm %d phút trong app để mở 10 quả tiếp theo. Xem các bé đã mở trong Bộ sưu tập."), MAX(1, AACEggWaitMin())];
     [self aacSetPill];
     _big.hidden = YES;
@@ -24871,7 +24871,7 @@ static const NSInteger kAACHomeSecs[9] = {0, 12, 1, 2, 9, 3, 8, 5, 10};
     BOOL petIcon = NO;
     if ([self aacRealSec:ip.section] == 11) {
         title = AACL(@"Muốn cảm ơn?"); sym = @"gift.fill"; col = [UIColor colorWithRed:0.93 green:0.45 blue:0.42 alpha:1];
-    } else if ([self aacRealSec:ip.section] == 8 && ip.row == 2) {
+    } else if ([self aacRealSec:ip.section] == 8 && ip.row == 1) {
         title = AACL(@"Ghi công"); sym = @"heart.fill"; col = [UIColor colorWithRed:0.96 green:0.36 blue:0.50 alpha:1];
     } else if ([self aacRealSec:ip.section] == 8 && ip.row == 3) {
         title = AACL(@"Khác"); sym = @"ellipsis.circle.fill"; col = [UIColor colorWithWhite:0.45 alpha:1]; val = AACHasDebug() ? AACL(@"Gỡ lỗi") : nil;
@@ -25055,7 +25055,7 @@ static const NSInteger kAACHomeSecs[9] = {0, 12, 1, 2, 9, 3, 8, 5, 10};
     }
     if (sec == 7) { [self.navigationController pushViewController:[AACLanguageVC new] animated:YES]; return; }
     if (sec == 8 && self.aacPage == 0) {
-        UIViewController *vc = ip.row == 0 ? [AACAuthorVC new] : (ip.row == 1 ? [AACDonateVC new] : (ip.row == 2 ? (UIViewController *)[AACCreditVC new] : [AACDebugVC new]));
+        UIViewController *vc = ip.row == 0 ? [AACAuthorVC new] : (ip.row == 1 ? (UIViewController *)[AACCreditVC new] : (ip.row == 2 ? [AACDonateVC new] : [AACDebugVC new]));
         [self.navigationController pushViewController:vc animated:YES];
         return;
     }
