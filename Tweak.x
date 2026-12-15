@@ -8347,13 +8347,14 @@ static NSAttributedString *AACTitleWithBadge(NSString *title, NSString *badge, U
     return m;
 }
 
-// Mũi tên đậm ở cuối dòng, có thể kèm giá trị bên trái ("Tiếng Việt >").
+// Mũi tên cuối dòng kiểu mảnh giống giao diện tham chiếu, có thể kèm giá trị bên trái ("Tiếng Việt >").
 static UIView *AACChevronAccessory(NSString *value) {
-    UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:14 weight:UIImageSymbolWeightHeavy];
+    UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:16 weight:UIImageSymbolWeightRegular];
     UIImageView *iv = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"chevron.right" withConfiguration:cfg]];
     iv.tintColor = UIColor.tertiaryLabelColor;
     iv.contentMode = UIViewContentModeCenter;
-    CGFloat w = 14;
+    CGFloat arrowW = 12;
+    CGFloat w = arrowW;
     UILabel *lb = nil;
     if (value.length) {
         lb = [UILabel new];
@@ -8365,7 +8366,7 @@ static UIView *AACChevronAccessory(NSString *value) {
     }
     UIView *box = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, 24)];
     if (lb) { lb.frame = CGRectMake(0, (24 - lb.bounds.size.height) / 2, lb.bounds.size.width, lb.bounds.size.height); [box addSubview:lb]; }
-    iv.frame = CGRectMake(w - 14, 0, 14, 24);
+    iv.frame = CGRectMake(w - arrowW, 0, arrowW, 24);
     [box addSubview:iv];
     return box;
 }
@@ -8398,7 +8399,7 @@ static UIView *AACCardBG(UIColor *c, BOOL top, BOOL bot) {
 static void AACStyleCellFonts(UITableViewCell *cell) {
     if (cell.tag == 9002) {
         cell.textLabel.font = AACRoundedFont(17, UIFontWeightBold);
-        cell.detailTextLabel.font = AACDescFont(12.5);
+        cell.detailTextLabel.font = AACDescFont(14.5);
         cell.detailTextLabel.textColor = UIColor.secondaryLabelColor;
         cell.detailTextLabel.numberOfLines = 0;
     } else if (cell.tag != 9001) {
@@ -10889,7 +10890,7 @@ static UITableViewCell *AACLinkCell(NSString *sym, UIColor *col, NSString *title
     c.imageView.image = AACIconSquare(sym, col);
     c.textLabel.text = title;
     c.detailTextLabel.text = sub;
-    UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:14 weight:UIImageSymbolWeightBold];
+    UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:15 weight:UIImageSymbolWeightRegular];
     UIImageView *iv = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:trailSym withConfiguration:cfg]];
     iv.tintColor = UIColor.tertiaryLabelColor;
     c.accessoryView = iv;
