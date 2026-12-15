@@ -8513,7 +8513,7 @@ static CGFloat AACFooterInset(UITableView *tv) { return tv.layoutMargins.left; }
     l.tag = 77051;
     l.numberOfLines = 0;
     l.text = t;
-    l.font = AACDescFont(12.5);
+    l.font = AACDescFont(14.5);
     l.textColor = UIColor.secondaryLabelColor;
     [box addSubview:l];
     return box;
@@ -8523,7 +8523,7 @@ static CGFloat AACFooterInset(UITableView *tv) { return tv.layoutMargins.left; }
     if (!t.length) return 8;
     CGFloat w = MAX(60, tv.bounds.size.width - 2 * AACFooterInset(tv));
     CGRect r = [t boundingRectWithSize:CGSizeMake(w, CGFLOAT_MAX) options:NSStringDrawingUsesLineFragmentOrigin
-                             attributes:@{ NSFontAttributeName: AACDescFont(12.5) } context:nil];
+                             attributes:@{ NSFontAttributeName: AACDescFont(14.5) } context:nil];
     return ceil(r.size.height) + 22;
 }
 
@@ -8539,10 +8539,10 @@ static CGFloat AACFooterInset(UITableView *tv) { return tv.layoutMargins.left; }
     UITableViewHeaderFooterView *h = (UITableViewHeaderFooterView *)v;
     UILabel *own = [h.contentView viewWithTag:77051];
     if ([own isKindOfClass:UILabel.class]) {
-        own.font = AACDescFont(12.5);
+        own.font = AACDescFont(14.5);
         return;
     }
-    h.textLabel.font = AACDescFont(12.5);
+    h.textLabel.font = AACDescFont(14.5);
     h.textLabel.textColor = UIColor.secondaryLabelColor;
 }
 
@@ -11694,7 +11694,7 @@ static UIFont *AACSysFont(CGFloat size, UIFontWeight w);
     [super viewDidLoad];
     self.title = AACL(@"Ghi công");
     self.tableView.rowHeight = UITableViewAutomaticDimension;
-    self.tableView.estimatedRowHeight = 28;
+    self.tableView.estimatedRowHeight = 20;
     self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;   // không gạch giữa các dòng
 }
 // Không nền trắng, chữ nhỏ và mảnh
@@ -11703,11 +11703,11 @@ static UIFont *AACSysFont(CGFloat size, UIFontWeight w);
     cell.backgroundView = nil;
     cell.selectedBackgroundView = nil;
     cell.backgroundColor = UIColor.clearColor;
-    cell.textLabel.font = AACDescFont(13.5);
+    cell.textLabel.font = AACDescFont(15.5);
     cell.textLabel.textColor = UIColor.secondaryLabelColor;
 }
 // Các dòng tên sát nhau
-- (CGFloat)tableView:(UITableView *)tv heightForRowAtIndexPath:(NSIndexPath *)ip { return 24; }
+- (CGFloat)tableView:(UITableView *)tv heightForRowAtIndexPath:(NSIndexPath *)ip { return 20; }
 // Lời cảm ơn viết nghiêng, nhạt hơn tên các nhà phát triển
 - (void)tableView:(UITableView *)tv willDisplayFooterView:(UIView *)v forSection:(NSInteger)s {
     [super tableView:tv willDisplayFooterView:v forSection:s];
@@ -11715,7 +11715,13 @@ static UIFont *AACSysFont(CGFloat size, UIFontWeight w);
     if (![l isKindOfClass:UILabel.class]) return;
     NSString *t = l.text ?: @"";
     l.attributedText = [[NSAttributedString alloc] initWithString:t attributes:@{
-        NSFontAttributeName: AACDescFont(12.5), NSForegroundColorAttributeName: UIColor.tertiaryLabelColor, NSObliquenessAttributeName: @0.18 }];
+        NSFontAttributeName: AACDescFont(14.5), NSForegroundColorAttributeName: UIColor.tertiaryLabelColor, NSObliquenessAttributeName: @0.18 }];
+}
+- (void)tableView:(UITableView *)tv willDisplayHeaderView:(UIView *)v forSection:(NSInteger)s {
+    [super tableView:tv willDisplayHeaderView:v forSection:s];
+    if ([v isKindOfClass:UITableViewHeaderFooterView.class]) {
+        ((UITableViewHeaderFooterView *)v).textLabel.font = AACRoundedFont(15, UIFontWeightBold);
+    }
 }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return 1; }
 - (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s { return (NSInteger)[AACCreditVC aacRows].count; }
@@ -11727,7 +11733,7 @@ static UIFont *AACSysFont(CGFloat size, UIFontWeight w);
     UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
     c.tag = 9001;   // giữ phông riêng (chữ xám, nhỏ)
     c.selectionStyle = UITableViewCellSelectionStyleNone;
-    c.textLabel.font = AACDescFont(13.5);
+    c.textLabel.font = AACDescFont(15.5);
     c.textLabel.textColor = UIColor.secondaryLabelColor;
     NSString *t = [AACCreditVC aacRows][(NSUInteger)ip.row];
     c.textLabel.text = [t stringByReplacingOccurrencesOfString:@" bởi " withString:[NSString stringWithFormat:@" %@ ", AACL(@"bởi")]];
