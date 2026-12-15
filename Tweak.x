@@ -8094,20 +8094,30 @@ static UIImage *AACPhosphorImage(NSString *name, CGFloat canvas, CGFloat glyph, 
 }
 
 // Màu ngẫu nhiên thật (mỗi lần mở một màu khác)
+// Bảng màu icon: 24 màu tươi, trải đều vòng màu (đỏ, cam, vàng, xanh lá, ngọc, xanh dương, chàm, tím, hồng…)
+static const uint32_t kAACIconPal[24] = {0xFF4F6E, 0xFF8A3D, 0xF5B800, 0x34C759, 0x1EB8A6, 0x2F9BFF, 0x5B6CFF, 0x9B5CFF,
+                                         0xD65CF0, 0xFF5C8A, 0x00B3D6, 0x7AC70C, 0xFF7A59, 0x8E7CFF, 0xFF3B30, 0x00C7BE,
+                                         0xFFB340, 0x0A84FF, 0xBF5AF2, 0x30B0C7, 0xE5A00D, 0x5E5CE6, 0xFF6482, 0x28A745};
 static UIColor *AACIconShuffleColor(void) {
-    static const uint32_t pal[14] = {0xFF5C8A, 0xFF8A3D, 0xF5B800, 0x34C759, 0x1EB8A6, 0x2F9BFF, 0x5B6CFF,
-                                     0x9B5CFF, 0xD65CF0, 0xFF4F6E, 0x00B3D6, 0x7AC70C, 0xFF7A59, 0x8E7CFF};
-    uint32_t v = pal[arc4random_uniform(14)];
+    uint32_t v = kAACIconPal[arc4random_uniform(24)];
     return [UIColor colorWithRed:((v >> 16) & 255) / 255.0 green:((v >> 8) & 255) / 255.0 blue:(v & 255) / 255.0 alpha:1];
 }
 
 // Màu ngẫu nhiên cố định theo tên icon
 static UIColor *AACIconRandomColor(NSString *symbol) {
-    static const uint32_t pal[14] = {0xFF5C8A, 0xFF8A3D, 0xF5B800, 0x34C759, 0x1EB8A6, 0x2F9BFF, 0x5B6CFF,
-                                     0x9B5CFF, 0xD65CF0, 0xFF4F6E, 0x00B3D6, 0x7AC70C, 0xFF7A59, 0x8E7CFF};
+    // Trang chính: mỗi mục một màu riêng, không trùng nhau
+    static NSDictionary<NSString *, NSNumber *> *fixed;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        fixed = @{@"gift.fill": @0x1EB8A6, @"paintpalette.fill": @0xFF4F6E, @"drop.fill": @0x2F9BFF, @"keyboard.fill": @0x8E7CFF,
+                  @"bolt.fill": @0xF5B800, @"wand.and.stars": @0xD65CF0, @"textformat": @0xFF8A3D, @"hand.tap.fill": @0x34C759,
+                  @"character.bubble.fill": @0x00B3D6, @"globe": @0x5B6CFF, @"person.crop.circle.fill": @0x9B5CFF,
+                  @"heart.fill": @0xFF6482, @"ellipsis.circle.fill": @0x7AC70C};
+    });
+    NSNumber *fv = fixed[symbol];
     NSUInteger h = 5381;
     for (NSUInteger i = 0; i < symbol.length; i++) h = h * 33 + [symbol characterAtIndex:i];
-    uint32_t v = pal[h % 14];
+    uint32_t v = fv ? fv.unsignedIntValue : kAACIconPal[h % 24];
     return [UIColor colorWithRed:((v >> 16) & 255) / 255.0 green:((v >> 8) & 255) / 255.0 blue:(v & 255) / 255.0 alpha:1];
 }
 
@@ -10896,16 +10906,21 @@ static BOOL gTrigHold2, gTrigSw2Down, gTrigSw2Up, gTrigSw2Left, gTrigSw2Right, g
 // Danh sách cử chỉ (đã bỏ Lắc): tiêu đề · khoá · biểu tượng · màu
 static NSArray<NSArray *> *AACTriggerRows(void) {
     return @[
-        @[AACL(@"Nhấn đúp bằng 2 ngón"), kTrigTap2Key, @"hand.tap", [UIColor colorWithRed:1.00 green:0.58 blue:0.00 alpha:1]],   // chỉ còn một cách mở: nhấn đúp 2 ngón
+        @[AACL(@"Nhấn 2 lần bằng 2 ngón"), kTrigTap2Key, @"hand.tap", [UIColor colorWithRed:1.00 green:0.58 blue:0.00 alpha:1]],
+        @[AACL(@"Giữ bằng ba ngón tay"), kTrigHold3Key, @"hand.raised", [UIColor colorWithRed:1.00 green:0.22 blue:0.45 alpha:1]],
+        @[AACL(@"Nhấn 2 lần bằng 3 ngón"), kTrigTap3Key, @"hand.wave", [UIColor colorWithRed:0.62 green:0.36 blue:0.96 alpha:1]],
+        @[AACL(@"Vuốt xuống bằng 3 ngón"), kTrigSwDownKey, @"arrow.down.circle", [UIColor colorWithRed:0.00 green:0.48 blue:1.00 alpha:1]],
+        @[AACL(@"Vuốt lên bằng 3 ngón"), kTrigSwUpKey, @"arrow.up.circle", [UIColor colorWithRed:0.07 green:0.70 blue:0.76 alpha:1]],
     ];
 }
 
 static void AACTriggerReload(void) {
     NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
-    // Đã bỏ các thao tác giữ / nhấn / vuốt bằng 3 ngón: chỉ còn nhấn đúp bằng 2 ngón, luôn bật
-    gTrigTap2 = YES;
-    if (![d boolForKey:kTrigTap2Key]) [d setBool:YES forKey:kTrigTap2Key];
-    gTrigHold3 = gTrigTap3 = gTrigSwDown = gTrigSwUp = NO;
+    gTrigTap2   = [d boolForKey:kTrigTap2Key];
+    gTrigHold3  = [d boolForKey:kTrigHold3Key];
+    gTrigTap3   = [d boolForKey:kTrigTap3Key];
+    gTrigSwDown = [d boolForKey:kTrigSwDownKey];
+    gTrigSwUp   = [d boolForKey:kTrigSwUpKey];
     // Các cử chỉ thử nghiệm (2 ngón vuốt/xoay/giữ, 3 ngón vuốt ngang) đã bỏ khỏi trang: luôn tắt
     gTrigHold2 = gTrigSw2Down = gTrigSw2Up = gTrigSw2Left = gTrigSw2Right = gTrigRot2 = gTrigSw3Left = gTrigSw3Right = NO;
     if (!(gTrigTap2 || gTrigHold3 || gTrigTap3 || gTrigSwDown || gTrigSwUp || gTrigHold2 || gTrigSw2Down || gTrigSw2Up ||
