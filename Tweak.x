@@ -25262,6 +25262,7 @@ static void AACBgApplyAll(void) {
 
 // ---- Quy tắc phần tử: đường dẫn lớp + chỉ số cùng lớp, riêng cho từng app.
 static NSString *const kAACElementRules = @"AccentColorAll_ElementRulesV1";
+static NSString *const kAACElementNewestFirst = @"AccentColorAll_ElementNewestFirstV1";
 static NSMutableArray<NSDictionary *> *gAACElementRules;
 static NSHashTable<UIView *> *gAACElementEdited;
 static const void *kAACElementOriginal = &kAACElementOriginal;
@@ -25269,10 +25270,17 @@ static const void *kAACElementPending = &kAACElementPending;
 static BOOL gAACElementApplying;
 static NSMutableArray<NSDictionary *> *AACElementRules(void) {
     if (!gAACElementRules) {
-        NSArray *a = [NSUserDefaults.standardUserDefaults arrayForKey:kAACElementRules];
+        NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+        NSArray *a = [defaults arrayForKey:kAACElementRules];
         gAACElementRules = [NSMutableArray array];
         for (id r in a) if ([r isKindOfClass:NSDictionary.class] && [r[@"path"] isKindOfClass:NSArray.class] &&
             [r[@"id"] isKindOfClass:NSString.class] && [r[@"values"] isKindOfClass:NSDictionary.class]) [gAACElementRules addObject:r];
+        // Các bản cũ thêm quy tắc ở cuối. Đảo đúng một lần, giữ nguyên ID và giá trị.
+        if (![defaults boolForKey:kAACElementNewestFirst]) {
+            gAACElementRules = [[[gAACElementRules reverseObjectEnumerator] allObjects] mutableCopy];
+            [defaults setObject:gAACElementRules forKey:kAACElementRules];
+            [defaults setBool:YES forKey:kAACElementNewestFirst];
+        }
     }
     return gAACElementRules;
 }
@@ -25417,7 +25425,8 @@ static BOOL AACElementStore(UIView *v, NSDictionary *values) {
     if (!old && rules.count>=100) return NO;
     AACElementRestore(v);
     if (!AACElementApply(v,r)) { if ([old[@"enabled"] boolValue]) AACElementApply(v,old); return NO; }
-    if (old) [rules replaceObjectAtIndex:[rules indexOfObjectIdenticalTo:old] withObject:r]; else [rules addObject:r];
+    if (old) [rules removeObjectIdenticalTo:old];
+    [rules insertObject:r atIndex:0];
     AACElementSaveRules(); return YES;
 }
 
@@ -25457,6 +25466,8 @@ static NSString *AACBgInspectColor(UIColor *c, UITraitCollection *tc) {
 @property(nonatomic,strong) AACPanelWindow *sheetWindow;
 @property(nonatomic,strong) AACBgInspectorSheetVC *sheetVC;
 @property(nonatomic,assign) BOOL sheetClosing;
+@property(nonatomic,assign) BOOL quickBlocking;
+- (BOOL)aacSetBlocked:(BOOL)blocked view:(UIView *)v;
 @property(nonatomic,strong) UILabel *panelTitle;
 - (void)aacLayoutPanel;
 - (void)aacSheetDidDismiss;
@@ -25563,7 +25574,10 @@ static NSString *AACBgInspectColor(UIColor *c, UITraitCollection *tc) {
     self.hint.frame=CGRectMake(margin,top+30,pw-2*margin,22);
     for (UIButton *b in self.buttons) b.hidden=YES;
     self.buttons[3].hidden=NO; self.buttons[3].frame=CGRectMake(pw-76,top,64,30);
-    self.buttons[2].hidden=!valid; self.buttons[2].frame=CGRectMake(8,top,72,30);
+    self.buttons[2].hidden=!valid && !self.quickBlocking;
+    [self.buttons[2] setTitle:self.quickBlocking?@"Dừng chặn":@"Chọn lại" forState:UIControlStateNormal];
+    self.buttons[2].frame=CGRectMake(8,top,72,30);
+    self.panelTitle.text=self.quickBlocking?@"Chặn liên tiếp":@"Chọn phần tử";
     self.info.hidden=!valid;
     if (!valid) { self.info.frame=CGRectZero; return; }
     NSDictionary *rule=AACElementRuleFor(self.picked);
@@ -25657,7 +25671,7 @@ static NSString *AACBgInspectColor(UIColor *c, UITraitCollection *tc) {
         [self aacReleaseSheet];
         if (close) [self removeFromSuperview];
         else { self.picked=nil; self.hitLayer=nil; self.outline.hidden=YES;
-            self.hint.text=@"Chạm vào phần tử trên màn hình"; [self setNeedsLayout]; }
+            self.hint.text=self.quickBlocking?@"Đã chặn · chạm phần tử tiếp theo":@"Chạm vào phần tử trên màn hình"; [self setNeedsLayout]; }
     };
     if (vc.presentingViewController) [vc dismissViewControllerAnimated:YES completion:finish];
     else finish();
@@ -25666,7 +25680,10 @@ static NSString *AACBgInspectColor(UIColor *c, UITraitCollection *tc) {
     if (self.sheetClosing) return;
     [self aacDiscardDraft]; [self aacReleaseSheet]; [self removeFromSuperview];
 }
-- (void)aacChooseAgain { [self aacDismissSheet:NO]; }
+- (void)aacChooseAgain {
+    self.quickBlocking=NO;
+    [self aacDismissSheet:NO];
+}
 - (void)aacDetails {
     if (self.editing && self.editor) [self.editor scrollRectToVisible:CGRectMake(0,CGRectGetMinY(self.info.frame),self.editor.bounds.size.width,MIN(120,self.editor.bounds.size.height)) animated:YES];
     else [self aacEdit];
@@ -25717,6 +25734,12 @@ static NSString *AACBgInspectColor(UIColor *c, UITraitCollection *tc) {
     CGPoint p=[tap locationInView:self]; if(CGRectContainsPoint(self.panel.frame,p)) return;
     UIWindow *w=self.window; if(!w) return; int budget=3000;
     UIView *v=AACBgInspectHit(w,[self convertPoint:p toView:w],self,0,&budget);
+    if (self.quickBlocking) {
+        if ([self aacSetBlocked:YES view:v]) {
+            self.hint.text=@"Đã chặn và lưu · chạm phần tử tiếp theo";
+        }
+        return;
+    }
     self.hitLayer=nil;
     if(v && v!=w && v.layer.superlayer) {
         CGPoint lp=[v.layer convertPoint:[self convertPoint:p toView:v] toLayer:v.layer.superlayer];
@@ -25884,15 +25907,28 @@ static NSString *AACBgInspectColor(UIColor *c, UITraitCollection *tc) {
     if (!AACElementStore(self.picked,self.draft)) { self.hint.text=@"Không lưu được · tối đa 100 quy tắc"; return; }
     UIView *v=self.picked; [self aacDiscardDraft]; [self aacShow:v]; self.hint.text=@"Đã lưu quy tắc phần tử";
 }
+- (BOOL)aacSetBlocked:(BOOL)blocked view:(UIView *)v {
+    if (!AACElementAllowed(v)) { self.hint.text=@"Không thể chặn lớp này · chọn phần tử khác"; return NO; }
+    NSDictionary *old=AACElementRuleFor(v);
+    NSMutableDictionary *values=[old[@"values"] mutableCopy] ?: [NSMutableDictionary dictionary];
+    if (blocked) values[@"hidden"]=@YES; else [values removeObjectForKey:@"hidden"];
+    if (!values.count) {
+        if (old) { AACElementRestore(v); [AACElementRules() removeObjectIdenticalTo:old]; AACElementSaveRules(); }
+    } else if (!AACElementStore(v,values)) {
+        self.hint.text=@"Không lưu được · tối đa 100 quy tắc"; return NO;
+    }
+    return YES;
+}
 - (void)aacBlock {
     UIView *v=self.picked; if (!AACElementAllowed(v)) { self.hint.text=@"Không thể chặn lớp này"; return; }
     [self aacDiscardDraft];
-    NSDictionary *old=AACElementRuleFor(v); NSMutableDictionary *values=[old[@"values"] mutableCopy] ?: [NSMutableDictionary dictionary];
-    BOOL blocked=[old[@"enabled"] boolValue] && [values[@"hidden"] boolValue];
-    if (blocked) [values removeObjectForKey:@"hidden"]; else values[@"hidden"]=@YES;
-    if (!values.count && old) { AACElementRestore(v); [AACElementRules() removeObjectIdenticalTo:old]; AACElementSaveRules(); }
-    else if (!AACElementStore(v,values)) { self.hint.text=@"Không lưu được quy tắc"; return; }
-    [self aacShow:v]; self.hint.text=blocked?@"Đã bỏ chặn":@"Đã chặn và lưu phần tử";
+    NSDictionary *old=AACElementRuleFor(v);
+    BOOL blocked=[old[@"enabled"] boolValue] && [old[@"values"][@"hidden"] boolValue];
+    if (![self aacSetBlocked:!blocked view:v]) return;
+    if (blocked) { [self aacShow:v]; self.hint.text=@"Đã bỏ chặn"; return; }
+    // Chặn/lưu đồng bộ trước khi đóng sheet, sau đó cho phép chọn liên tiếp.
+    self.quickBlocking=YES;
+    [self aacDismissSheet:NO];
 }
 - (void)aacClose { [self aacDismissSheet:YES]; }
 @end
@@ -25921,33 +25957,182 @@ static void AACBgOpenInspector(UIWindow *w) {
 }
 
 
+// Bộ lọc: cùng kho quy tắc cũ, sửa theo ID kể cả khi view chưa xuất hiện.
+static NSDictionary *AACElementRuleByID(NSString *ruleID) {
+    for (NSDictionary *r in AACElementRules()) if ([r[@"id"] isEqual:ruleID]) return r;
+    return nil;
+}
+static void AACElementRestoreRuleID(NSString *ruleID) {
+    for (UIView *v in gAACElementEdited.allObjects) {
+        NSDictionary *active=objc_getAssociatedObject(v,kAACElementActive);
+        if ([active[@"id"] isEqual:ruleID]) AACElementRestore(v);
+    }
+}
+static NSString *AACElementSavedHex(NSDictionary *d) {
+    return [NSString stringWithFormat:@"#%02X%02X%02X",
+        (unsigned)lround(MAX(0,MIN(1,[d[@"r"] doubleValue]))*255),
+        (unsigned)lround(MAX(0,MIN(1,[d[@"g"] doubleValue]))*255),
+        (unsigned)lround(MAX(0,MIN(1,[d[@"b"] doubleValue]))*255)];
+}
+@interface AACElementRuleEditVC : AACBaseTableVC
+@property(nonatomic,copy) NSString *ruleID;
+@property(nonatomic,strong) NSMutableDictionary *draft;
+@end
+@implementation AACElementRuleEditVC
+- (instancetype)init { return [super initWithStyle:UITableViewStyleInsetGrouped]; }
+- (void)viewDidLoad {
+    [super viewDidLoad]; self.title=@"Chỉnh sửa bộ lọc";
+    self.draft=[AACElementRuleByID(self.ruleID)[@"values"] mutableCopy] ?: [NSMutableDictionary dictionary];
+    self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemSave target:self action:@selector(aacSaveFilter)];
+    self.tableView.rowHeight=UITableViewAutomaticDimension; self.tableView.estimatedRowHeight=52;
+}
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return 3; }
+- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)section { return section==0?1:section==1?3:3; }
+- (NSString *)tableView:(UITableView *)tv titleForHeaderInSection:(NSInteger)section {
+    return section==0?@"Phần tử":section==1?@"Màu nền":@"Thông số";
+}
+- (NSString *)tableView:(UITableView *)tv titleForFooterInSection:(NSInteger)section {
+    if (section==0) return AACElementRuleByID(self.ruleID)[@"name"];
+    if (section==2) return @"Chạm vào thông số để sửa hoặc trả về giá trị gốc. Bấm Lưu để áp dụng. Nếu phần tử chưa xuất hiện, quy tắc sẽ áp dụng khi giao diện được tạo lại.";
+    return nil;
+}
+- (NSString *)aacBackgroundMode {
+    if ([self.draft[@"mesh"] boolValue]) return @"Gradient Accent";
+    if (!self.draft[@"bgA"]) return @"Gốc";
+    return [self.draft[@"bgA"] doubleValue]<0.001?@"Trong suốt":@"Màu tùy chỉnh";
+}
+- (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
+    UITableViewCell *c=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
+    if (ip.section==0) {
+        c.textLabel.text=@"Chặn phần tử";
+        UISwitch *sw=[UISwitch new]; sw.on=[self.draft[@"hidden"] boolValue];
+        [sw addTarget:self action:@selector(aacBlockChanged:) forControlEvents:UIControlEventValueChanged];
+        c.accessoryView=sw; c.selectionStyle=UITableViewCellSelectionStyleNone; return c;
+    }
+    NSString *key=nil;
+    if (ip.section==1) {
+        c.textLabel.text=@[@"Kiểu nền",@"Màu HEX",@"Độ đục nền"][ip.row];
+        if (ip.row==0) c.detailTextLabel.text=[self aacBackgroundMode];
+        else if (ip.row==1) c.detailTextLabel.text=self.draft[@"bgA"]?AACElementSavedHex(self.draft):@"Gốc";
+        else key=@"bgA";
+    } else {
+        c.textLabel.text=@[@"Độ đục phần tử",@"Bo góc (pt)",@"Độ dày viền (pt)"][ip.row];
+        key=@[@"alpha",@"corner",@"border"][ip.row];
+    }
+    if (key) c.detailTextLabel.text=self.draft[key]?[NSString stringWithFormat:@"%.2f",[self.draft[key] doubleValue]]:@"Gốc";
+    c.accessoryType=UITableViewCellAccessoryDisclosureIndicator; return c;
+}
+- (void)aacBlockChanged:(UISwitch *)sw {
+    if (sw.isOn) self.draft[@"hidden"]=@YES; else [self.draft removeObjectForKey:@"hidden"];
+}
+- (void)aacCustomBackground {
+    [self.draft removeObjectForKey:@"mesh"];
+    for (NSString *k in @[@"r",@"g",@"b"]) if (!self.draft[k]) self.draft[k]=@0;
+    if (!self.draft[@"bgA"]) self.draft[@"bgA"]=@1;
+}
+- (void)aacChooseBackground {
+    UIAlertController *a=[UIAlertController alertControllerWithTitle:@"Kiểu nền" message:nil preferredStyle:UIAlertControllerStyleAlert];
+    NSArray *modes=@[@"Gốc",@"Gradient Accent",@"Trong suốt",@"Màu tùy chỉnh"];
+    for (NSUInteger i=0;i<modes.count;i++) {
+        [a addAction:[UIAlertAction actionWithTitle:modes[i] style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
+            if (i<=1) {
+                for (NSString *k in @[@"mesh",@"bgA",@"r",@"g",@"b"]) [self.draft removeObjectForKey:k];
+                if (i==1) self.draft[@"mesh"]=@YES;
+            } else { [self aacCustomBackground]; if (i==2) self.draft[@"bgA"]=@0; else if ([self.draft[@"bgA"] doubleValue]<0.001) self.draft[@"bgA"]=@1; }
+            [self.tableView reloadData];
+        }]];
+    }
+    [a addAction:[UIAlertAction actionWithTitle:@"Hủy" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:a animated:YES completion:nil];
+}
+- (void)aacEditValue:(NSString *)key title:(NSString *)title max:(CGFloat)max {
+    BOOL hex=[key isEqualToString:@"hex"];
+    UIAlertController *a=[UIAlertController alertControllerWithTitle:title message:hex?@"Nhập 6 ký tự HEX, ví dụ #B8A8FF.":[NSString stringWithFormat:@"Giá trị từ 0 đến %g.",(double)max] preferredStyle:UIAlertControllerStyleAlert];
+    [a addTextFieldWithConfigurationHandler:^(UITextField *f){
+        f.keyboardType=hex?UIKeyboardTypeASCIICapable:UIKeyboardTypeDecimalPad;
+        f.autocorrectionType=UITextAutocorrectionTypeNo;
+        f.text=hex?AACElementSavedHex(self.draft):(self.draft[key]?[NSString stringWithFormat:@"%.2f",[self.draft[key] doubleValue]]:@"");
+    }];
+    [a addAction:[UIAlertAction actionWithTitle:@"Hủy" style:UIAlertActionStyleCancel handler:nil]];
+    [a addAction:[UIAlertAction actionWithTitle:@"Về gốc" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
+        if (hex || [key isEqualToString:@"bgA"]) for (NSString *k in @[@"mesh",@"bgA",@"r",@"g",@"b"]) [self.draft removeObjectForKey:k];
+        else [self.draft removeObjectForKey:key];
+        [self.tableView reloadData];
+    }]];
+    __weak UIAlertController *weakAlert=a;
+    [a addAction:[UIAlertAction actionWithTitle:@"Áp dụng" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
+        NSString *t=[weakAlert.textFields.firstObject.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        BOOL valid=NO;
+        if (hex) {
+            if ([t hasPrefix:@"#"]) t=[t substringFromIndex:1];
+            unsigned int val=0;
+            valid=t.length==6 && [t rangeOfCharacterFromSet:[[NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdefABCDEF"] invertedSet]].location==NSNotFound && [[NSScanner scannerWithString:t] scanHexInt:&val];
+            if (valid) { [self aacCustomBackground]; self.draft[@"r"]=@(((val>>16)&255)/255.0); self.draft[@"g"]=@(((val>>8)&255)/255.0); self.draft[@"b"]=@((val&255)/255.0); }
+        } else {
+            NSScanner *scan=[NSScanner scannerWithString:[t stringByReplacingOccurrencesOfString:@"," withString:@"."] ?: @""]; double n=0;
+            valid=[scan scanDouble:&n] && scan.isAtEnd && isfinite(n) && n>=0 && n<=max;
+            if (valid) { if ([key isEqualToString:@"bgA"]) [self aacCustomBackground]; self.draft[key]=@(n); }
+        }
+        if (valid) [self.tableView reloadData];
+        else dispatch_async(dispatch_get_main_queue(), ^{ [self aacEditValue:key title:title max:max]; });
+    }]];
+    [self presentViewController:a animated:YES completion:nil];
+}
+- (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
+    [tv deselectRowAtIndexPath:ip animated:YES];
+    if (ip.section==0) return;
+    if (ip.section==1) {
+        if (ip.row==0) [self aacChooseBackground];
+        else [self aacEditValue:ip.row==1?@"hex":@"bgA" title:ip.row==1?@"Màu HEX":@"Độ đục nền" max:1];
+    } else [self aacEditValue:@[@"alpha",@"corner",@"border"][ip.row] title:@[@"Độ đục phần tử",@"Bo góc",@"Độ dày viền"][ip.row] max:ip.row==0?1:ip.row==1?150:12];
+}
+- (void)aacSaveFilter {
+    NSDictionary *old=AACElementRuleByID(self.ruleID); if (!old) { [self.navigationController popViewControllerAnimated:YES]; return; }
+    // Khôi phục các thuộc tính đã bỏ khỏi bản sửa trước khi áp lại quy tắc cùng ID.
+    AACElementRestoreRuleID(self.ruleID);
+    NSMutableArray *rules=AACElementRules(); [rules removeObjectIdenticalTo:old];
+    if (self.draft.count) { NSMutableDictionary *r=[old mutableCopy]; r[@"values"]=[self.draft copy]; [rules insertObject:r atIndex:0]; }
+    AACElementSaveRules(); [self.navigationController popViewControllerAnimated:YES];
+}
+@end
+
 @interface AACElementRulesVC : AACBaseTableVC
 @property(nonatomic,copy) void (^addAction)(void);
 @end
 @implementation AACElementRulesVC
 - (instancetype)init { return [super initWithStyle:UITableViewStyleInsetGrouped]; }
 - (void)viewDidLoad {
-    [super viewDidLoad]; self.title=@"Chỉnh sửa đã lưu";
+    [super viewDidLoad]; self.title=@"Bộ lọc";
     self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAdd target:self action:@selector(aacAddRule)];
     self.tableView.rowHeight=UITableViewAutomaticDimension; self.tableView.estimatedRowHeight=62;
 }
+- (void)viewWillAppear:(BOOL)animated { [super viewWillAppear:animated]; [self.tableView reloadData]; }
 - (void)aacAddRule { if (self.addAction) self.addAction(); }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return 1; }
 - (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)section { return AACElementRules().count; }
-- (NSString *)tableView:(UITableView *)tv titleForFooterInSection:(NSInteger)section { return @"Quy tắc lưu riêng cho ứng dụng này. Tắt công tắc để bỏ áp dụng, vuốt trái để xóa. Bấm + để chọn và chặn phần tử mới. Cấu trúc giao diện thay đổi có thể khiến quy tắc không còn khớp."; }
+- (NSString *)tableView:(UITableView *)tv titleForFooterInSection:(NSInteger)section { return @"Mới nhất ở đầu. Tag Chặn đánh dấu quy tắc ẩn phần tử. Chạm vào dòng để chỉnh sửa, tắt công tắc để ngừng áp dụng hoặc vuốt trái để xóa. Bấm + để chọn phần tử mới."; }
 - (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
     UITableViewCell *c=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil]; c.tag=9002;
-    NSDictionary *r=AACElementRules()[ip.row]; c.textLabel.text=r[@"name"];
-    c.textLabel.numberOfLines=2;
-    NSDictionary *values=r[@"values"];
-    NSString *kind=[values[@"hidden"] boolValue]?@"Chặn phần tử":([values[@"mesh"] boolValue]?@"Nền màu":(values[@"bgA"] && [values[@"bgA"] doubleValue]<0.01?@"Nền trong suốt":@"Chỉnh thông số"));
-    c.detailTextLabel.text=[NSString stringWithFormat:@"%@ · %lu lớp",kind,(unsigned long)[r[@"path"] count]];
+    NSDictionary *r=AACElementRules()[ip.row]; NSDictionary *values=r[@"values"];
+    BOOL blocked=[values[@"hidden"] boolValue];
+    c.textLabel.text=r[@"name"]; c.textLabel.numberOfLines=2;
+    if (blocked) {
+        c.textLabel.attributedText=AACTitleWithBadge(r[@"name"] ?: @"Phần tử",@"Chặn",AACRoundedFont(17,UIFontWeightBold));
+        c.imageView.image=[UIImage systemImageNamed:@"nosign"]; c.imageView.tintColor=UIColor.systemRedColor;
+    }
+    NSString *kind=[values[@"mesh"] boolValue]?@"Nền màu":(values[@"bgA"] && [values[@"bgA"] doubleValue]<0.01?@"Nền trong suốt":@"Chỉnh thông số");
+    c.detailTextLabel.text=[NSString stringWithFormat:@"%@ · %lu lớp",blocked?([r[@"enabled"] boolValue]?@"Đang chặn":@"Đã tắt"):kind,(unsigned long)[r[@"path"] count]];
     UISwitch *sw=[UISwitch new]; sw.on=[r[@"enabled"] boolValue]; sw.tag=ip.row; [sw addTarget:self action:@selector(aacRuleSwitch:) forControlEvents:UIControlEventValueChanged]; c.accessoryView=sw;
-    c.selectionStyle=UITableViewCellSelectionStyleNone; return c;
+    return c;
+}
+- (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
+    [tv deselectRowAtIndexPath:ip animated:YES]; if (ip.row>=AACElementRules().count) return;
+    AACElementRuleEditVC *vc=[AACElementRuleEditVC new]; vc.ruleID=AACElementRules()[ip.row][@"id"];
+    [self.navigationController pushViewController:vc animated:YES];
 }
 - (void)aacRuleSwitch:(UISwitch *)sw {
     if (sw.tag<0 || sw.tag>=AACElementRules().count) return;
-    NSMutableDictionary *r=[AACElementRules()[sw.tag] mutableCopy]; r[@"enabled"]=@(sw.isOn); AACElementRules()[sw.tag]=r; AACElementSaveRules();
+    NSMutableDictionary *r=[AACElementRules()[sw.tag] mutableCopy]; r[@"enabled"]=@(sw.isOn); AACElementRules()[sw.tag]=r; AACElementSaveRules(); [self.tableView reloadData];
 }
 - (BOOL)tableView:(UITableView *)tv canEditRowAtIndexPath:(NSIndexPath *)ip { return YES; }
 - (void)tableView:(UITableView *)tv commitEditingStyle:(UITableViewCellEditingStyle)style forRowAtIndexPath:(NSIndexPath *)ip {
@@ -26351,7 +26536,7 @@ static void AACBgOpenInspector(UIWindow *w) {
     [pick addTarget:self action:@selector(aacChooseElement) forControlEvents:UIControlEventTouchUpInside];
     [card addSubview:pick]; cy += 52;
     UIButton *saved=[UIButton buttonWithType:UIButtonTypeSystem]; saved.frame=CGRectMake(12,cy,cw-24,52);
-    [saved setTitle:@"Chỉnh sửa đã lưu" forState:UIControlStateNormal]; [saved setImage:[UIImage systemImageNamed:@"list.bullet.rectangle"] forState:UIControlStateNormal];
+    [saved setTitle:@"Bộ lọc" forState:UIControlStateNormal]; [saved setImage:[UIImage systemImageNamed:@"line.3.horizontal.decrease.circle"] forState:UIControlStateNormal];
     saved.titleLabel.font=AACRoundedFont(17,UIFontWeightBold); saved.contentHorizontalAlignment=UIControlContentHorizontalAlignmentLeft;
     [saved addTarget:self action:@selector(aacSavedElements) forControlEvents:UIControlEventTouchUpInside]; [card addSubview:saved]; cy+=52;
 
