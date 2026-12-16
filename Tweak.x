@@ -4291,6 +4291,30 @@ static NSString *AACExtResolve(NSString *s) {
     }
 }
 
+static NSString *AACExtStreamFlixSeed(NSString *t) {
+    if (![NSBundle.mainBundle.executablePath.lastPathComponent isEqualToString:@"StreamFlix"]) return nil;
+    static NSDictionary *map; static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        // Exact UI phrases observed in the supplied executable, not API fields or IDs.
+        map = @{@"Live": @"Trực tiếp", @"Clips": @"Clip", @"Episodes": @"Tập phim",
+            @"Continue Watching": @"Tiếp tục xem", @"Recently Watched": @"Đã xem gần đây",
+            @"Popular Channels": @"Kênh phổ biến", @"Everyone's Watching": @"Mọi người đang xem",
+            @"Popular with Kids": @"Phổ biến với trẻ em", @"Download and watch offline": @"Tải xuống và xem ngoại tuyến",
+            @"Watch with friends": @"Xem cùng bạn bè", @"Preparing download…": @"Đang chuẩn bị tải xuống…",
+            @"Download failed · Try again": @"Tải xuống thất bại · Thử lại", @"Find Something to Download": @"Tìm nội dung để tải xuống",
+            @"Delete All Downloads": @"Xóa tất cả nội dung tải xuống", @"Delete all downloads?": @"Xóa tất cả nội dung tải xuống?",
+            @"Subtitles on by default": @"Mặc định bật phụ đề", @"Autoplay next episode": @"Tự động phát tập tiếp theo",
+            @"Choose your profile": @"Chọn hồ sơ của bạn", @"Delete this profile?": @"Xóa hồ sơ này?",
+            @"Audio & Subtitles": @"Âm thanh và phụ đề", @"No subtitles for this one yet": @"Chưa có phụ đề cho nội dung này",
+            @"Looking for subtitles…": @"Đang tìm phụ đề…", @"Add a subtitle file": @"Thêm tệp phụ đề",
+            @"Search series, films, games…": @"Tìm phim bộ, phim lẻ, trò chơi…", @"Search matches, teams, channels": @"Tìm trận đấu, đội bóng, kênh",
+            @"What Should I Watch?": @"Nên xem gì?", @"Watch here instead": @"Xem tại đây", @"Watch on this phone": @"Xem trên điện thoại này",
+            @"Start a Watch Party": @"Bắt đầu xem cùng nhau", @"Join a Watch Party": @"Tham gia xem cùng nhau",
+            @"Sign out of StreamFlix?": @"Đăng xuất khỏi StreamFlix?", @"Manage account on the web": @"Quản lý tài khoản trên web"};
+    });
+    return map[t];
+}
+
 static NSString *AACExtTr(NSString *s) {
     if (!gExtOn || ![s isKindOfClass:NSString.class] || s.length == 0 || s.length > 600) return s;
     if (!AACExtScopeEnabled(gExtSourceScope) || !AACExtNeeds(s) || (gExtSourceScope != 1 && AACExtOwnText(s))) return s;
@@ -4305,6 +4329,8 @@ static NSString *AACExtTr(NSString *s) {
                 NSString *mapped = gExtAppKeySources[s];
                 if (mapped.length) source = mapped;
             }
+            NSString *seed = AACExtStreamFlixSeed(source);
+            if (seed.length) return seed;
             if (!AACExtDisplayPhrase(source)) source = AACExtReadableKey(source) ?: source;
             if (!AACExtDisplayPhrase(source)) return s;
         }
@@ -4913,135 +4939,11 @@ static void AACExtHookC(const char *cls, SEL s, IMP n, IMP *o) {
 
 static void AACExtInstallDeepHooks(void);
 
-// SwiftUI renders native Swift String values without calling UILabel or NSString drawing.
-// ARM64 Swift ABI: String = two words; these SwiftUI values return in four registers.
-// Check runtime value-witness layouts before installing each hook. Only translate direct
-// calls made by the application's own executable/frameworks, never injected dylibs.
-#if defined(__aarch64__) && __has_attribute(swiftcall)
-#define AAC_SWIFT_CC __attribute__((swiftcall))
-typedef struct { uint64_t a, b; } AACSwiftString;
-typedef struct { uint64_t a, b, c, d; } AACSwiftUIValue;
-typedef struct { const void *metadata; uintptr_t state; } AACSwiftMetadataResponse;
-typedef AACSwiftMetadataResponse AAC_SWIFT_CC (*AACSwiftMetadataFn)(uintptr_t);
-typedef void * AAC_SWIFT_CC (*AACSwiftToObjCFn)(AACSwiftString);
-typedef AACSwiftString AAC_SWIFT_CC (*AACSwiftFromObjCFn)(void *);
-typedef AACSwiftUIValue AAC_SWIFT_CC (*AACSwiftKeyFn)(AACSwiftString);
-typedef AACSwiftUIValue AAC_SWIFT_CC (*AACSwiftTextFn)(void *, const void *, const void *);
-static AACSwiftToObjCFn aacSwiftToObjC;
-static AACSwiftFromObjCFn aacSwiftFromObjC;
-static void (*aacSwiftRelease)(void *);
-static const void *aacSwiftStringMetadata;
-static AACSwiftKeyFn aacSwiftOrigKey;
-static AACSwiftTextFn aacSwiftOrigText;
-static __thread BOOL aacSwiftTranslating;
-
-static BOOL AACSwiftLayout(const void *metadata, size_t size) {
-    if (!metadata) return NO;
-    const uintptr_t *vwt = ((const uintptr_t * const *)metadata)[-1];
-    // Eight value-witness functions precede size/stride/flags on 64-bit Swift ABI.
-    return vwt && vwt[8] == size && vwt[9] == size && (vwt[10] & 0xFFu) == 7u;
-}
-static BOOL AACSwiftUILay(const char *symbol) {
-    AACSwiftMetadataFn fn = (AACSwiftMetadataFn)dlsym(RTLD_DEFAULT, symbol);
-    if (!fn) return NO;
-    AACSwiftMetadataResponse r = fn(0); // complete metadata request
-    return r.state == 0 && AACSwiftLayout(r.metadata, sizeof(AACSwiftUIValue));
-}
-
-static NSString *AACSwiftStreamFlixSeed(NSString *t) {
-    if (![NSBundle.mainBundle.executablePath.lastPathComponent isEqualToString:@"StreamFlix"]) return nil;
-    static NSDictionary *map; static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        // Exact UI phrases observed in the supplied executable, not API fields or IDs.
-        map = @{@"Live": @"Trực tiếp", @"Clips": @"Clip", @"Episodes": @"Tập phim",
-            @"Continue Watching": @"Tiếp tục xem", @"Recently Watched": @"Đã xem gần đây",
-            @"Popular Channels": @"Kênh phổ biến", @"Everyone's Watching": @"Mọi người đang xem",
-            @"Popular with Kids": @"Phổ biến với trẻ em", @"Download and watch offline": @"Tải xuống và xem ngoại tuyến",
-            @"Watch with friends": @"Xem cùng bạn bè", @"Preparing download…": @"Đang chuẩn bị tải xuống…",
-            @"Download failed · Try again": @"Tải xuống thất bại · Thử lại", @"Find Something to Download": @"Tìm nội dung để tải xuống",
-            @"Delete All Downloads": @"Xóa tất cả nội dung tải xuống", @"Delete all downloads?": @"Xóa tất cả nội dung tải xuống?",
-            @"Subtitles on by default": @"Mặc định bật phụ đề", @"Autoplay next episode": @"Tự động phát tập tiếp theo",
-            @"Choose your profile": @"Chọn hồ sơ của bạn", @"Delete this profile?": @"Xóa hồ sơ này?",
-            @"Audio & Subtitles": @"Âm thanh và phụ đề", @"No subtitles for this one yet": @"Chưa có phụ đề cho nội dung này",
-            @"Looking for subtitles…": @"Đang tìm phụ đề…", @"Add a subtitle file": @"Thêm tệp phụ đề",
-            @"Search series, films, games…": @"Tìm phim bộ, phim lẻ, trò chơi…", @"Search matches, teams, channels": @"Tìm trận đấu, đội bóng, kênh",
-            @"What Should I Watch?": @"Nên xem gì?", @"Watch here instead": @"Xem tại đây", @"Watch on this phone": @"Xem trên điện thoại này",
-            @"Start a Watch Party": @"Bắt đầu xem cùng nhau", @"Join a Watch Party": @"Tham gia xem cùng nhau",
-            @"Sign out of StreamFlix?": @"Đăng xuất khỏi StreamFlix?", @"Manage account on the web": @"Quản lý tài khoản trên web"};
-    });
-    return map[t];
-}
-static BOOL AACSwiftTranslatedString(AACSwiftString input, const void *ra, AACSwiftString *replacement) {
-    if (!gExtOn || !gExtApp || aacSwiftTranslating || AACExtAddressScope(ra) != 1) return NO;
-    aacSwiftTranslating = YES;
-    BOOL changed = NO;
-    @try {
-        @autoreleasepool {
-            NSString *source = (__bridge_transfer NSString *)aacSwiftToObjC(input);
-            if ([source isKindOfClass:NSString.class] && source.length && source.length <= 600 &&
-                ![source containsString:@"%"] && ![source containsString:@"\uFFFC"]) {
-                AAC_EXT_SCOPE(1);
-                NSString *translated = nil;
-                @synchronized (AACExtLock()) { translated = gExtUser[source]; }
-                if (!translated.length) translated = AACSwiftStreamFlixSeed(source);
-                if (!translated.length) translated = AACExtTr(source);
-                if (translated.length && ![translated isEqualToString:source]) {
-                    *replacement = aacSwiftFromObjC((__bridge void *)translated);
-                    changed = YES;
-                }
-            }
-        }
-    } @catch (__unused NSException *ex) {}
-    @finally { aacSwiftTranslating = NO; }
-    return changed;
-}
-static AACSwiftUIValue AAC_SWIFT_CC AACSwiftKeyHook(AACSwiftString input) {
-    AACSwiftString replacement;
-    if (AACSwiftTranslatedString(input, __builtin_return_address(0), &replacement)) {
-        // stringLiteral initializer consumes its owned String argument.
-        aacSwiftRelease((void *)(uintptr_t)input.b);
-        return aacSwiftOrigKey(replacement);
-    }
-    return aacSwiftOrigKey(input);
-}
-static AACSwiftUIValue AAC_SWIFT_CC AACSwiftTextHook(void *input, const void *metadata, const void *witness) {
-    // Generic Text initializer consumes an indirect String. Other StringProtocol types
-    // (Substring or app-defined types) pass through with no reinterpretation.
-    if (input && metadata == aacSwiftStringMetadata) {
-        AACSwiftString original, replacement;
-        memcpy(&original, input, sizeof(original));
-        if (AACSwiftTranslatedString(original, __builtin_return_address(0), &replacement)) {
-            aacSwiftRelease((void *)(uintptr_t)original.b);
-            return aacSwiftOrigText(&replacement, metadata, witness);
-        }
-    }
-    return aacSwiftOrigText(input, metadata, witness);
-}
-static void AACExtInstallSwiftUI(void) {
-    static BOOL checked;
-    if (!gExtApp || checked) return;
-    // dlsym only: never load SwiftUI into an app that doesn't already use it.
-    void *key = dlsym(RTLD_DEFAULT, "$s7SwiftUI18LocalizedStringKeyV13stringLiteralACSS_tcfC");
-    void *text = dlsym(RTLD_DEFAULT, "$s7SwiftUI4TextVyACxcSyRzlufC");
-    if (!key && !text) return;
-    checked = YES;
-    aacSwiftStringMetadata = dlsym(RTLD_DEFAULT, "$sSSN");
-    aacSwiftToObjC = (AACSwiftToObjCFn)dlsym(RTLD_DEFAULT, "$sSS10FoundationE19_bridgeToObjectiveCSo8NSStringCyF");
-    aacSwiftFromObjC = (AACSwiftFromObjCFn)dlsym(RTLD_DEFAULT, "$sSS10FoundationE36_unconditionallyBridgeFromObjectiveCySSSo8NSStringCSgFZ");
-    aacSwiftRelease = (void (*)(void *))dlsym(RTLD_DEFAULT, "swift_bridgeObjectRelease");
-    if (!aacSwiftToObjC || !aacSwiftFromObjC || !aacSwiftRelease || !AACSwiftLayout(aacSwiftStringMetadata, sizeof(AACSwiftString))) return;
-    if (key && !aacSwiftOrigKey && AACSwiftUILay("$s7SwiftUI18LocalizedStringKeyVMa"))
-        MSHookFunction(key, (void *)AACSwiftKeyHook, (void **)&aacSwiftOrigKey);
-    if (text && !aacSwiftOrigText && AACSwiftUILay("$s7SwiftUI4TextVMa"))
-        MSHookFunction(text, (void *)AACSwiftTextHook, (void **)&aacSwiftOrigText);
-}
-#undef AAC_SWIFT_CC
-#else
-static void AACExtInstallSwiftUI(void) {}
-#endif
+// Native SwiftUI value constructors are deliberately not hooked from Objective-C.
+// Swift String ownership and resilient return layouts cannot be inferred from size alone.
+// Keep the Foundation localization / UIKit translation paths below.
 
 static void AACExtInstallHooks(void) {
-    AACExtInstallSwiftUI();
     if (gExtHooked) return;
     gExtHooked = YES;
     AACExtHookI("UILabel", @selector(setText:), (IMP)new_ext_lblText, &orig_ext_lblText);
@@ -5495,6 +5397,9 @@ static NSString *AACExtLocalized(NSString *res, NSString *key, NSString *table, 
 }
 
 static void AACExtInstallDeepHooks(void) {
+    static BOOL installed;
+    if (installed) return;
+    installed = YES;
     AACExtHookI("UITableView", @selector(layoutSubviews), (IMP)new_ext_tvLay, &orig_ext_tvLay);
     AACExtHookI("UICollectionView", @selector(layoutSubviews), (IMP)new_ext_cvLay, &orig_ext_cvLay);
     AACExtHookI("UIViewController", @selector(viewDidLayoutSubviews), (IMP)new_ext_vcLay, &orig_ext_vcLay);
@@ -5522,7 +5427,6 @@ static void AACExtRefreshAll(void) {
 }
 
 static void AACExtRefreshNow(void) {
-    if (gExtApp) AACExtInstallSwiftUI();
     gExtRefreshLast = CFAbsoluteTimeGetCurrent();
     @try { AACExtRefreshAll(); } @catch (__unused id x) {}
 }
