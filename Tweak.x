@@ -3143,6 +3143,126 @@ static NSMutableSet *gExtLearn;
 static BOOL gExtLearnPending;
 static NSMutableArray *gExtPend;
 static __thread int gExtLocDepth;
+// 0 = unknown/system, 1 = host app, 2 = external tweak, 3 = excluded, 4 = Accent.
+static __thread int gExtSourceScope;
+static volatile uint32_t gExtScopeGeneration;
+typedef struct { const void *key; uint32_t generation; int scope; } AACExtScopeEntry;
+static __thread AACExtScopeEntry gExtCallScopeCache[64];
+static __thread AACExtScopeEntry gExtClassScopeCache[64];
+static const void *kAACExtSource = &kAACExtSource;
+static const void *kAACExtSourceGeneration = &kAACExtSourceGeneration;
+static NSDictionary<NSString *, NSString *> *gExtAppKeySources;
+static NSDictionary<NSString *, NSString *> *gExtAppKeyVietnamese;
+static id AACExtLock(void);
+static BOOL AACExtIsOwnTranslation(NSString *s);
+static void AACExtScopeRestore(int *old) { gExtSourceScope = *old; }
+static void AACExtLocRestore(int *old) { gExtLocDepth = *old; }
+#define AAC_EXT_SCOPE(n) int _aacExtOld __attribute__((cleanup(AACExtScopeRestore))) = gExtSourceScope; gExtSourceScope = (n)
+
+static BOOL AACExtScopeEnabled(int n) {
+    return gExtOn && ((n == 1 && gExtApp) || (n == 2 && gExtPatchSrc));
+}
+
+static NSString *AACExtNormalizedPath(NSString *p) {
+    p = p.stringByStandardizingPath;
+    if ([p hasPrefix:@"/private/var/"]) p = [p substringFromIndex:8];
+    return p;
+}
+
+static int AACExtPathScope(NSString *p) {
+    if (!p.length) return 0;
+    static NSString *root, *me;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        root = AACExtNormalizedPath(NSBundle.mainBundle.bundlePath);
+        Dl_info di = {0};
+        if (dladdr((const void *)&AACExtPathScope, &di) && di.dli_fname)
+            me = AACExtNormalizedPath([NSString stringWithUTF8String:di.dli_fname]);
+    });
+    p = AACExtNormalizedPath(p);
+    if (me.length && [p isEqualToString:me]) return 4;
+    NSString *l = p.lowercaseString;
+    if ([l hasPrefix:@"/system/"] || [l hasPrefix:@"/usr/lib/"] || [l hasPrefix:@"/library/apple/"] ||
+        [l hasPrefix:@"/developer/"] || [l containsString:@"/usr/lib/swift/"]) return 0;
+    for (NSString *name in @[@"substrate", @"ellekit", @"substitute", @"libhooker", @"tweakinject"])
+        if ([l containsString:name] && ![l hasSuffix:@".dylib"]) return 3;
+    NSString *name = p.lastPathComponent.lowercaseString;
+    BOOL inApp = root.length && ([p isEqualToString:root] || [p hasPrefix:[root stringByAppendingString:@"/"]]);
+    // Standalone dylibs are not considered app code, including dylibs injected inside the app bundle.
+    if ([name hasSuffix:@".dylib"]) {
+        for (NSString *sys in @[@"substrate", @"ellekit", @"substitute", @"libhooker", @"tweakinject", @"libswift"])
+            if ([name containsString:sys]) return 3;
+        NSSet *keys = gExtDylibKeys;
+        return (!keys.count || [keys containsObject:name]) ? 2 : 3;
+    }
+    return inApp ? 1 : 0;
+}
+
+static int AACExtAddressScope(const void *ra) {
+    if (!ra) return 0;
+#if defined(__arm64e__) && __has_include(<ptrauth.h>)
+    ra = ptrauth_strip(ra, ptrauth_key_return_address);
+#endif
+    uint32_t gen = gExtScopeGeneration;
+    AACExtScopeEntry *e = &gExtCallScopeCache[((uintptr_t)ra >> 2) & 63];
+    if (e->key == ra && e->generation == gen) return e->scope;
+    Dl_info di = {0};
+    int scope = dladdr(ra, &di) && di.dli_fname ? AACExtPathScope([NSString stringWithUTF8String:di.dli_fname]) : 0;
+    e->key = ra; e->generation = gen; e->scope = scope;
+    return scope;
+}
+
+static int AACExtOwnerScope(id owner) {
+    if (!owner) return 0;
+    NSNumber *known = objc_getAssociatedObject(owner, kAACExtSource);
+    NSNumber *generation = objc_getAssociatedObject(owner, kAACExtSourceGeneration);
+    if (known && (known.intValue == 1 || known.intValue == 4 || generation.unsignedIntValue == gExtScopeGeneration)) return known.intValue;
+    Class cls = object_getClass(owner);
+    const void *key = (__bridge const void *)cls;
+    uint32_t gen = gExtScopeGeneration;
+    AACExtScopeEntry *e = &gExtClassScopeCache[((uintptr_t)key >> 4) & 63];
+    if (e->key == key && e->generation == gen) return e->scope;
+    const char *img = class_getImageName(cls);
+    int scope = img ? AACExtPathScope([NSString stringWithUTF8String:img]) : 0;
+    e->key = key; e->generation = gen; e->scope = scope;
+    return scope;
+}
+
+// Only fall back to a bounded stack when UIKit/SwiftUI forwarded a call with no direct source.
+// An Accent frame after the UIKit boundary is a real caller, not one of our hook helpers.
+static int AACExtStackScope(void) {
+    void *frames[16];
+    int n = backtrace(frames, 16);
+    BOOL boundary = NO;
+    for (int i = 2; i < n; i++) {
+        int candidate = AACExtAddressScope(frames[i]);
+        if (candidate == 0) { boundary = YES; continue; }
+        if (candidate == 4 && !boundary) continue;
+        return candidate;
+    }
+    return 0;
+}
+
+static void AACExtMarkSource(id owner, int scope) {
+    if (!owner || !scope) return;
+    objc_setAssociatedObject(owner, kAACExtSource, @(scope), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(owner, kAACExtSourceGeneration, @(gExtScopeGeneration), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+static int AACExtInputScope(id owner, const void *ra) {
+    int from = AACExtAddressScope(ra);
+    int known = AACExtOwnerScope(owner);
+    if (from == 4 && gExtSourceScope) return (known == 3 || known == 4) ? known : (known ?: gExtSourceScope);
+    if (!from && !gExtSourceScope && owner && [owner isKindOfClass:UIView.class] &&
+        !objc_getAssociatedObject(owner, kAACExtSource) && known < 3 && NSThread.isMainThread) {
+        from = AACExtStackScope();
+    }
+    if (from == 1 || from == 2 || from == 3 || from == 4) {
+        AACExtMarkSource(owner, from);
+        return from;
+    }
+    return known ? known : gExtSourceScope;
+}
 
 static id AACExtLock(void) {
     static NSObject *o;
@@ -3262,6 +3382,51 @@ static BOOL AACExtLatinPhrase(NSString *s) {
     return YES;
 }
 
+static BOOL AACExtDisplayPhrase(NSString *s) {
+    if (s.length < 1 || s.length > 600 || [s containsString:@"://"] || [s hasPrefix:@"/"] || [s hasPrefix:@"@"] ||
+        [s containsString:@"\uFFFC"]) return NO;
+    if (s.length >= 16 && [s rangeOfCharacterFromSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].location == NSNotFound) {
+        static NSRegularExpression *opaque;
+        static dispatch_once_t once;
+        dispatch_once(&once, ^{ opaque = [NSRegularExpression regularExpressionWithPattern:@"^(?:[0-9a-fA-F]{16,}|(?=[A-Za-z0-9+/=_-]*[0-9])[A-Za-z0-9+/=_-]{24,})$" options:0 error:nil]; });
+        if ([opaque numberOfMatchesInString:s options:0 range:NSMakeRange(0, s.length)]) return NO;
+    }
+    if (AACExtHasForeign(s) || AACExtLatinPhrase(s)) return YES;
+    if (s.length < 2) return NO;
+    NSString *t = [s precomposedStringWithCanonicalMapping];
+    NSCharacterSet *letters = NSCharacterSet.letterCharacterSet;
+    static NSCharacterSet *punct;
+    static dispatch_once_t punctOnce;
+    dispatch_once(&punctOnce, ^{ punct = [NSCharacterSet characterSetWithCharactersInString:@" -’'!?.,\n…"]; });
+    NSUInteger count = 0;
+    for (NSUInteger i = 0; i < t.length; i++) {
+        unichar c = [t characterAtIndex:i];
+        if (c == 0x0110 || c == 0x0111 || c == 0x0102 || c == 0x0103 || c == 0x01A0 || c == 0x01A1 ||
+            c == 0x01AF || c == 0x01B0 || (c >= 0x1EA0 && c <= 0x1EF9)) return NO;
+        if ([letters characterIsMember:c]) { count++; continue; }
+        if (![punct characterIsMember:c]) return NO;
+    }
+    if (count < 2 || count * 2 < t.length) return NO;
+    return t.length <= 40;
+}
+
+// A readable localization identifier may be converted to words only at the display boundary.
+// Never guess plaintext from hashes, ciphertext, URLs or arbitrary identifiers.
+static NSString *AACExtReadableKey(NSString *s) {
+    if (s.length < 4 || s.length > 100) return nil;
+    static NSRegularExpression *re, *camel;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        re = [NSRegularExpression regularExpressionWithPattern:@"^(?:ui|settings|common|menu|button|label|title|screen|dialog|error|action|onboarding)[._][A-Za-z]+(?:[._][A-Za-z]+)*$" options:NSRegularExpressionCaseInsensitive error:nil];
+        camel = [NSRegularExpression regularExpressionWithPattern:@"([a-z])([A-Z])" options:0 error:nil];
+    });
+    if (![re numberOfMatchesInString:s options:0 range:NSMakeRange(0, s.length)]) return nil;
+    NSRange sep = [s rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"._"]];
+    NSString *t = [s substringFromIndex:NSMaxRange(sep)];
+    t = [[t stringByReplacingOccurrencesOfString:@"_" withString:@" "] stringByReplacingOccurrencesOfString:@"." withString:@" "];
+    return [camel stringByReplacingMatchesInString:t options:0 range:NSMakeRange(0, t.length) withTemplate:@"$1 $2"];
+}
+
 static volatile BOOL gExtLatinOn;
 static volatile BOOL gExtAllLang = YES;   // dịch mọi ngôn ngữ (cả chữ Latin: Anh, Pháp, Tây Ban Nha…) trong toàn ứng dụng
 static volatile BOOL gAACPanelOpen;       // bảng Accent đang mở: không dịch chữ Latin của chính bảng
@@ -3272,6 +3437,10 @@ static void AACExtAutoSoon(void);
 // Chuỗi này có cần dịch không (chữ ngoại ngữ, hoặc chữ Latin của dylib đã chọn / bản dịch nhập tay)
 static BOOL AACExtNeeds(NSString *s) {
     if (![s isKindOfClass:NSString.class] || !s.length) return NO;
+    if (gExtSourceScope == 1) {
+        if (AACExtDisplayPhrase(s) || AACExtReadableKey(s)) return YES;
+        @synchronized (AACExtLock()) { return gExtAppKeyVietnamese[s] != nil || gExtAppKeySources[s] != nil || gExtUser[s] != nil; }
+    }
     if (AACExtHasForeign(s)) return YES;
     if (gAACPanelOpen) return NO;     // bảng Accent đang mở: giữ nguyên chữ Latin của bảng (Telegram, Facebook…)
     if ((gExtAllLang || gExtApp) && AACExtLatinPhrase(s)) return YES;
@@ -3502,7 +3671,7 @@ static void AACExtScanImage(const AACExtMH *mh, NSMutableSet *out) {
 
 // gọi khi đang giữ khoá. Quét lần lượt mọi dylib đã chọn (kể cả dylib nạp muộn).
 static void AACExtEnsureScan(void) {
-    if (!gExtDylibKeys.count || gExtFoundNames.count >= gExtDylibKeys.count) return;
+    if (!gExtPatchSrc || !gExtDylibKeys.count || gExtFoundNames.count >= gExtDylibKeys.count) return;
     uint32_t c = _dyld_image_count();
     if (c == gExtScanCount) return;
     gExtScanCount = c;
@@ -3512,7 +3681,7 @@ static void AACExtEnsureScan(void) {
         if (!nm) continue;
         NSString *full = [NSString stringWithUTF8String:nm];
         NSString *key = full.lastPathComponent.lowercaseString;
-        if (!key.length || ![gExtDylibKeys containsObject:key] || [gExtFoundNames containsObject:key]) continue;
+        if (AACExtPathScope(full) != 2 || !key.length || ![gExtDylibKeys containsObject:key] || [gExtFoundNames containsObject:key]) continue;
         const void *hdr = _dyld_get_image_header(i);
         if (!hdr) continue;
         NSMutableSet *out = [NSMutableSet set];
@@ -3544,7 +3713,7 @@ static void AACExtPatchAll(void);
 
 // Chuỗi đang hiện trên màn hình: đưa lên đầu hàng đợi để dịch ngay (không phải chờ phần dịch trước ở nền).
 static void AACExtEnqueue(NSString *s) {
-    if (!s.length || s.length > 600) return;
+    if (!gExtOn || !s.length || s.length > 600) return;
     @synchronized (AACExtLock()) {
         if (gExtUser[s] || gExtCache[s]) return;
         NSNumber *f = gExtFailed[s];
@@ -3569,7 +3738,7 @@ static void AACExtEnqueue(NSString *s) {
 
 // Dịch trước ở nền: xếp cuối hàng đợi.
 static void AACExtEnqueueLow(NSString *s) {
-    if (!s.length || s.length > 600) return;
+    if (!gExtOn || !s.length || s.length > 600) return;
     @synchronized (AACExtLock()) {
         if (gExtUser[s] || gExtCache[s] || [gExtQueued containsObject:s] || gExtQueue.count >= 9000) return;
         NSNumber *f = gExtFailed[s];
@@ -3852,7 +4021,7 @@ static void AACExtFlush(void) {
 // { isa, flags, con trỏ tới UTF-16 trong __ustring, độ dài }. Dylib đưa thẳng hằng đó vào giao diện của ứng dụng
 // (bộ cài đặt riêng, nhãn tự vẽ, CoreText…) nên chặn ở UILabel/UIButton… có thể bỏ sót. Ở đây ta đổi con trỏ + độ dài
 // của chính hằng đó sang bản dịch, nên mọi nơi dùng hằng đều thấy tiếng Việt. Chỉ vá chuỗi đã có bản dịch.
-// Chọn dylib cụ thể: vá chuỗi của các dylib đó. Chế độ “Tất cả”: vá cả ứng dụng (chỉ chuỗi đã có trong bộ nhớ dịch).
+// Chọn dylib cụ thể: vá chuỗi của các dylib đó. Chế độ “Tất cả”: chỉ vá dylib ngoài có bản dịch.
 
 typedef struct { void *isa; uint64_t flags; const void *data; int64_t len; } AACCFStr;
 typedef struct { AACCFStr *e; unichar *buf; int64_t n; } AACPatchItem;
@@ -3860,8 +4029,6 @@ typedef struct { AACCFStr *e; unichar *buf; int64_t n; } AACPatchItem;
 #ifndef VM_PROT_COPY
 #define VM_PROT_COPY ((vm_prot_t)0x10)
 #endif
-
-static BOOL AACExtSystemPath(NSString *p);
 
 static BOOL AACExtSetProt(const void *base, unsigned long sz, vm_prot_t prot) {
     uintptr_t pg = (uintptr_t)getpagesize();
@@ -3952,7 +4119,7 @@ static void AACExtPatchAll(void) {
         return;
     }
     BOOL all = gExtDylibKeys.count == 0;
-    if (all) {   // “Tất cả chữ ngoại ngữ”: vá cả ứng dụng, giới hạn tần suất
+    if (all) {   // “Tất cả chữ ngoại ngữ”: chỉ vá dylib ngoài, giới hạn tần suất
         static CFAbsoluteTime last;
         CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
         if (now - last < 2.0) {
@@ -3979,9 +4146,9 @@ static void AACExtPatchAll(void) {
             const char *nm = _dyld_get_image_name(i);
             if (!nm) continue;
             NSString *path = [NSString stringWithUTF8String:nm];
-            if (!path.length) continue;
+            if (!path.length || AACExtPathScope(path) != 2) continue;
             if (all) {
-                if (AACExtSystemPath(path) || (me && [path isEqualToString:me])) continue;
+                if (me && [path isEqualToString:me]) continue;
             } else {
                 NSString *key = path.lastPathComponent.lowercaseString;
                 if (!key.length || ![gExtDylibKeys containsObject:key]) continue;
@@ -4079,11 +4246,17 @@ static NSString *AACExtResolve(NSString *s) {
     @synchronized (AACExtLock()) {
         NSString *u = gExtUser[s];
         if (u.length) return AACExtCap(u);
+        if (gExtSourceScope == 1) {
+            NSString *t = gExtCache[s];
+            if (t.length) return AACExtCap(t);
+            if (!AACExtIsOwnTranslation(s)) AACExtEnqueue(s);
+            return nil;
+        }
         NSString *memo = gExtMemo[s];
         if (memo) return memo;
         if ([gExtMiss containsObject:s]) return nil;
         AACExtEnsureScan();
-        BOOL dm = gExtDylibs.count > 0 && !gExtApp;   // Dịch ứng dụng: dịch mọi chuỗi, không chỉ chuỗi của dylib đã chọn
+        BOOL dm = gExtDylibs.count > 0;   // Dịch ứng dụng: dịch mọi chuỗi, không chỉ chuỗi của dylib đã chọn
         NSString *r = nil;
         if (dm) {
             if ([gExtSet containsObject:s] || [gExtLearn containsObject:s]) {
@@ -4120,9 +4293,22 @@ static NSString *AACExtResolve(NSString *s) {
 
 static NSString *AACExtTr(NSString *s) {
     if (!gExtOn || ![s isKindOfClass:NSString.class] || s.length == 0 || s.length > 600) return s;
-    if (!AACExtNeeds(s) || AACExtOwnText(s)) return s;
+    if (!AACExtScopeEnabled(gExtSourceScope) || !AACExtNeeds(s) || (gExtSourceScope != 1 && AACExtOwnText(s))) return s;
     @try {
-        NSString *r = AACExtResolve(s);
+        NSString *source = s;
+        if (gExtSourceScope == 1) {
+            @synchronized (AACExtLock()) {
+                NSString *custom = gExtUser[s];
+                if (custom.length) return custom;
+                NSString *vi = gExtAppKeyVietnamese[s];
+                if (vi.length) return vi;
+                NSString *mapped = gExtAppKeySources[s];
+                if (mapped.length) source = mapped;
+            }
+            if (!AACExtDisplayPhrase(source)) source = AACExtReadableKey(source) ?: source;
+            if (!AACExtDisplayPhrase(source)) return s;
+        }
+        NSString *r = AACExtResolve(source);
         return r.length ? r : s;
     } @catch (__unused id x) {
         return s;
@@ -4189,7 +4375,7 @@ static id AACExtTrConfig(id cfg) {
 static BOOL AACExtClassSelected(Class c) {
     if (!c) return NO;
     NSSet *keys = gExtDylibKeys;
-    if (!keys.count) return NO;
+    if (!gExtPatchSrc || !keys.count) return NO;
     @synchronized (AACExtLock()) {
         if (!gExtClsMemo) {
             gExtClsMemo = [NSMapTable mapTableWithKeyOptions:NSPointerFunctionsOpaqueMemory | NSPointerFunctionsOpaquePersonality
@@ -4201,7 +4387,7 @@ static BOOL AACExtClassSelected(Class c) {
         const char *img = class_getImageName(c);
         if (img) {
             NSString *key = [NSString stringWithUTF8String:img].lastPathComponent.lowercaseString;
-            r = key.length && [keys containsObject:key];
+            r = AACExtPathScope([NSString stringWithUTF8String:img]) == 2 && key.length && [keys containsObject:key];
         }
         [gExtClsMemo setObject:@(r) forKey:(id)c];
         return r;
@@ -4268,7 +4454,7 @@ static void AACExtLearnAdd(NSString *s) {
 
 // Dịch bắt buộc (chuỗi thuộc giao diện của dylib đã chọn). Trả nil nếu chưa có bản dịch (đã xếp hàng dịch).
 static NSString *AACExtResolveForced(NSString *s) {
-    if (!s.length || s.length > 600) return nil;
+    if (!gExtPatchSrc || gExtSourceScope == 1 || !s.length || s.length > 600) return nil;
     BOOL foreign = AACExtHasForeign(s);
     if (!foreign && !AACExtLatinPhrase(s)) return nil;
     if (AACExtOwnText(s)) return nil;
@@ -4287,12 +4473,16 @@ static NSString *AACExtResolveForced(NSString *s) {
 // Dự phòng cho UILabel mà đường đặt chữ không đi qua các hook (ô bảng, tiêu đề nhóm, nhãn của dylib...).
 static void AACExtFixLabel(UILabel *lb) {
     if (!gExtOn || !lb) return;
+    int scope = AACExtOwnerScope(lb);
+    if (!scope && gExtPatchSrc && AACExtViewOwnedBySelected(lb)) scope = 2;
+    if (!AACExtScopeEnabled(scope)) return;
+    AAC_EXT_SCOPE(scope);
     @try {
         NSString *s = lb.text;
         if (![s isKindOfClass:NSString.class] || !s.length || s.length > 600) return;
         NSString *t = nil;
         if (AACExtNeeds(s)) t = AACExtTr(s);
-        if ((!t.length || [t isEqualToString:s] || AACExtHasForeign(t)) && gExtDylibKeys.count) {
+        if ((!t.length || [t isEqualToString:s] || AACExtHasForeign(t)) && scope == 2 && gExtDylibKeys.count) {
             if ((AACExtHasForeign(s) || AACExtLatinPhrase(s)) && AACExtViewOwnedBySelected(lb)) {
                 NSString *f = AACExtResolveForced(s);
                 if (f.length) t = f;
@@ -4317,7 +4507,7 @@ static uint32_t gExtAddrSeen;
 static uint32_t gExtAddrGen;
 
 static BOOL AACExtAddrSelected(const void *addr) {
-    if (!addr || !gExtDylibKeys.count) return NO;
+    if (!gExtPatchSrc || !addr || !gExtDylibKeys.count) return NO;
 #if defined(__arm64e__) && __has_include(<ptrauth.h>)
     addr = ptrauth_strip(addr, ptrauth_key_return_address);
 #endif
@@ -4426,8 +4616,16 @@ static id AACExtForcedConfig(id cfg) {
 // Như AACExtArg nhưng có thêm nhánh “dịch bắt buộc” khi chữ đến từ dylib đã chọn
 // (nơi gọi thuộc dylib đó, hoặc view/controller thuộc giao diện của dylib đó).
 static id AACExtArgX(id a, id owner, const void *ra) {
+    if (!gExtOn || !a) return a;
+    int scope = AACExtInputScope(owner, ra);
+    if (!scope && owner && ![a isKindOfClass:NSString.class] && ![a isKindOfClass:NSAttributedString.class]) {
+        int configScope = AACExtOwnerScope(a);
+        if (configScope) { scope = configScope; AACExtMarkSource(owner, scope); }
+    }
+    if (!AACExtScopeEnabled(scope)) return a;
+    AAC_EXT_SCOPE(scope);
     id r = AACExtArg(a);
-    if (!gExtOn || !a || !gExtDylibKeys.count) return r;
+    if (scope != 2 || !gExtDylibKeys.count) return r;
     if (r != a) {
         // Mới thay được một phần (còn sót chữ ngoại ngữ): với chữ của dylib đã chọn thì dịch trọn câu,
         // chưa có bản dịch thì giữ nguyên câu gốc, không hiện câu nửa Trung nửa Việt.
@@ -4545,14 +4743,20 @@ static void new_ext_tvAttr(id self, SEL _cmd, id a) {
 static IMP orig_ext_alertAct;
 static id new_ext_alertAct(id self, SEL _cmd, id title, NSInteger style, id handler) {
     id r = AACExtArgX(title, nil, __builtin_return_address(0));
-    return orig_ext_alertAct ? ((id (*)(id, SEL, id, NSInteger, id))orig_ext_alertAct)(self, _cmd, r, style, handler) : nil;
+    id result = orig_ext_alertAct ? ((id (*)(id, SEL, id, NSInteger, id))orig_ext_alertAct)(self, _cmd, r, style, handler) : nil;
+    int scope = AACExtInputScope(nil, __builtin_return_address(0));
+    AACExtMarkSource(result, scope);
+    return result;
 }
 
 static IMP orig_ext_alertCtl;
 static id new_ext_alertCtl(id self, SEL _cmd, id title, id msg, NSInteger style) {
     id t = AACExtArgX(title, nil, __builtin_return_address(0));
     id m = AACExtArgX(msg, nil, __builtin_return_address(0));
-    return orig_ext_alertCtl ? ((id (*)(id, SEL, id, id, NSInteger))orig_ext_alertCtl)(self, _cmd, t, m, style) : nil;
+    id result = orig_ext_alertCtl ? ((id (*)(id, SEL, id, id, NSInteger))orig_ext_alertCtl)(self, _cmd, t, m, style) : nil;
+    int scope = AACExtInputScope(nil, __builtin_return_address(0));
+    AACExtMarkSource(result, scope);
+    return result;
 }
 
 static IMP orig_ext_uiAction;
@@ -4626,16 +4830,22 @@ static id new_ext_tsInitStr(id self, SEL _cmd, id a, id b) {
 // Nhãn tự vẽ bằng drawInRect / drawAtPoint (không đi qua UILabel) cũng được dịch, và đo kích thước theo chữ đã dịch
 // để không bị cắt chữ. Chỉ chạy khi không chọn dylib riêng nào.
 
-static inline BOOL AACExtAllMode(void) { return gExtOn && (gExtDylibKeys.count == 0 || gExtApp); }
+static inline BOOL AACExtAllMode(void) { return gExtOn && (gExtApp || gExtPatchSrc); }
 
-static inline NSString *AACExtDrawStr(id self) {
-    if (!AACExtAllMode() || ![self isKindOfClass:NSString.class]) return self;
+static inline NSString *AACExtDrawStr(id self, const void *ra) {
+    if (!AACExtAllMode() || gExtEditDepth || ![self isKindOfClass:NSString.class]) return self;
+    int scope = AACExtInputScope(nil, ra);
+    if (!AACExtScopeEnabled(scope)) return self;
+    AAC_EXT_SCOPE(scope);
     NSString *r = AACExtTr((NSString *)self);
     return r.length ? r : self;
 }
 
-static inline NSAttributedString *AACExtDrawAttr(id self) {
-    if (!AACExtAllMode() || ![self isKindOfClass:NSAttributedString.class]) return self;
+static inline NSAttributedString *AACExtDrawAttr(id self, const void *ra) {
+    if (!AACExtAllMode() || gExtEditDepth || ![self isKindOfClass:NSAttributedString.class]) return self;
+    int scope = AACExtInputScope(nil, ra);
+    if (!AACExtScopeEnabled(scope)) return self;
+    AAC_EXT_SCOPE(scope);
     NSAttributedString *a = (NSAttributedString *)self;
     if (!a.length || a.length > 600) return a;
     NSAttributedString *r = AACExtTrAttr(a);
@@ -4646,35 +4856,35 @@ static IMP orig_ext_nsDrawPt, orig_ext_nsDrawRect, orig_ext_nsDrawOpt, orig_ext_
 static IMP orig_ext_asDrawPt, orig_ext_asDrawRect, orig_ext_asDrawOpt, orig_ext_asSize, orig_ext_asBound;
 
 static void new_ext_nsDrawPt(id self, SEL _cmd, CGPoint p, id attrs) {
-    if (orig_ext_nsDrawPt) ((void (*)(id, SEL, CGPoint, id))orig_ext_nsDrawPt)(AACExtDrawStr(self), _cmd, p, attrs);
+    if (orig_ext_nsDrawPt) ((void (*)(id, SEL, CGPoint, id))orig_ext_nsDrawPt)(AACExtDrawStr(self, __builtin_return_address(0)), _cmd, p, attrs);
 }
 static void new_ext_nsDrawRect(id self, SEL _cmd, CGRect rc, id attrs) {
-    if (orig_ext_nsDrawRect) ((void (*)(id, SEL, CGRect, id))orig_ext_nsDrawRect)(AACExtDrawStr(self), _cmd, rc, attrs);
+    if (orig_ext_nsDrawRect) ((void (*)(id, SEL, CGRect, id))orig_ext_nsDrawRect)(AACExtDrawStr(self, __builtin_return_address(0)), _cmd, rc, attrs);
 }
 static void new_ext_nsDrawOpt(id self, SEL _cmd, CGRect rc, NSInteger opt, id attrs, id ctx) {
-    if (orig_ext_nsDrawOpt) ((void (*)(id, SEL, CGRect, NSInteger, id, id))orig_ext_nsDrawOpt)(AACExtDrawStr(self), _cmd, rc, opt, attrs, ctx);
+    if (orig_ext_nsDrawOpt) ((void (*)(id, SEL, CGRect, NSInteger, id, id))orig_ext_nsDrawOpt)(AACExtDrawStr(self, __builtin_return_address(0)), _cmd, rc, opt, attrs, ctx);
 }
 static CGSize new_ext_nsSize(id self, SEL _cmd, id attrs) {
-    return orig_ext_nsSize ? ((CGSize (*)(id, SEL, id))orig_ext_nsSize)(AACExtDrawStr(self), _cmd, attrs) : CGSizeZero;
+    return orig_ext_nsSize ? ((CGSize (*)(id, SEL, id))orig_ext_nsSize)(AACExtDrawStr(self, __builtin_return_address(0)), _cmd, attrs) : CGSizeZero;
 }
 static CGRect new_ext_nsBound(id self, SEL _cmd, CGSize sz, NSInteger opt, id attrs, id ctx) {
-    return orig_ext_nsBound ? ((CGRect (*)(id, SEL, CGSize, NSInteger, id, id))orig_ext_nsBound)(AACExtDrawStr(self), _cmd, sz, opt, attrs, ctx) : CGRectZero;
+    return orig_ext_nsBound ? ((CGRect (*)(id, SEL, CGSize, NSInteger, id, id))orig_ext_nsBound)(AACExtDrawStr(self, __builtin_return_address(0)), _cmd, sz, opt, attrs, ctx) : CGRectZero;
 }
 
 static void new_ext_asDrawPt(id self, SEL _cmd, CGPoint p) {
-    if (orig_ext_asDrawPt) ((void (*)(id, SEL, CGPoint))orig_ext_asDrawPt)(AACExtDrawAttr(self), _cmd, p);
+    if (orig_ext_asDrawPt) ((void (*)(id, SEL, CGPoint))orig_ext_asDrawPt)(AACExtDrawAttr(self, __builtin_return_address(0)), _cmd, p);
 }
 static void new_ext_asDrawRect(id self, SEL _cmd, CGRect rc) {
-    if (orig_ext_asDrawRect) ((void (*)(id, SEL, CGRect))orig_ext_asDrawRect)(AACExtDrawAttr(self), _cmd, rc);
+    if (orig_ext_asDrawRect) ((void (*)(id, SEL, CGRect))orig_ext_asDrawRect)(AACExtDrawAttr(self, __builtin_return_address(0)), _cmd, rc);
 }
 static void new_ext_asDrawOpt(id self, SEL _cmd, CGRect rc, NSInteger opt, id ctx) {
-    if (orig_ext_asDrawOpt) ((void (*)(id, SEL, CGRect, NSInteger, id))orig_ext_asDrawOpt)(AACExtDrawAttr(self), _cmd, rc, opt, ctx);
+    if (orig_ext_asDrawOpt) ((void (*)(id, SEL, CGRect, NSInteger, id))orig_ext_asDrawOpt)(AACExtDrawAttr(self, __builtin_return_address(0)), _cmd, rc, opt, ctx);
 }
 static CGSize new_ext_asSize(id self, SEL _cmd) {
-    return orig_ext_asSize ? ((CGSize (*)(id, SEL))orig_ext_asSize)(AACExtDrawAttr(self), _cmd) : CGSizeZero;
+    return orig_ext_asSize ? ((CGSize (*)(id, SEL))orig_ext_asSize)(AACExtDrawAttr(self, __builtin_return_address(0)), _cmd) : CGSizeZero;
 }
 static CGRect new_ext_asBound(id self, SEL _cmd, CGSize sz, NSInteger opt, id ctx) {
-    return orig_ext_asBound ? ((CGRect (*)(id, SEL, CGSize, NSInteger, id))orig_ext_asBound)(AACExtDrawAttr(self), _cmd, sz, opt, ctx) : CGRectZero;
+    return orig_ext_asBound ? ((CGRect (*)(id, SEL, CGSize, NSInteger, id))orig_ext_asBound)(AACExtDrawAttr(self, __builtin_return_address(0)), _cmd, sz, opt, ctx) : CGRectZero;
 }
 
 static void AACExtHookI(const char *cls, SEL s, IMP n, IMP *o) {
@@ -4831,6 +5041,13 @@ static BOOL AACExtDrawsSelf(UIView *v) {
 
 static void AACExtRefreshView(UIView *v, int depth) {
     if (!v || depth > 60) return;
+    int scope = AACExtOwnerScope(v);
+    if (!scope && gExtPatchSrc && AACExtViewOwnedBySelected(v)) scope = 2;
+    if (!AACExtScopeEnabled(scope)) {
+        for (UIView *child in [v.subviews copy]) AACExtRefreshView(child, depth + 1);
+        return;
+    }
+    AAC_EXT_SCOPE(scope);
     AACExtRefreshConfig(v);
     if (AACExtAllMode() && ![v isKindOfClass:UILabel.class] && AACExtDrawsSelf(v)) [v setNeedsDisplay];
     if ([v isKindOfClass:UILabel.class]) {
@@ -4894,8 +5111,15 @@ static void AACExtRefreshAlert(UIAlertController *ac) {
 
 static void AACExtRefreshVC(UIViewController *vc, int depth) {
     if (!vc || depth > 20) return;
+    int scope = AACExtOwnerScope(vc);
+    if (!AACExtScopeEnabled(scope)) {
+        for (UIViewController *child in [vc.childViewControllers copy]) AACExtRefreshVC(child, depth + 1);
+        if (vc.presentedViewController) AACExtRefreshVC(vc.presentedViewController, depth + 1);
+        return;
+    }
+    AAC_EXT_SCOPE(scope);
     if ([vc isKindOfClass:UIAlertController.class]) AACExtRefreshAlert((UIAlertController *)vc);
-    if (gExtDylibKeys.count && !gExtSweeping && vc.isViewLoaded && AACExtClassSelected(object_getClass(vc))) {
+    if (scope == 2 && gExtPatchSrc && gExtDylibKeys.count && !gExtSweeping && vc.isViewLoaded && AACExtClassSelected(object_getClass(vc))) {
         gExtSweeping = YES;
         @try {
             AACExtForceTitles(vc);
@@ -4966,7 +5190,10 @@ static void AACExtForceConfig(UIView *v) {
 }
 
 static void AACExtForceView(UIView *v, int depth) {
-    if (!v || depth > 40) return;
+    if (!gExtPatchSrc || !v || depth > 40) return;
+    int known = AACExtOwnerScope(v);
+    if (known == 1 || known == 3 || known == 4) return;
+    AAC_EXT_SCOPE(2);
     @try {
         AACExtForceConfig(v);
         if ([v isKindOfClass:UILabel.class]) {
@@ -5004,7 +5231,7 @@ static const void *kAACExtTrailKey = &kAACExtTrailKey;
 
 // Bảng / danh sách do dylib đã chọn cung cấp dữ liệu: dịch mọi ô, tiêu đề nhóm, chân nhóm đang hiển thị.
 static void AACExtSweepScroll(UIScrollView *sv) {
-    if (!gExtOn || !gExtDylibKeys.count || gExtSweeping || !NSThread.isMainThread) return;
+    if (!gExtOn || !gExtPatchSrc || !gExtDylibKeys.count || gExtSweeping || !NSThread.isMainThread) return;
     if (!AACExtViewOwnedBySelected(sv)) return;
     gExtSweeping = YES;
     @try {
@@ -5014,6 +5241,8 @@ static void AACExtSweepScroll(UIScrollView *sv) {
 }
 
 static void AACExtForceTitles(UIViewController *vc) {
+    if (!gExtPatchSrc || AACExtOwnerScope(vc) == 1 || AACExtOwnerScope(vc) >= 3) return;
+    AAC_EXT_SCOPE(2);
     @try {
         NSString *r = AACExtForceStr(vc.title);
         if (r.length) vc.title = r;
@@ -5038,7 +5267,7 @@ static void AACExtForceTitles(UIViewController *vc) {
 
 // Màn hình (view controller) thuộc dylib đã chọn: dịch toàn bộ cây view, giới hạn tần suất.
 static void AACExtSweepVC(UIViewController *vc) {
-    if (!vc || !gExtOn || !gExtDylibKeys.count || !NSThread.isMainThread || !vc.isViewLoaded) return;
+    if (!vc || !gExtOn || !gExtPatchSrc || !gExtDylibKeys.count || !NSThread.isMainThread || !vc.isViewLoaded) return;
     CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
     NSNumber *last = objc_getAssociatedObject(vc, kAACExtSweepKey);
     if (last && now - last.doubleValue < 0.15) {
@@ -5081,23 +5310,59 @@ static void new_ext_vcLay(id self, SEL _cmd) {
     if (gExtOn && gExtDylibKeys.count && AACExtClassSelected(object_getClass(self))) AACExtSweepVC((UIViewController *)self);
 }
 
-// Khoá chuỗi của NSBundle (SwiftUI Text("...") và NSLocalizedString). Chỉ dịch chuỗi thuộc dylib đã chọn
-// (nằm trong danh sách chuỗi của dylib / đã học / nhập tay) hoặc do chính dylib đó gọi; bỏ qua gói hệ thống.
-static NSString *AACExtLocalized(NSString *res, NSBundle *bundle, const void *ra) {
+// NSBundle: phân loại nguồn gọi, ưu tiên bản địa hoá có sẵn và tra ngược key trong các ngôn ngữ của app.
+static NSString *AACExtLocalized(NSString *res, NSString *key, NSString *table, NSBundle *bundle, const void *ra) {
     if (!gExtOn || gExtLocDepth > 0 || ![res isKindOfClass:NSString.class] || !res.length || res.length > 600) return res;
-    BOOL foreign = AACExtHasForeign(res);
-    if (!foreign && (!gExtDylibKeys.count || !AACExtLatinPhrase(res))) return res;
+    int scope = AACExtInputScope(nil, ra);
+    if (!scope) scope = AACExtStackScope();
+    if (!AACExtScopeEnabled(scope)) return res;
     NSString *out = res;
+    int oldLoc __attribute__((cleanup(AACExtLocRestore))) = gExtLocDepth;
     gExtLocDepth++;
+    AAC_EXT_SCOPE(scope);
     @try {
-        NSString *bp = bundle.bundlePath;
-        if (!([bp hasPrefix:@"/System/"] || [bp hasPrefix:@"/usr/"] || [bp hasPrefix:@"/Library/"])) {
-            NSString *t = AACExtTr(res);
-            if ((!t.length || [t isEqualToString:res]) && gExtDylibKeys.count && AACExtAddrSelected(ra)) t = AACExtResolveForced(res);
-            if (t.length) out = t;
+        NSString *bp = AACExtNormalizedPath(bundle.bundlePath);
+        NSString *root = AACExtNormalizedPath(NSBundle.mainBundle.bundlePath);
+        BOOL appBundle = root.length && ([bp isEqualToString:root] || [bp hasPrefix:[root stringByAppendingString:@"/"]]);
+        BOOL system = [bp hasPrefix:@"/System/"] || [bp hasPrefix:@"/usr/"] || [bp hasPrefix:@"/Library/Apple/"];
+        if (!system && (scope != 1 || appBundle)) {
+            NSString *source = res;
+            if (scope == 1 && key.length && key.length <= 600) {
+                // Query the original key in other locale tables, preferring an existing Vietnamese value.
+                BOOL missing = [res isEqualToString:key];
+                NSArray *available = bundle.localizations ?: @[];
+                NSMutableOrderedSet *locales = [NSMutableOrderedSet orderedSet];
+                for (NSString *loc in available) if ([loc.lowercaseString hasPrefix:@"vi"]) [locales addObject:loc];
+                if (missing) [locales addObjectsFromArray:@[@"en", @"Base"]];
+                if (bundle.developmentLocalization.length) [locales addObject:bundle.developmentLocalization];
+                if (missing) [locales addObjectsFromArray:available];
+                NSUInteger tries = 0;
+                NSString *fallback = nil;
+                for (NSString *loc in locales) {
+                    if (++tries > 24) break;
+                    BOOL vi = [loc.lowercaseString hasPrefix:@"vi"];
+                    if (!vi && !missing) continue;
+                    NSString *path = [bundle pathForResource:loc ofType:@"lproj"];
+                    NSBundle *alt = path.length ? [NSBundle bundleWithPath:path] : nil;
+                    if (!alt) continue;
+                    NSString *sentinel = @"__AAC_LOCALIZATION_MISSING__";
+                    NSString *candidate = [alt localizedStringForKey:key value:sentinel table:table];
+                    if (!candidate.length || [candidate isEqualToString:sentinel] || [candidate isEqualToString:key]) continue;
+                    if (AACLangPercentCount(candidate) != AACLangPercentCount(res)) continue;
+                    if (vi) { source = candidate; out = candidate; break; }
+                    if (!fallback && AACExtDisplayPhrase(candidate)) fallback = candidate;
+                }
+                if ([source isEqualToString:res] && fallback.length) source = fallback;
+                if (out != res && ![out isEqualToString:res]) return out;
+                // Keep unresolved opaque keys unchanged at NSBundle boundary; semantic keys may be handled by UI hooks.
+                if (missing && [source isEqualToString:key] && !AACExtDisplayPhrase(source)) return res;
+            }
+            NSString *t = AACExtTr(source);
+            if (scope == 2 && (!t.length || [t isEqualToString:source]) && AACExtAddrSelected(ra)) t = AACExtResolveForced(source);
+            if (t.length && (![t isEqualToString:source] || [source isEqualToString:res])) out = t;
+            // Keep the original result while a fallback translation is pending.
         }
     } @catch (__unused id x) {}
-    gExtLocDepth--;
     return out;
 }
 
@@ -5189,6 +5454,74 @@ static void AACExtSetEnabled(BOOL on) {
 
 // Gom chuỗi giao diện của ứng dụng theo ngôn ngữ đang dùng (.lproj/*.strings, *.loctable)
 // rồi dịch trước ở nền, để mở màn hình nào cũng có sẵn tiếng Việt.
+static void AACExtAppBuildKeyIndex(void) {
+    NSBundle *b = NSBundle.mainBundle;
+    NSMutableDictionary<NSString *, NSString *> *src = [NSMutableDictionary dictionary];
+    NSMutableDictionary<NSString *, NSString *> *vi = [NSMutableDictionary dictionary];
+    NSMutableSet *conflict = [NSMutableSet set];
+    NSMutableSet *viConflict = [NSMutableSet set];
+    void (^index)(NSDictionary *, BOOL) = ^(NSDictionary *table, BOOL vietnamese) {
+        NSMutableDictionary *dest = vietnamese ? vi : src;
+        NSMutableSet *bad = vietnamese ? viConflict : conflict;
+        for (id k in table) {
+            if (dest.count >= 12000) break;
+            id v = table[k];
+            if (![k isKindOfClass:NSString.class] || ![v isKindOfClass:NSString.class]) continue;
+            NSString *key = (NSString *)k, *text = (NSString *)v;
+            if (!key.length || key.length > 300 || !text.length || text.length > 600 || [key isEqualToString:text] || [text containsString:@"%"] || [bad containsObject:key]) continue;
+            // No mapping of ordinary prose to another table's meaning: only recognizable/opaque keys.
+            if (AACExtDisplayPhrase(key) && !AACExtReadableKey(key)) continue;
+            if (!vietnamese && !AACExtDisplayPhrase(text)) continue;
+            NSString *existing = dest[key];
+            if (existing && ![existing isEqualToString:text]) { [dest removeObjectForKey:key]; [bad addObject:key]; continue; }
+            dest[key] = text;
+        }
+    };
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSMutableOrderedSet *locs = [NSMutableOrderedSet orderedSet];
+    for (NSString *loc in b.localizations) if ([loc.lowercaseString hasPrefix:@"vi"]) [locs addObject:loc];
+    NSString *preferred = b.preferredLocalizations.firstObject ?: b.developmentLocalization ?: @"en";
+    [locs addObject:preferred];
+    [locs addObjectsFromArray:@[@"en", @"Base"]];
+    if (b.developmentLocalization.length) [locs addObject:b.developmentLocalization];
+    [locs addObjectsFromArray:b.localizations ?: @[]];
+    // One pass for the preferred source, plus a fallback pass for keys not present in that source.
+    NSUInteger scanned = 0;
+    NSMutableDictionary *preferredKeys = [NSMutableDictionary dictionary];
+    for (NSString *loc in locs) {
+        if (++scanned > 32 || !gExtApp) break;
+        BOOL isVI = [loc.lowercaseString hasPrefix:@"vi"];
+        NSString *dir = [b pathForResource:loc ofType:@"lproj"];
+        if (!dir.length) continue;
+        // Conflicts are considered within one language; earlier languages take precedence.
+        if (!isVI) { [src removeAllObjects]; [conflict removeAllObjects]; }
+        for (NSString *f in [fm contentsOfDirectoryAtPath:dir error:nil]) {
+            if (![f.pathExtension.lowercaseString isEqualToString:@"strings"]) continue;
+            NSDictionary *d = [NSDictionary dictionaryWithContentsOfFile:[dir stringByAppendingPathComponent:f]];
+            if ([d isKindOfClass:NSDictionary.class]) index(d, isVI);
+        }
+        if (!isVI) for (NSString *k in src) if (!preferredKeys[k] && preferredKeys.count < 12000) preferredKeys[k] = src[k];
+    }
+    // Compiled string catalogs use a locale -> table dictionary in supported loctable resources.
+    for (NSString *f in [fm contentsOfDirectoryAtPath:b.bundlePath error:nil]) {
+        if (![f.pathExtension.lowercaseString isEqualToString:@"loctable"] || !gExtApp) continue;
+        NSDictionary *all = [NSDictionary dictionaryWithContentsOfFile:[b.bundlePath stringByAppendingPathComponent:f]];
+        if (![all isKindOfClass:NSDictionary.class]) continue;
+        for (NSString *loc in locs) {
+            if (![all[loc] isKindOfClass:NSDictionary.class]) continue;
+            BOOL isVI = [loc.lowercaseString hasPrefix:@"vi"];
+            if (!isVI) { [src removeAllObjects]; [conflict removeAllObjects]; }
+            index(all[loc], isVI);
+            if (!isVI) for (NSString *k in src) if (!preferredKeys[k] && preferredKeys.count < 12000) preferredKeys[k] = src[k];
+        }
+    }
+    @synchronized (AACExtLock()) {
+        if (!gExtApp) return;
+        gExtAppKeySources = [preferredKeys copy];
+        gExtAppKeyVietnamese = [vi copy];
+    }
+}
+
 static NSUInteger AACExtAppCollect(NSMutableArray<NSString *> *out) {
     NSBundle *b = NSBundle.mainBundle;
     NSString *loc = b.preferredLocalizations.firstObject ?: b.developmentLocalization ?: @"en";
@@ -5198,7 +5531,7 @@ static NSUInteger AACExtAppCollect(NSMutableArray<NSString *> *out) {
         if (out.count >= 6000 || ![v isKindOfClass:NSString.class]) return;
         NSString *t = (NSString *)v;
         if (t.length < 2 || t.length > 600 || [t containsString:@"%"] || [seen containsObject:t]) return;
-        if (!(AACExtHasForeign(t) || AACExtLatinPhrase(t)) || AACExtOwnText(t)) return;
+        if (!AACExtDisplayPhrase(t)) return;
         [seen addObject:t];
         [out addObject:t];
     };
@@ -5210,10 +5543,18 @@ static NSUInteger AACExtAppCollect(NSMutableArray<NSString *> *out) {
     if (bp && [b.developmentLocalization.lowercaseString hasPrefix:loc.lowercaseString]) [dirs addObject:bp];
     for (NSString *dir in dirs) {
         for (NSString *f in [fm contentsOfDirectoryAtPath:dir error:nil]) {
-            if (![f.pathExtension isEqualToString:@"strings"]) continue;
+            NSString *ext = f.pathExtension.lowercaseString;
+            if (![ext isEqualToString:@"strings"] && ![ext isEqualToString:@"stringsdict"]) continue;
             NSDictionary *d = [NSDictionary dictionaryWithContentsOfFile:[dir stringByAppendingPathComponent:f]];
             if (![d isKindOfClass:NSDictionary.class]) continue;
-            for (id v in d.allValues) add(v);
+            for (id v in d.allValues) {
+                if ([v isKindOfClass:NSDictionary.class]) {
+                    for (id entry in [(NSDictionary *)v allValues]) {
+                        if (![entry isKindOfClass:NSDictionary.class]) continue;
+                        for (NSString *form in @[@"zero", @"one", @"two", @"few", @"many", @"other"]) add(entry[form]);
+                    }
+                } else add(v);
+            }
         }
     }
     // Xcode 15+: bảng chuỗi gộp nhiều ngôn ngữ (*.loctable) ở gốc gói
@@ -5237,8 +5578,10 @@ static void AACExtAppPrefetch(void) {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
         @autoreleasepool {
             NSMutableArray<NSString *> *arr = [NSMutableArray array];
-            @try { AACExtAppCollect(arr); } @catch (__unused id x) {}
-            for (NSString *t in arr) AACExtEnqueueLow(t);
+            @try { AACExtAppBuildKeyIndex(); AACExtAppCollect(arr); } @catch (__unused id x) {}
+            if (!gExtApp) return;
+            for (NSString *t in arr) { if (!gExtApp) break; AACExtEnqueueLow(t); }
+            AACExtScheduleRefresh();
         }
     });
 }
@@ -5249,6 +5592,7 @@ static void AACExtSetApp(BOOL on) {
     gExtApp = on;
     gExtOn = on || [d boolForKey:kExtOnKey];
     @synchronized (AACExtLock()) {
+        if (!on) { gExtAppKeySources = nil; gExtAppKeyVietnamese = nil; }
         [gExtMemo removeAllObjects];
         [gExtMiss removeAllObjects];
     }
@@ -5293,6 +5637,7 @@ static void AACExtSetDylibs(NSArray<NSString *> *names) {
     @synchronized (AACExtLock()) {
         gExtDylibs = clean.count ? [clean copy] : nil;
         gExtDylibKeys = clean.count ? [keys copy] : nil;
+        __sync_add_and_fetch(&gExtScopeGeneration, 1);
     }
     AACExtReload();
     if (gExtOn) AACExtScheduleRefresh();
@@ -5306,17 +5651,6 @@ static BOOL AACExtIsSelected(NSString *name) {
     @synchronized (AACExtLock()) { return [gExtDylibKeys containsObject:k]; }
 }
 
-static BOOL AACExtSystemPath(NSString *p) {
-    for (NSString *pre in @[@"/System/", @"/usr/", @"/Library/Apple/", @"/Developer/", @"/private/preboot/"]) {
-        if ([p hasPrefix:pre]) return YES;
-    }
-    NSString *l = p.lowercaseString;
-    for (NSString *k in @[@"substrate", @"ellekit", @"substitute", @"libhooker", @"tweakinject"]) {
-        if ([l containsString:k]) return YES;
-    }
-    return NO;
-}
-
 static NSArray<NSDictionary *> *AACExtImages(void) {
     NSString *me = nil;
     Dl_info di;
@@ -5328,8 +5662,13 @@ static NSArray<NSDictionary *> *AACExtImages(void) {
         const char *nm = _dyld_get_image_name(i);
         if (!nm) continue;
         NSString *p = [NSString stringWithUTF8String:nm];
-        if (!p.length || AACExtSystemPath(p) || (me && [p isEqualToString:me])) continue;
+        if (!p.length || (me && [p isEqualToString:me])) continue;
         NSString *n = p.lastPathComponent;
+        int scope = AACExtPathScope(p);
+        if (![n.lowercaseString hasSuffix:@".dylib"] || scope == 0 || scope == 1 || scope == 4) continue;
+        BOOL helper = NO;
+        for (NSString *x in @[@"substrate", @"ellekit", @"substitute", @"libhooker", @"tweakinject", @"libswift"]) if ([n.lowercaseString containsString:x]) { helper = YES; break; }
+        if (helper) continue;
         if (!n.length || by[n]) continue;
         by[n] = @{ @"name": n, @"path": p };
     }
@@ -5359,6 +5698,7 @@ static NSString *AACExtStatus(void) {
 }
 
 static NSUInteger AACExtPretranslate(void) {
+    if (!gExtPatchSrc) return 0;
     NSArray *arr = nil;
     @synchronized (AACExtLock()) {
         AACExtEnsureScan();
@@ -5373,7 +5713,7 @@ static NSUInteger AACExtPretranslate(void) {
 // Tự dịch trước ở nền chuỗi chữ ngoại ngữ của dylib đã chọn (và chuỗi đã học) ngay khi dylib được nạp,
 // để lúc mở màn hình là đã có sẵn tiếng Việt.
 static void AACExtAutoPretranslate(void) {
-    if (!gExtOn) return;
+    if (!gExtOn || !gExtPatchSrc) return;
     NSMutableArray<NSString *> *arr = [NSMutableArray array];
     @synchronized (AACExtLock()) {
         if (!gExtDylibKeys.count) return;
@@ -5539,16 +5879,16 @@ static void AACExtInit(void) {
     gExtApp = [d boolForKey:kExtAppKey];
     gExtOn = [d boolForKey:kExtOnKey] || gExtApp;
     gExtAllLang = [d boolForKey:kExtOnKey];   // đã gộp vào công tắc “Dịch dylib ngoài”
+    gExtPatchSrc = [d boolForKey:kExtOnKey];
     if (gExtOn) AACExtInstallHooks();
     NSInteger eg = [d integerForKey:kExtEngineKey];
     gExtEngine = (eg >= 0 && eg <= 2) ? eg : 0;
     gExtRetry = [NSMutableDictionary dictionary];
-    gExtPatchSrc = [d boolForKey:kExtOnKey];
     gExtPatched = [NSMutableSet set];
     static dispatch_once_t patchOnce;
     dispatch_once(&patchOnce, ^{ _dyld_register_func_for_add_image(AACExtImageAdded); });
     AACExtPatchAllSoon();
-    if (gExtOn) AACExtAutoSoon();
+    if (gExtPatchSrc) AACExtAutoSoon();
     if (gExtApp) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ AACExtAppPrefetch(); });
 }
 
@@ -7072,6 +7412,7 @@ static void TabLabelFix(UILabel *lb) {
 
 static BOOL gPanelShown;
 static BOOL gPanelPending;
+static void AACScheduleStatusBarRefresh(void);
 
 // Bảng Accent nằm trong cửa sổ riêng ở lớp cao nhất: không bị tweak khác che, không bị ứng dụng tự đóng mất.
 @interface AACPanelHostVC : UIViewController
@@ -7079,7 +7420,7 @@ static BOOL gPanelPending;
 @end
 @implementation AACPanelHostVC
 - (void)viewDidLoad { [super viewDidLoad]; self.view.backgroundColor = UIColor.clearColor; }
-- (BOOL)prefersStatusBarHidden { return self.aacHostTop ? self.aacHostTop.prefersStatusBarHidden : NO; }
+- (BOOL)prefersStatusBarHidden { return gHideSB || (self.aacHostTop ? self.aacHostTop.prefersStatusBarHidden : NO); }
 - (UIStatusBarStyle)preferredStatusBarStyle { return self.aacHostTop ? self.aacHostTop.preferredStatusBarStyle : UIStatusBarStyleDefault; }
 @end
 
@@ -7111,6 +7452,7 @@ static void ClosePanelWindow(void) {
     UIWindow *pk = gPanelPrevKey;
     gPanelPrevKey = nil;
     if (pk && !pk.hidden) [pk makeKeyWindow];
+    AACScheduleStatusBarRefresh();
 }
 
 
@@ -16220,9 +16562,15 @@ static const char *const *const kAACArtRows[AACArtCount] = { kAACArt_door0, kAAC
 static const int kAACArtH[AACArtCount] = { 22, 22, 22, 3, 3, 13, 7, 3, 4, 8, 10, 12, 12, 12, 12, 14, 14, 5, 5, 5, 18, 22, 15, 18, 26, 16, 7, 6, 10, 12, 12, 10, 13, 10, 4, 7, 6, 9, 10, 5, 4, 5, 6, 8, 6, 6, 14, 17, 17, 14, 30, 12 };
 static uint32_t AACArtColor(int art, char c) {
     switch (art) {
-        case AACArt_door0: switch (c) { case 'w': return 0xBFE6F5; default: break; } break;
-        case AACArt_door1: switch (c) { case 'w': return 0xBFE6F5; default: break; } break;
-        case AACArt_door2: switch (c) { case 'w': return 0xBFE6F5; default: break; } break;
+        case AACArt_door0: case AACArt_door1: case AACArt_door2:
+            switch (c) {
+                case 'f': return 0xF18BAE; // khung cửa hồng
+                case 'D': return 0xF8B5CA; // mặt cửa
+                case 'd': return 0xD9799D; // viền ô trang trí
+                case 'k': return 0xF5C65A; // tay nắm vàng
+                case 'w': return 0xFFE5EF;
+                default: break;
+            } break;
         case AACArt_poolBack: switch (c) { case 'r': return 0xF4F4F6; case 'R': return 0xD6DCE6; default: break; } break;
         case AACArt_poolBack1: switch (c) { case 'r': return 0xF4F4F6; case 'R': return 0xD6DCE6; default: break; } break;
         case AACArt_poolFront: switch (c) { case 'b': return 0x4F9BFF; case 'B': return 0x3A7AD6; case 'R': return 0xD6DCE6; default: break; } break;
@@ -19902,28 +20250,39 @@ static void AACPortalClose(UIImageView *v) {
 }
 - (void)aacEnterScreen {
     if (!self.superview || _held || _trip) return;
-    if (arc4random_uniform(2)) [self aacPortalIn]; else [self aacDoorIn];
+    [self aacDoorIn];
 }
 - (void)aacDoorIn {   // bước ra từ cửa thần kỳ
     UIView *sv = self.superview;
     if (!sv) return;
     _busy = YES;
     self.rig.alpha = 0;
-    CGFloat k = AACSnapCell([self aacScale] * 1.25, AACScreenScale(self));
+    CGFloat k = AACSnapCell([self aacScale] * 1.8, AACScreenScale(self));
     CGPoint here = CGPointMake([self aacMidX], [self aacGroundY] + 2);
     UIImageView *door = AACDoorMake(sv, here, k, self);
     __weak AACPetView *ws = self;
-    AACDoorSwing(door, YES, ^{
-        AACPetView *s = ws;
-        if (!s) { AACDoorVanish(door); return; }
-        [UIView animateWithDuration:0.3 animations:^{ s.rig.alpha = 1; }];
-        [s aacSetFace:12 ticks:20];
-        [s aacSay:AACPetLine(@"doorOut")];
-        [s aacHop:8];
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            AACDoorSwing(door, NO, ^{ AACDoorVanish(door); });
-            AACPetView *s2 = ws;
-            if (s2) s2->_busy = NO;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (!ws.superview) { AACDoorVanish(door); return; }
+        AACDoorSwing(door, YES, ^{
+            AACPetView *s = ws;
+            if (!s || !s.superview) { AACDoorVanish(door); return; }
+            UIView *body = s.body;
+            body.transform = CGAffineTransformScale(CGAffineTransformMakeTranslation(0, 5), 0.65, 0.65);
+            [s aacSetFace:12 ticks:20];
+            [UIView animateWithDuration:0.35 delay:0 options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionAllowUserInteraction animations:^{
+                s.rig.alpha = 1;
+                body.transform = CGAffineTransformIdentity;
+            } completion:^(BOOL finished) {
+                AACPetView *s2 = ws;
+                if (!s2 || !s2.superview) { AACDoorVanish(door); return; }
+                [s2 aacSay:AACPetLine(@"doorOut")];
+                if (finished && !s2->_held) [s2 aacHop:8];
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.45 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                    AACDoorSwing(door, NO, ^{ AACDoorVanish(door); });
+                    AACPetView *s3 = ws;
+                    if (s3) s3->_busy = NO;
+                });
+            }];
         });
     });
 }
@@ -23747,13 +24106,18 @@ static BOOL AACBgPageColor(UIColor *c, UITraitCollection *tc) {
     return tc.userInterfaceStyle == UIUserInterfaceStyleDark ? mx <= 0.17 : mn >= 0.86;
 }
 
+static BOOL gBgClearing;
 static void AACBgClearView(UIView *v) {
-    if (objc_getAssociatedObject(v, kBgOrig)) return;
     UIColor *orig = v.backgroundColor;
-    v.backgroundColor = UIColor.clearColor;
-    objc_setAssociatedObject(v, kBgOrig, orig ?: (id)NSNull.null, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (!AACBgPageColor(orig, v.traitCollection)) return;
+    // UIKit hoặc layer của app có thể đặt lại nền sau khi view đã được xử lý.
+    objc_setAssociatedObject(v, kBgOrig, orig, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     if (!gBgCleared) gBgCleared = [NSHashTable weakObjectsHashTable];
     [gBgCleared addObject:v];
+    BOOL prior = gBgClearing;
+    gBgClearing = YES;
+    @try { v.backgroundColor = UIColor.clearColor; }
+    @finally { gBgClearing = prior; }
 }
 
 static UIColor *AACBgOrigOf(UIView *v) {
@@ -23778,10 +24142,78 @@ static void AACBgRestoreCell(UIView *cell) {
     }
 }
 
+static const void *kBgFlatSurface = &kBgFlatSurface;
+static void AACBgRestoreFlatSurface(UIView *v) {
+    if (!v || !objc_getAssociatedObject(v, kBgFlatSurface)) return;
+    objc_setAssociatedObject(v, kBgFlatSurface, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    UIColor *original = AACBgOrigOf(v);
+    if (!original) return;
+    objc_setAssociatedObject(v, kBgOrig, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [gBgCleared removeObject:v];
+    // Không ghi đè màu mới mà app đã đặt trực tiếp lên layer.
+    UIColor *current = v.backgroundColor;
+    if (!current || CGColorGetAlpha(current.CGColor) < 0.01) v.backgroundColor = original;
+}
+
+static BOOL AACBgSamePageColor(UIColor *c, UIView *v, UIColor *page) {
+    if (!AACBgPageColor(c, v.traitCollection)) return NO;
+    CGFloat r, g, b, a, pr, pg, pb, pa;
+    if (!AACBgRGB(c, v.traitCollection, &r, &g, &b, &a) ||
+        !AACBgRGB(page, v.traitCollection, &pr, &pg, &pb, &pa)) return NO;
+    return MAX(fabs(r - pr), MAX(fabs(g - pg), fabs(b - pb))) <= 0.035;
+}
+
+// Feed phẳng: nền trùng nền trang, chiếm gần hết chiều ngang, không phải card bo góc.
+static UIColor *AACBgFlatCellPage(UIView *cell, UIView *root) {
+    if (cell.bounds.size.width < cell.window.bounds.size.width * 0.92 ||
+        cell.layer.cornerRadius > 1.0 || cell.layer.contents) return nil;
+    UIScrollView *scroll = nil;
+    UIColor *page = nil;
+    for (UIView *v = cell.superview; v; v = v.superview) {
+        if (objc_getAssociatedObject(v, kNoTouch) || [v isKindOfClass:UIVisualEffectView.class]) return nil;
+        if ([v isKindOfClass:UIScrollView.class]) {
+            scroll = (UIScrollView *)v;
+            if (v.bounds.size.width < cell.window.bounds.size.width * 0.92) return nil;
+        }
+        UIColor *c = AACBgOrigOf(v) ?: v.backgroundColor;
+        if (!page && AACBgPageColor(c, v.traitCollection)) page = c;
+        if (v == root) break;
+    }
+    if (!scroll) return nil;
+    return page ?: UIColor.systemBackgroundColor;
+}
+
 static void AACBgCell(UIView *cell) {
-    if (!gBgOn || !gBgCells || AACBgSkipWindow(cell.window) || objc_getAssociatedObject(cell, kNoTouch)) return;
+    if (!gBgOn || !OnMain() || AACBgSkipWindow(cell.window) || objc_getAssociatedObject(cell, kNoTouch)) return;
     UIView *root = cell.window.rootViewController.viewIfLoaded;
     if (!root || ![cell isDescendantOfView:root]) return;
+    UIColor *page = AACBgFlatCellPage(cell, root);
+    // Chỉ bỏ lớp nền của ô/feed; không duyệt các view chứa chữ, ảnh, nút.
+    UIView *content = nil, *background = nil;
+    if ([cell isKindOfClass:UITableViewCell.class]) {
+        content = ((UITableViewCell *)cell).contentView;
+        background = ((UITableViewCell *)cell).backgroundView;
+    } else if ([cell isKindOfClass:UICollectionViewCell.class]) {
+        content = ((UICollectionViewCell *)cell).contentView;
+        background = ((UICollectionViewCell *)cell).backgroundView;
+    }
+    for (int i = 0; i < 3; i++) {
+        UIView *v = i == 0 ? cell : (i == 1 ? content : background);
+        if (!v) continue;
+        BOOL safe = page && v.layer.cornerRadius <= 1.0 && !v.layer.contents &&
+                    !objc_getAssociatedObject(v, kNoTouch) &&
+                    (v != background || (v.class == UIView.class && !v.subviews.count));
+        UIColor *base = AACBgOrigOf(v) ?: v.backgroundColor;
+        if (!safe || !AACBgSamePageColor(base, v, page)) {
+            AACBgRestoreFlatSurface(v);
+            continue;
+        }
+        if (AACBgSamePageColor(v.backgroundColor, v, page)) {
+            AACBgClearView(v);
+            objc_setAssociatedObject(v, kBgFlatSurface, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+    }
+    if (!gBgCells) return;
     BOOL dark = cell.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
     UIColor *glass = dark ? [UIColor colorWithWhite:0 alpha:0.28] : [UIColor colorWithWhite:1 alpha:0.42];
     BOOL changed = NO;
@@ -23813,7 +24245,7 @@ static void AACBgCell(UIView *cell) {
 // Chỉ bỏ màu nền đặc của vùng trang lớn. Không đụng tới thanh điều hướng,
 // các lớp hiệu ứng, nội dung tự vẽ, ảnh/video, text hoặc các điều khiển.
 static void AACBgSweep(UIView *v, CGSize win, int depth, int *budget) {
-    if (!v || depth > 11 || (*budget)-- <= 0 || v.hidden || v.alpha < 0.01) return;
+    if (!v || depth > 24 || (*budget)-- <= 0 || v.hidden || v.alpha < 0.01) return;
     if ([v isKindOfClass:AACMeshView.class] || objc_getAssociatedObject(v, kNoTouch)) return;
     if ([v isKindOfClass:UITableViewCell.class] || [v isKindOfClass:UICollectionViewCell.class]) {
         AACBgCell(v);
@@ -23828,10 +24260,12 @@ static void AACBgSweep(UIView *v, CGSize win, int depth, int *budget) {
         [cn containsString:@"Player"] || [cn containsString:@"Dimming"] || [cn containsString:@"Backdrop"] ||
         [cn containsString:@"Snapshot"]) return;
     CGSize size = v.bounds.size;
-    BOOL page = size.width >= win.width * 0.85 && size.height >= win.height * 0.45 &&
+    BOOL page = win.width > 0 && win.height > 0 &&
+                ((size.width >= win.width * 0.85 && size.height >= win.height * 0.45) ||
+                 (size.width >= win.width * 0.92 && size.height >= win.height * 0.24 && v.layer.cornerRadius <= 1.0)) &&
                 ![cn containsString:@"Transition"];
     // Chỉ dùng backgroundColor của UIView, không lấy contents hoặc màu của lớp vẽ tùy chỉnh.
-    UIColor *c = AACBgOrigOf(v) ?: v.backgroundColor;
+    UIColor *c = v.backgroundColor;
     if (page && AACBgPageColor(c, v.traitCollection) && !v.layer.contents) AACBgClearView(v);
     for (UIView *sub in v.subviews) AACBgSweep(sub, win, depth + 1, budget);
 }
@@ -23863,33 +24297,45 @@ static void AACBgEnsure(UIWindow *w) {
     if (!CGRectEqualToRect(m.frame, w.bounds)) m.frame = w.bounds;
 }
 
-static const void *kBgSweepTime = &kBgSweepTime;
-static void AACBgSweepVC(UIViewController *vc) {
-    if (!gBgOn || !vc.isViewLoaded) return;
-    UIWindow *w = vc.view.window;
-    if (!w || AACBgSkipWindow(w) || [NSStringFromClass(vc.class) hasPrefix:@"AAC"]) return;
-    // gộp các lần quét dồn dập (bố cục lại liên tục) thành một lần sau 0.2 giây
-    NSNumber *last = objc_getAssociatedObject(vc, kBgSweepTime);
-    CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
-    if (last && now - last.doubleValue < 0.25) {
-        if (last.doubleValue > now) return;
-        objc_setAssociatedObject(vc, kBgSweepTime, @(now + 0.2), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        __weak UIViewController *wv = vc;
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            UIViewController *s = wv;
-            if (!s) return;
-            objc_setAssociatedObject(s, kBgSweepTime, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            AACBgSweepVC(s);
-        });
-        return;
-    }
-    objc_setAssociatedObject(vc, kBgSweepTime, @(now), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+// Gộp sự kiện thay root, layout và view mới vào một lần quét theo window.
+// Không dùng timer lặp; root hiện tại được lấy lúc thực thi (không giữ root splash cũ).
+static const void *kBgSweepPending = &kBgSweepPending;
+static void AACBgSweepWindow(UIWindow *w) {
+    if (!OnMain() || !w) return;
     AACBgEnsure(w);
+    if (!gBgOn || AACBgSkipWindow(w)) return;
     UIView *root = w.rootViewController.viewIfLoaded;
-    if (!root || (vc.view != root && ![vc.view isDescendantOfView:root])) return;
-    int budget = 900;
-    AACBgSweep(vc.view, w.bounds.size, 0, &budget);
+    if (!root || root.window != w) return;
+    int budget = 1800;
+    AACBgSweep(root, w.bounds.size, 0, &budget);
     AACBgEnsure(w);
+}
+
+static void AACBgScheduleWindow(UIWindow *w) {
+    if (!gBgOn || !OnMain() || !AACBgWindowCandidate(w) ||
+        objc_getAssociatedObject(w, kBgSweepPending)) return;
+    objc_setAssociatedObject(w, kBgSweepPending, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    __weak UIWindow *weakWindow = w;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.18 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        UIWindow *window = weakWindow;
+        if (!window) return;
+        // Giữ cờ pending trong lúc quét để tránh các setter/layout tự lên lịch lại.
+        @try { AACBgSweepWindow(window); }
+        @finally { objc_setAssociatedObject(window, kBgSweepPending, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+    });
+}
+
+static BOOL AACBgLargeSurface(UIView *v) {
+    UIWindow *w = v.window;
+    if (!w || w.bounds.size.width <= 0 || w.bounds.size.height <= 0 ||
+        v == w || objc_getAssociatedObject(v, kNoTouch)) return NO;
+    CGSize size = v.bounds.size;
+    return size.width >= w.bounds.size.width * 0.85 && size.height >= w.bounds.size.height * 0.24;
+}
+
+static void AACBgSweepVC(UIViewController *vc) {
+    if (!gBgOn || !OnMain() || !vc.isViewLoaded || [NSStringFromClass(vc.class) hasPrefix:@"AAC"]) return;
+    AACBgScheduleWindow(vc.viewIfLoaded.window);
 }
 
 static NSArray<UIWindow *> *AACAllWindows(void) {
@@ -23906,6 +24352,7 @@ static void AACBgApplyAll(void) {
         if (gBgOn && !AACBgSkipWindow(v.window)) continue;
         id o = objc_getAssociatedObject(v, kBgOrig);
         objc_setAssociatedObject(v, kBgOrig, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(v, kBgFlatSurface, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         v.backgroundColor = [o isKindOfClass:UIColor.class] ? o : nil;
         [gBgCleared removeObject:v];
     }
@@ -23915,11 +24362,8 @@ static void AACBgApplyAll(void) {
         [gBgStyledCells removeObject:cell];
     }
     for (UIWindow *w in AACAllWindows()) {
-        AACBgEnsure(w);
-        if (!gBgOn || AACBgSkipWindow(w)) continue;
-        int budget = 1200;
-        AACBgSweep(w.rootViewController.viewIfLoaded, w.bounds.size, 0, &budget);
-        AACBgEnsure(w);
+        AACBgSweepWindow(w);
+        AACBgScheduleWindow(w);
     }
     [NSNotificationCenter.defaultCenter postNotificationName:kAACBgChanged object:nil];
 }
@@ -25551,7 +25995,7 @@ static const NSInteger kAACHomeSecs[9] = {0, 12, 1, 2, 9, 3, 8, 5, 10};
 - (void)hideSBChanged:(UISwitch *)sw {
     [NSUserDefaults.standardUserDefaults setBool:sw.isOn forKey:kHideSBKey];
     gHideSB = sw.isOn;
-    AACApplySystemBars();
+    AACScheduleStatusBarRefresh();
 }
 
 - (void)hideHomeChanged:(UISwitch *)sw {
@@ -25770,8 +26214,8 @@ static void AACPetOutsideUpdate(void) {
     [host addSubview:pet];
     gPetOutWin = w;
     gPetOutPet = pet;
-    __weak AACPetView *wp = pet;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [wp aacEnterScreen]; });   // bước ra từ cửa thần kỳ / chui lên từ hố đen
+    [pet layoutIfNeeded];
+    [pet aacEnterScreen];   // xuất hiện ngay bằng cửa thần kỳ, không hiện bé trước cửa
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ AACPetOutsideMate(); });   // dắt theo một bạn
 }
 __attribute__((constructor)) static void AACPetOutsideInit(void) {
@@ -25901,10 +26345,10 @@ static void Setup(UIWindow *w) {
 }
 
 %hook UIWindow
-- (void)layoutSubviews { %orig; if (gBgOn) AACBgEnsure(self); }
-- (void)makeKeyAndVisible { %orig; Setup(self); }
-- (void)becomeKeyWindow { %orig; Setup(self); }
-- (void)setRootViewController:(UIViewController *)vc { %orig; Setup(self); }
+- (void)layoutSubviews { %orig; if (gBgOn) AACBgScheduleWindow(self); }
+- (void)makeKeyAndVisible { %orig; Setup(self); if (gBgOn) AACBgScheduleWindow(self); }
+- (void)becomeKeyWindow { %orig; Setup(self); if (gBgOn) AACBgScheduleWindow(self); }
+- (void)setRootViewController:(UIViewController *)vc { %orig; Setup(self); if (gBgOn) AACBgScheduleWindow(self); }
 - (void)traitCollectionDidChange:(UITraitCollection *)prev {
     if (gDepth > AAC_MAXDEPTH) { %orig; return; }
     AAC_DEPTH_SCOPE;
@@ -25920,6 +26364,10 @@ static void Setup(UIWindow *w) {
 %end
 
 %hook UIView
+- (void)didMoveToWindow {
+    %orig;
+    if (gBgOn && OnMain() && AACBgLargeSurface(self)) AACBgScheduleWindow(self.window);
+}
 - (UIColor *)tintColor {
     if (gDepth > AAC_MAXDEPTH) return %orig;
     AAC_DEPTH_SCOPE;
@@ -25945,6 +26393,8 @@ static void Setup(UIWindow *w) {
     %orig;
 }
 - (void)setBackgroundColor:(UIColor *)c {
+    // Không làm mất bản sao màu gốc khi chính bộ xử lý nền đặt clearColor.
+    if (gBgClearing && OnMain()) { %orig; return; }
     // Chỉ giữ trong suốt nếu app vẫn dùng màu nền trang trung tính.
     // Nếu app chuyển sang nền riêng, trả quyền hiển thị về cho app ngay.
     if (gBgOn && OnMain() && objc_getAssociatedObject(self, kBgOrig)) {
@@ -25954,8 +26404,11 @@ static void Setup(UIWindow *w) {
             return;
         }
         objc_setAssociatedObject(self, kBgOrig, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(self, kBgFlatSurface, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         [gBgCleared removeObject:self];
     }
+    if (gBgOn && OnMain() && c && AACBgLargeSurface(self) && AACBgPageColor(c, self.traitCollection))
+        AACBgScheduleWindow(self.window);
     if (gDepth > AAC_MAXDEPTH) { %orig; return; }
     AAC_DEPTH_SCOPE;
     if (!gMaster || !c) { %orig; return; }
@@ -25971,15 +26424,19 @@ static void Setup(UIWindow *w) {
 
 %hook UIViewController
 - (void)viewDidLayoutSubviews { %orig; if (gBgOn) AACBgSweepVC(self); }
-- (void)viewDidAppear:(BOOL)a { %orig; if (gBgOn) AACBgSweepVC(self); }
+- (void)viewDidAppear:(BOOL)a {
+    %orig;
+    if (gBgOn) AACBgSweepVC(self);
+    if (gHideSB && OnMain() && AACBgWindowCandidate(self.viewIfLoaded.window)) AACScheduleStatusBarRefresh();
+}
 %end
 
 %hook UITableViewCell
-- (void)layoutSubviews { %orig; if (gBgOn && gBgCells) AACBgCell(self); }
+- (void)layoutSubviews { %orig; if (gBgOn) AACBgCell(self); }
 %end
 
 %hook UICollectionViewCell
-- (void)layoutSubviews { %orig; if (gBgOn && gBgCells) AACBgCell(self); }
+- (void)layoutSubviews { %orig; if (gBgOn) AACBgCell(self); }
 %end
 
 %hook CALayer
@@ -30108,12 +30565,12 @@ static BOOL AACIsVCClass(Class c) {
     return NO;
 }
 
-static void AACHookBarGetter(Method m, BOOL home) {
+static void AACHookHomeGetter(Method m) {
     SEL sel = method_getName(m);
     IMP orig = method_getImplementation(m);
     if (!orig) return;
     BOOL (^blk)(id) = ^BOOL(id s) {
-        if (home ? gHideHome : gHideSB) return YES;
+        if (gHideHome) return YES;
         return ((BOOL (*)(id, SEL))orig)(s, sel);
     };
     method_setImplementation(m, imp_implementationWithBlock(blk));
@@ -30127,11 +30584,10 @@ static void AACScanBarClass(Class c, NSMutableSet *seen) {
     unsigned int n = 0;
     Method *ml = class_copyMethodList(c, &n);
     if (!ml) return;
-    SEL s1 = @selector(prefersStatusBarHidden), s2 = @selector(prefersHomeIndicatorAutoHidden);
+    SEL s2 = @selector(prefersHomeIndicatorAutoHidden);
     for (unsigned int i = 0; i < n; i++) {
         SEL s = method_getName(ml[i]);
-        if (s == s1) AACHookBarGetter(ml[i], NO);
-        else if (s == s2) AACHookBarGetter(ml[i], YES);
+        if (s == s2) AACHookHomeGetter(ml[i]);
     }
     free(ml);
 }
@@ -30156,48 +30612,124 @@ static void AACInstallBarHooks(void) {
         for (unsigned int j = 0; j < nc; j++) AACScanBarClass(objc_getClass(names[j]), seen);
         free(names);
     }
-    Class ac = UIApplication.class;
-    SEL l1 = sel_registerName("setStatusBarHidden:");
-    Method m1 = class_getInstanceMethod(ac, l1);
-    if (m1) {
-        IMP o1 = method_getImplementation(m1);
-        void (^b1)(id, BOOL) = ^(id a, BOOL h) { ((void (*)(id, SEL, BOOL))o1)(a, l1, gHideSB ? YES : h); };
-        method_setImplementation(m1, imp_implementationWithBlock(b1));
-    }
-    SEL l2 = sel_registerName("setStatusBarHidden:withAnimation:");
-    Method m2 = class_getInstanceMethod(ac, l2);
-    if (m2) {
-        IMP o2 = method_getImplementation(m2);
-        void (^b2)(id, BOOL, NSInteger) = ^(id a, BOOL h, NSInteger an) { ((void (*)(id, SEL, BOOL, NSInteger))o2)(a, l2, gHideSB ? YES : h, an); };
-        method_setImplementation(m2, imp_implementationWithBlock(b2));
-    }
+
 }
 
 static void AACVCWalk(UIViewController *vc, int depth) {
     if (!vc || depth > 14) return;
-    [vc setNeedsStatusBarAppearanceUpdate];
     [vc setNeedsUpdateOfHomeIndicatorAutoHidden];
     for (UIViewController *c in [vc.childViewControllers copy]) AACVCWalk(c, depth + 1);
     UIViewController *p = vc.presentedViewController;
     if (p && p.presentingViewController == vc) AACVCWalk(p, depth + 1);
 }
 
+// Status bar: chỉ hook getter public trên lớp controller thực sự đang hiển thị.
+// Không quét toàn bộ class trong dyld, không gọi setter UIApplication đã lỗi thời.
+static char kAACStatusBarTarget;
+static BOOL gAACStatusBarRefreshPending;
+static BOOL gAACStatusBarWasApplied;
+
+static BOOL AACStatusBarClassEligible(UIViewController *vc) {
+    if (!vc || [vc isKindOfClass:UIAlertController.class]) return NO;
+    NSString *name = NSStringFromClass(object_getClass(vc));
+    return !([name hasPrefix:@"AAC"] || [name containsString:@"Remote"] ||
+             [name containsString:@"Keyboard"] || [name containsString:@"InputWindow"] ||
+             [name containsString:@"TextEffects"] || [name containsString:@"StatusBar"]);
+}
+
+static void AACStatusBarHookVisibleClass(UIViewController *vc) {
+    if (!AACStatusBarClassEligible(vc)) return;
+    Class cls = object_getClass(vc);
+    static NSMutableSet<NSValue *> *installed;
+    if (!installed) installed = [NSMutableSet new];
+    NSValue *key = [NSValue valueWithPointer:(__bridge const void *)cls];
+    SEL sel = @selector(prefersStatusBarHidden);
+    if (![installed containsObject:key]) {
+        Method m = class_getInstanceMethod(cls, sel);
+        if (!m || method_getNumberOfArguments(m) != 2) return;
+        char ret[16] = {0};
+        method_getReturnType(m, ret, sizeof(ret));
+        if (strcmp(ret, @encode(BOOL)) != 0) return;
+        IMP original = method_getImplementation(m);
+        const char *types = method_getTypeEncoding(m);
+        if (!original || !types) return;
+        BOOL (^block)(id) = ^BOOL(id obj) {
+            if (gHideSB && objc_getAssociatedObject(obj, &kAACStatusBarTarget)) return YES;
+            return ((BOOL (*)(id, SEL))original)(obj, sel);
+        };
+        IMP hook = imp_implementationWithBlock(block);
+        if (!hook) return;
+        // class_addMethod tạo override riêng nếu getter được kế thừa, không sửa nhầm superclass.
+        if (!class_addMethod(cls, sel, hook, types)) {
+            class_replaceMethod(cls, sel, hook, types);
+        }
+        [installed addObject:key];
+    }
+    objc_setAssociatedObject(vc, &kAACStatusBarTarget, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+static void AACStatusBarPrepare(UIViewController *vc, UIWindow *window, NSHashTable *seen, NSUInteger depth) {
+    if (!vc || depth > 24 || [seen containsObject:vc]) return;
+    [seen addObject:vc];
+    // Root có thể tạm rời window khi modal toàn màn hình đang hiện.
+    if (gHideSB && vc.viewIfLoaded.window == window) AACStatusBarHookVisibleClass(vc);
+    for (UIViewController *child in [vc.childViewControllers copy])
+        AACStatusBarPrepare(child, window, seen, depth + 1);
+    UIViewController *presented = vc.presentedViewController;
+    if (presented && !presented.isBeingDismissed)
+        AACStatusBarPrepare(presented, window, seen, depth + 1);
+}
+
+static void AACRefreshStatusBar(void) {
+    if (!OnMain() || (!gHideSB && !gAACStatusBarWasApplied)) return;
+    if (gHideSB) gAACStatusBarWasApplied = YES;
+    UIApplication *app = UIApplication.sharedApplication;
+    if (!app) return;
+    for (UIScene *scene in [app.connectedScenes copy]) {
+        if (![scene isKindOfClass:UIWindowScene.class] ||
+            (scene.activationState != UISceneActivationStateForegroundActive &&
+             scene.activationState != UISceneActivationStateForegroundInactive)) continue;
+        for (UIWindow *window in [((UIWindowScene *)scene).windows copy]) {
+            if (!AACBgWindowCandidate(window) || AACBgSkipWindow(window)) continue;
+            @try {
+                UIViewController *root = window.rootViewController;
+                if (!root) continue;
+                NSHashTable *seen = [NSHashTable hashTableWithOptions:NSPointerFunctionsObjectPointerPersonality];
+                AACStatusBarPrepare(root, window, seen, 0);
+                // Chỉ yêu cầu UIKit cập nhật ở root và modal đang hiển thị, không gọi trên từng child/overlay.
+                if (root.viewIfLoaded.window == window) [root setNeedsStatusBarAppearanceUpdate];
+                UIViewController *modal = root.presentedViewController;
+                for (NSUInteger i = 0; modal && i < 16; i++) {
+                    if (modal.isBeingDismissed) break;
+                    if (!modal.presentedViewController) {
+                        if (modal.viewIfLoaded.window == window && AACStatusBarClassEligible(modal)) [modal setNeedsStatusBarAppearanceUpdate];
+                        break;
+                    }
+                    modal = modal.presentedViewController;
+                }
+            } @catch (__unused NSException *e) {}
+        }
+    }
+    // Giữ cờ đã áp dụng để lần refresh sau khi đóng panel vẫn khôi phục giao diện gốc.
+}
+
+static void AACScheduleStatusBarRefresh(void) {
+    if (!OnMain()) { dispatch_async(dispatch_get_main_queue(), ^{ AACScheduleStatusBarRefresh(); }); return; }
+    if ((!gHideSB && !gAACStatusBarWasApplied) || gAACStatusBarRefreshPending) return;
+    gAACStatusBarRefreshPending = YES;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        gAACStatusBarRefreshPending = NO;
+        @try { AACRefreshStatusBar(); } @catch (__unused NSException *e) {}
+    });
+}
+
 static void AACApplySystemBars(void) {
     if (!OnMain()) { dispatch_async(dispatch_get_main_queue(), ^{ AACApplySystemBars(); }); return; }
-    if (gHideSB || gHideHome) AACInstallBarHooks();
+    AACScheduleStatusBarRefresh();
+    if (gHideHome) AACInstallBarHooks();
     if (!gBarHooksDone) return;
     UIApplication *app = UIApplication.sharedApplication;
     if (!app) return;
-    id vb = [NSBundle.mainBundle objectForInfoDictionaryKey:@"UIViewControllerBasedStatusBarAppearance"];
-    BOOL vcBased = [vb respondsToSelector:@selector(boolValue)] ? [vb boolValue] : YES;
-    static BOOL legacySet;
-    if (!vcBased) {
-        SEL l1 = sel_registerName("setStatusBarHidden:");
-        if ([app respondsToSelector:l1] && (gHideSB || legacySet)) {
-            ((void (*)(id, SEL, BOOL))objc_msgSend)(app, l1, gHideSB);
-            legacySet = gHideSB;
-        }
-    }
     for (UIScene *s in app.connectedScenes) {
         if (![s isKindOfClass:UIWindowScene.class]) continue;
         for (UIWindow *w in [((UIWindowScene *)s).windows copy]) AACVCWalk(w.rootViewController, 0);
@@ -30240,7 +30772,7 @@ static NSDictionary *AACPatchedInfo(NSDictionary *d) {
 - (NSString *)localizedStringForKey:(NSString *)key value:(NSString *)value table:(NSString *)tableName {
     NSString *r = %orig;
     if (!gExtOn) return r;
-    return AACExtLocalized(r, self, __builtin_return_address(0));
+    return AACExtLocalized(r, key, tableName, self, __builtin_return_address(0));
 }
 %end
 
@@ -30362,6 +30894,9 @@ static void NotifyPrevCrash(int attempt) {
         KbInstallObservers();
         (void)[NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidReceiveMemoryWarningNotification object:nil queue:nil
                                                           usingBlock:^(NSNotification *n) { AACTrimMemory(); }];
+        [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *n) {
+            if (gHideSB) AACScheduleStatusBarRefresh();
+        }];
         dispatch_async(dispatch_get_main_queue(), ^{ @try { AACApplySystemBars(); } @catch (__unused id x) {} });
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             @try { AACApplySystemBars(); } @catch (__unused id x) {}
