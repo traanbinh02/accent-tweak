@@ -24318,6 +24318,15 @@ static BOOL AACBgProtectedSurface(UIView *v) {
         [cn containsString:@"Avatar"] || [cn containsString:@"MediaView"];
 }
 
+// Page shells may be translated sideways by a drawer; their bounds remain page-sized.
+static BOOL AACBgPageShell(UIView *v, CGSize win) {
+    if (!v || win.width <= 0 || win.height <= 0 || AACBgProtectedSurface(v) ||
+        v.layer.contents || v.layer.borderWidth > 0 || [v isKindOfClass:UITableViewCell.class] ||
+        [v isKindOfClass:UICollectionViewCell.class]) return NO;
+    CGSize z = v.bounds.size;
+    return z.width >= win.width * 0.86 && z.height >= win.height * 0.48;
+}
+
 static BOOL AACBgWideSurface(UIView *v, CGSize win) {
     if (win.width <= 0 || v.bounds.size.width < win.width * 0.88 ||
         v.bounds.size.height < 12 || v.layer.contents || AACBgProtectedSurface(v)) return NO;
@@ -24327,7 +24336,8 @@ static BOOL AACBgWideSurface(UIView *v, CGSize win) {
     BOOL fullWidth = nearLeft && nearRight;
     BOOL rootish = (v.window && (v == v.window.rootViewController.viewIfLoaded || v.superview == v.window));
     // Chỉ xử lý những bề mặt thực sự trải ngang màn hình; tránh panel, drawer, sheet và card lớn.
-    if (!fullWidth && !rootish) return NO;
+    if (!fullWidth && !rootish && !AACBgPageShell(v, win)) return NO;
+    if (AACBgPageShell(v, win)) return YES;
     if (v.layer.cornerRadius <= 1.0 && !v.layer.mask) return YES;
     // Header/tab phẳng sát hai mép hoặc vỏ trang có góc trên bo tròn, không phải card riêng.
     if (!fullWidth || v.bounds.size.width < win.width * 0.97 || v.layer.borderWidth > 0 || v.layer.mask) return NO;
@@ -24411,9 +24421,9 @@ static BOOL AACBgBandColor(UIColor *c, UITraitCollection *tc) {
 static BOOL AACBgFlatContext(UIView *v, CGSize win) {
     for (UIView *p = v; p && p != v.window; p = p.superview) {
         if (AACBgProtectedSurface(p)) return NO;
-        if (p.layer.mask || p.layer.contents ||
-            (p.layer.cornerRadius > 1 && p.bounds.size.width < win.width * 0.93) ||
-            (p.layer.borderWidth > 0 && p.bounds.size.width < win.width * 0.93)) return NO;
+        if (p.layer.contents) return NO;
+        if ((p.layer.mask || p.layer.cornerRadius > 1 || p.layer.borderWidth > 0) &&
+            !AACBgPageShell(p, win)) return NO;
     }
     return YES;
 }
@@ -24439,11 +24449,17 @@ static BOOL AACBgClearableColor(UIColor *c, UIView *v) {
 }
 
 static BOOL gBgClearing;
+static const void *kAACElementActive = &kAACElementActive;
+static BOOL AACElementCustomBackground(UIView *v) {
+    return [((NSDictionary *)objc_getAssociatedObject(v, kAACElementActive))[@"values"] objectForKey:@"bgA"] != nil;
+}
+
 
 // A transparent window-wide mesh alone exposes sibling pages (drawer/navigation).
 // Give large page backgrounds their own fully opaque copy of the SAME rendered mesh.
 // All copies share CGImage contents; no additional render loop or timer.
 static BOOL AACBgOpaqueEligible(UIView *v) {
+    if (AACElementCustomBackground(v)) return NO;
     UIWindow *w = v.window;
     if (!w || AACBgSkipWindow(w) || v == w || AACBgProtectedSurface(v) ||
         v.layer.contents || v.layer.borderWidth > 0 ||
@@ -24457,7 +24473,7 @@ static BOOL AACBgOpaqueEligible(UIView *v) {
     BOOL pageSection = sz.width >= win.width * 0.92 && sz.height >= 32 && AACBgHasLocalPage(v) &&
         v.layer.cornerRadius <= 1 && !v.layer.mask;
     if (!pageSized && !pageSection) return NO;
-    if (v.layer.mask && sz.height < win.height * 0.70) return NO;
+    if (v.layer.mask && !AACBgPageShell(v, win) && sz.height < win.height * 0.70) return NO;
     for (UIView *p = v.superview; p && p != w; p = p.superview) {
         if (AACBgProtectedSurface(p) || [p isKindOfClass:UITableViewCell.class] ||
             [p isKindOfClass:UICollectionViewCell.class] || p.layer.contents) return NO;
@@ -24530,7 +24546,7 @@ static void AACBgInstallBacking(UIView *v, UIColor *original) {
             objc_setAssociatedObject(backing, kBgOpaqueLayer, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             backing.opaque = YES; backing.opacity = 1;
             backing.masksToBounds = YES;
-            backing.zPosition = -1000000.0;
+            backing.zPosition = 0; // first sublayer, above the host's own background, below content
             backing.contentsGravity = kCAGravityResize;
             backing.magnificationFilter = kCAFilterLinear;
             CALayer *noise = [CALayer layer];
@@ -24548,7 +24564,8 @@ static void AACBgInstallBacking(UIView *v, UIColor *original) {
         AACBgSetBackingGeometry(v, backing);
         AACMeshView *mesh = objc_getAssociatedObject(v.window, kBgMesh);
         if (mesh.layer.contents) backing.contents = mesh.layer.contents;
-        if (backing.superlayer != v.layer) [v.layer insertSublayer:backing atIndex:0];
+        if (backing.superlayer != v.layer || v.layer.sublayers.firstObject != backing)
+            [v.layer insertSublayer:backing atIndex:0];
     } @finally { [CATransaction commit]; gBgClearing = prior; }
 }
 static void AACBgRestoreTextOpacity(UIView *v) {
@@ -24559,7 +24576,7 @@ static void AACBgRestoreTextOpacity(UIView *v) {
     [v setNeedsDisplay];
 }
 static void AACBgClearView(UIView *v) {
-    if (objc_getAssociatedObject(v, kBgManualMode)) return;
+    if (objc_getAssociatedObject(v, kBgManualMode) || AACElementCustomBackground(v)) return;
     UIColor *orig = AACBgSurfaceColor(v);
     if (!AACBgClearableColor(orig, v)) return;
     if (!AACBgCanReplaceSurface(v)) return;
@@ -24616,7 +24633,7 @@ static void AACBgRestoreCell(UIView *cell) {
 
 static const void *kBgFlatSurface = &kBgFlatSurface;
 static void AACBgRestoreFlatSurface(UIView *v) {
-    if (!v || objc_getAssociatedObject(v, kBgManualMode) || !objc_getAssociatedObject(v, kBgFlatSurface)) return;
+    if (!v || AACElementCustomBackground(v) || objc_getAssociatedObject(v, kBgManualMode) || !objc_getAssociatedObject(v, kBgFlatSurface)) return;
     objc_setAssociatedObject(v, kBgFlatSurface, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     AACBgDropBacking(v);
     AACBgRestoreTextOpacity(v);
@@ -24647,6 +24664,7 @@ static void AACBgManualRestore(UIView *v) {
 }
 static void AACBgEnsure(UIWindow *w);
 static BOOL AACBgManualApply(UIView *v, int mode) {
+    if (AACElementCustomBackground(v)) return NO;
     if (!gBgOn || !AACBgManualAllowed(v) || AACBgSkipWindow(v.window) ||
         (mode == 1 && (v.layer.contents || [v isKindOfClass:UILabel.class]))) return NO;
     // Require a neutral fill or an existing Accent backing. Do not change colored content.
@@ -24695,7 +24713,10 @@ static void AACBgFlatTree(UIView *v, CGSize win, UIColor *page, int depth, int *
     BOOL patch = AACBgSmallPatch(v, win);
     BOOL band = AACBgBand(v.bounds.size, win);
     BOOL extra = AACBgExtraSurface(v, win);
-    BOOL clearable = patch || (band && AACBgFlatContext(v, win)) || (extra && v.bounds.size.height <= 16);
+    BOOL flatFeed = v.bounds.size.width >= win.width * 0.87 && v.bounds.size.height >= 12 &&
+        v.layer.cornerRadius <= 1 && !v.layer.mask && !v.layer.contents && v.layer.borderWidth <= 0 &&
+        AACBgFlatContext(v, win);
+    BOOL clearable = patch || (band && AACBgFlatContext(v, win)) || (extra && v.bounds.size.height <= 16) || flatFeed;
     if (!clearable && (AACBgProtectedSurface(v) || v.layer.cornerRadius > 1.0 ||
         v.layer.mask || v.layer.contents || v.layer.borderWidth > 0)) {
         AACBgRestoreFlatSurface(v);
@@ -24708,7 +24729,7 @@ static void AACBgFlatTree(UIView *v, CGSize win, UIColor *page, int depth, int *
         AACBgClearView(v);
         objc_setAssociatedObject(v, kBgFlatSurface, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     } else if (!safe) AACBgRestoreFlatSurface(v);
-    if (clearable) return;
+    if (clearable && !flatFeed) return;
     for (UIView *sub in v.subviews) AACBgFlatTree(sub, win, page, depth + 1, budget);
 }
 
@@ -24719,7 +24740,9 @@ static UIColor *AACBgFlatCellPage(UIView *cell, UIView *root) {
     UIScrollView *scroll = nil;
     UIColor *page = nil;
     for (UIView *v = cell.superview; v; v = v.superview) {
-        if (AACBgProtectedSurface(v) || v.layer.cornerRadius > 1.0 || v.layer.mask) return nil;
+        if (AACBgProtectedSurface(v) || v.layer.contents ||
+            ((v.layer.cornerRadius > 1.0 || v.layer.mask || v.layer.borderWidth > 0) &&
+             !AACBgPageShell(v, cell.window.bounds.size))) return nil;
         if ([v isKindOfClass:UIScrollView.class]) {
             scroll = (UIScrollView *)v;
             if (v.bounds.size.width < cell.window.bounds.size.width * 0.88) return nil;
@@ -24733,9 +24756,9 @@ static UIColor *AACBgFlatCellPage(UIView *cell, UIView *root) {
 }
 
 static void AACBgCell(UIView *cell) {
-    if (!gBgOn || !OnMain() || AACBgSkipWindow(cell.window) || objc_getAssociatedObject(cell, kNoTouch) || objc_getAssociatedObject(cell,kBgManualMode)) return;
+    if (AACElementCustomBackground(cell) || !gBgOn || !OnMain() || AACBgSkipWindow(cell.window) || objc_getAssociatedObject(cell, kNoTouch) || objc_getAssociatedObject(cell,kBgManualMode)) return;
     UIView *root = cell.window.rootViewController.viewIfLoaded;
-    if (!root || ![cell isDescendantOfView:root]) return;
+    if (!root || root.window != cell.window) return;
     UIColor *page = AACBgFlatCellPage(cell, root);
     // Chỉ bỏ lớp nền của ô/feed; không duyệt các view chứa chữ, ảnh, nút.
     UIView *content = nil, *background = nil;
@@ -24869,8 +24892,10 @@ static BOOL AACBgLayerEligible(CALayer *l, UIView *owner, CGSize win) {
         [name containsString:@"image"] || [name containsString:@"backdrop"] ||
         [name containsString:@"metal"] || [name containsString:@"render"]) return NO;
     CGSize sz = l.bounds.size;
+    BOOL local = objc_getAssociatedObject(owner, kBgOpaqueBacking) != nil || AACBgHasLocalPage(owner);
     return AACBgBand(sz, win) || (!l.sublayers.count && sz.width >= win.width * 0.65 && sz.height >= 8 && sz.height <= 16) ||
-        (!l.sublayers.count && sz.width >= 30 && sz.height >= 8 && sz.height <= 32);
+        (!l.sublayers.count && sz.width >= 30 && sz.height >= 8 && sz.height <= 32) ||
+        (local && !l.sublayers.count && sz.width >= win.width * 0.86 && sz.height >= 12);
 }
 static BOOL AACBgLayerColor(CALayer *l, UIColor *c, UIView *owner, CGSize win) {
     return AACBgPageColor(c, owner.traitCollection) ||
@@ -25071,6 +25096,157 @@ static void AACBgApplyAll(void) {
     [NSNotificationCenter.defaultCenter postNotificationName:kAACBgChanged object:nil];
 }
 
+
+// ---- Quy tắc phần tử: đường dẫn lớp + chỉ số cùng lớp, riêng cho từng app.
+static NSString *const kAACElementRules = @"AccentColorAll_ElementRulesV1";
+static NSMutableArray<NSDictionary *> *gAACElementRules;
+static NSHashTable<UIView *> *gAACElementEdited;
+static const void *kAACElementOriginal = &kAACElementOriginal;
+static const void *kAACElementPending = &kAACElementPending;
+static BOOL gAACElementApplying;
+static NSMutableArray<NSDictionary *> *AACElementRules(void) {
+    if (!gAACElementRules) {
+        NSArray *a = [NSUserDefaults.standardUserDefaults arrayForKey:kAACElementRules];
+        gAACElementRules = [NSMutableArray array];
+        for (id r in a) if ([r isKindOfClass:NSDictionary.class] && [r[@"path"] isKindOfClass:NSArray.class] &&
+            [r[@"id"] isKindOfClass:NSString.class] && [r[@"values"] isKindOfClass:NSDictionary.class]) [gAACElementRules addObject:r];
+    }
+    return gAACElementRules;
+}
+static BOOL AACElementAllowed(UIView *v) {
+    if (!v || !v.window || v == v.window || AACBgSkipWindow(v.window)) return NO;
+    for (UIView *p=v; p && p!=v.window; p=p.superview) {
+        NSString *n=NSStringFromClass(p.class);
+        if ([n hasPrefix:@"AAC"] || objc_getAssociatedObject(p,kNoTouch)) return NO;
+    }
+    // Never hide the window or its root; the user must be able to reopen Accent.
+    UIView *root=v.window.rootViewController.viewIfLoaded;
+    return v != root && ![root isDescendantOfView:v];
+}
+static NSArray *AACElementPath(UIView *v) {
+    if (!AACElementAllowed(v)) return nil;
+    NSMutableArray *parts=[NSMutableArray array];
+    UIView *p=v;
+    for (; p && p!=v.window && parts.count<64; p=p.superview) {
+        NSString *name=NSStringFromClass(p.class); NSUInteger i=0;
+        for (UIView *s in p.superview.subviews) { if (s==p) break; if (s.class==p.class) i++; }
+        NSMutableDictionary *part=[@{ @"class":name, @"index":@(i) } mutableCopy];
+        if (p.accessibilityIdentifier.length) part[@"aid"]=p.accessibilityIdentifier;
+        [parts insertObject:part atIndex:0];
+    }
+    return p==v.window && parts.count ? parts : nil;
+}
+static UIView *AACElementResolve(UIWindow *w, NSArray *path) {
+    UIView *v=w;
+    for (NSDictionary *part in path) {
+        if (![part isKindOfClass:NSDictionary.class]) return nil;
+        NSString *name=part[@"class"]; NSUInteger wanted=[part[@"index"] unsignedIntegerValue], i=0; UIView *next=nil;
+        for (UIView *sub in v.subviews) if ([NSStringFromClass(sub.class) isEqualToString:name]) {
+            if (i++==wanted) { next=sub; break; }
+        }
+        if (!next || (part[@"aid"] && ![next.accessibilityIdentifier isEqual:part[@"aid"]])) return nil; v=next;
+    }
+    return AACElementAllowed(v) ? v : nil;
+}
+static UIColor *AACElementColor(NSDictionary *d) {
+    return [UIColor colorWithRed:[d[@"r"] doubleValue] green:[d[@"g"] doubleValue] blue:[d[@"b"] doubleValue] alpha:[d[@"bgA"] doubleValue]];
+}
+static void AACElementRestore(UIView *v) {
+    NSDictionary *o=objc_getAssociatedObject(v,kAACElementOriginal);
+    if (!o) return;
+    objc_setAssociatedObject(v,kAACElementActive,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(v,kAACElementOriginal,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [gAACElementEdited removeObject:v];
+    BOOL prior=gBgClearing; gBgClearing=YES; BOOL ap=gAACElementApplying; gAACElementApplying=YES;
+    @try {
+        if (o[@"hidden"]) v.hidden=[o[@"hidden"] boolValue];
+        if (o[@"alpha"]) v.alpha=[o[@"alpha"] doubleValue];
+        if (o[@"corner"]) v.layer.cornerRadius=[o[@"corner"] doubleValue];
+        if (o[@"border"]) v.layer.borderWidth=[o[@"border"] doubleValue];
+        if (o[@"color"]) { v.backgroundColor=o[@"color"]==NSNull.null ? nil : o[@"color"];
+            id lc=o[@"layerColor"]; v.layer.backgroundColor=lc==NSNull.null ? NULL : [(UIColor *)lc CGColor];
+            v.opaque=[o[@"opaque"] boolValue]; [v setNeedsDisplay]; }
+    } @finally { gBgClearing=prior; gAACElementApplying=ap; }
+    if (gBgOn) AACBgScheduleWindow(v.window);
+}
+static BOOL AACElementApply(UIView *v, NSDictionary *rule) {
+    if (!AACElementAllowed(v) || gAACElementApplying) return NO;
+    NSDictionary *d=rule[@"values"]; if (!d.count) return NO;
+    NSDictionary *old=objc_getAssociatedObject(v,kAACElementActive);
+    if (old && ![old[@"id"] isEqual:rule[@"id"]]) AACElementRestore(v);
+    NSMutableDictionary *o=[objc_getAssociatedObject(v,kAACElementOriginal) mutableCopy] ?: [NSMutableDictionary dictionary];
+    if (d[@"hidden"] && !o[@"hidden"]) o[@"hidden"]=@(v.hidden);
+    if (d[@"alpha"] && !o[@"alpha"]) o[@"alpha"]=@(v.alpha);
+    if (d[@"corner"] && !o[@"corner"]) o[@"corner"]=@(v.layer.cornerRadius);
+    if (d[@"border"] && !o[@"border"]) o[@"border"]=@(v.layer.borderWidth);
+    if (d[@"bgA"] && !o[@"color"]) {
+        AACBgManualRestore(v); AACBgRestoreFlatSurface(v); AACBgDropBacking(v);
+        o[@"color"]=v.backgroundColor ?: (id)NSNull.null;
+        o[@"layerColor"]=v.layer.backgroundColor ? [UIColor colorWithCGColor:v.layer.backgroundColor] : (id)NSNull.null;
+        o[@"opaque"]=@(v.opaque);
+    }
+    objc_setAssociatedObject(v,kAACElementOriginal,o,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(v,kAACElementActive,rule,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (!gAACElementEdited) gAACElementEdited=[NSHashTable weakObjectsHashTable]; [gAACElementEdited addObject:v];
+    BOOL prior=gBgClearing; gBgClearing=YES; gAACElementApplying=YES;
+    [CATransaction begin]; [CATransaction setDisableActions:YES];
+    @try {
+        if (d[@"hidden"] && v.hidden != [d[@"hidden"] boolValue]) v.hidden=[d[@"hidden"] boolValue];
+        if (d[@"alpha"] && fabs(v.alpha-[d[@"alpha"] doubleValue])>0.001) v.alpha=[d[@"alpha"] doubleValue];
+        if (d[@"corner"] && fabs(v.layer.cornerRadius-[d[@"corner"] doubleValue])>0.001) v.layer.cornerRadius=MAX(0,MIN(150,[d[@"corner"] doubleValue]));
+        if (d[@"border"] && fabs(v.layer.borderWidth-[d[@"border"] doubleValue])>0.001) v.layer.borderWidth=MAX(0,MIN(12,[d[@"border"] doubleValue]));
+        if (d[@"bgA"]) {
+            UIColor *color=AACElementColor(d);
+            AACBgDropBacking(v);
+            if (![v.backgroundColor isEqual:color]) v.backgroundColor=color;
+            if (!v.layer.backgroundColor || !CGColorEqualToColor(v.layer.backgroundColor,color.CGColor)) v.layer.backgroundColor=color.CGColor;
+            if (v.opaque && [d[@"bgA"] doubleValue]<0.99) { v.opaque=NO; [v setNeedsDisplay]; }
+        }
+    } @finally { [CATransaction commit]; gBgClearing=prior; gAACElementApplying=NO; }
+    return YES;
+}
+static void AACElementRefresh(UIWindow *w) {
+    if (!OnMain() || AACBgSkipWindow(w) || gAACElementApplying) return;
+    NSMutableDictionary *targets=[NSMutableDictionary dictionary];
+    for (NSDictionary *r in AACElementRules()) if ([r[@"enabled"] boolValue]) {
+        UIView *v=AACElementResolve(w,r[@"path"]); if (v) targets[r[@"id"]]=v;
+    }
+    for (UIView *v in gAACElementEdited.allObjects) {
+        NSDictionary *r=objc_getAssociatedObject(v,kAACElementActive);
+        if ([r[@"preview"] boolValue]) continue;
+        if (!v.window || (v.window==w && targets[r[@"id"] ?: @""]!=v)) AACElementRestore(v);
+    }
+    for (NSDictionary *r in AACElementRules()) {
+        UIView *v=targets[r[@"id"]];
+        if (v && ![((NSDictionary *)objc_getAssociatedObject(v,kAACElementActive))[@"preview"] boolValue]) AACElementApply(v,r);
+    }
+}
+static void AACElementSchedule(UIWindow *w) {
+    if (!OnMain() || !AACBgWindowCandidate(w) || gAACElementApplying || !AACElementRules().count || objc_getAssociatedObject(w,kAACElementPending)) return;
+    objc_setAssociatedObject(w,kAACElementPending,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    __weak UIWindow *weak=w;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(0.15*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
+        UIWindow *win=weak; if (!win) return;
+        @try { AACElementRefresh(win); } @finally { objc_setAssociatedObject(win,kAACElementPending,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+    });
+}
+static void AACElementSaveRules(void) {
+    [NSUserDefaults.standardUserDefaults setObject:AACElementRules() forKey:kAACElementRules];
+    for (UIWindow *w in AACAllWindows()) AACElementRefresh(w);
+}
+static NSDictionary *AACElementRuleFor(UIView *v) {
+    NSArray *path=AACElementPath(v); if (!path) return nil;
+    for (NSDictionary *r in AACElementRules()) if ([r[@"path"] isEqual:path]) return r;
+    return nil;
+}
+static BOOL AACElementStore(UIView *v, NSDictionary *values) {
+    NSArray *path=AACElementPath(v); if (!path || !values.count) return NO;
+    NSMutableArray *rules=AACElementRules(); NSDictionary *old=AACElementRuleFor(v);
+    NSDictionary *r=@{@"id":old[@"id"] ?: NSUUID.UUID.UUIDString, @"path":path, @"name":NSStringFromClass(v.class), @"values":[values copy], @"enabled":@YES};
+    if (old) [rules replaceObjectAtIndex:[rules indexOfObjectIdenticalTo:old] withObject:r]; else if (rules.count<100) [rules addObject:r]; else return NO;
+    AACElementRestore(v); AACElementApply(v,r); AACElementSaveRules(); return YES;
+}
+
 // ---- Chọn phần tử: on-device inspector, no network or private Swift ABI.
 static UIView *AACBgInspectHit(UIView *v, CGPoint point, UIView *overlay, int depth, int *budget) {
     if (!v || v == overlay || depth > 45 || (*budget)-- <= 0 || v.hidden || v.alpha < 0.02 ||
@@ -25105,6 +25281,12 @@ static NSString *AACBgInspectColor(UIColor *c, UITraitCollection *tc) {
 @property(nonatomic,strong) UITextView *info;
 @property(nonatomic,strong) NSArray<UIButton *> *buttons;
 @property(nonatomic,strong) UILabel *hint;
+@property(nonatomic,strong) UIScrollView *editor;
+@property(nonatomic,strong) NSMutableDictionary *draft;
+@property(nonatomic,strong) NSMutableDictionary<NSString *,NSNumber *> *initial;
+@property(nonatomic,strong) NSMutableArray<UILabel *> *readouts;
+@property(nonatomic,strong) NSMutableArray<UISlider *> *sliders;
+@property(nonatomic,assign) BOOL editing;
 @end
 @implementation AACBgInspector
 - (UIButton *)aacButton:(NSString *)title action:(SEL)sel {
@@ -25139,7 +25321,12 @@ static NSString *AACBgInspectColor(UIColor *c, UITraitCollection *tc) {
                        [self aacButton:@"Đóng" action:@selector(aacClose)],
                        [self aacButton:@"Tô nền" action:@selector(aacFill)],
                        [self aacButton:@"Trong suốt" action:@selector(aacClear)],
-                       [self aacButton:@"Hoàn tác" action:@selector(aacUndo)]];
+                       [self aacButton:@"Hoàn tác" action:@selector(aacUndo)],
+                       [self aacButton:@"Tìm nền" action:@selector(aacFindBackground)],
+                       [self aacButton:@"Chỉnh realtime" action:@selector(aacEdit)],
+                       [self aacButton:@"Chặn / bỏ chặn" action:@selector(aacBlock)],
+                       [self aacButton:@"Lưu chỉnh sửa" action:@selector(aacSaveEdit)],
+                       [self aacButton:@"Xong / hủy thử" action:@selector(aacEndEdit)]];
         for (UIButton *b in self.buttons) [self.panel addSubview:b];
         UITapGestureRecognizer *tap=[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(aacTap:)];
         tap.cancelsTouchesInView=NO; [self addGestureRecognizer:tap];
@@ -25149,7 +25336,7 @@ static NSString *AACBgInspectColor(UIColor *c, UITraitCollection *tc) {
 - (void)layoutSubviews {
     [super layoutSubviews];
     CGFloat w=self.bounds.size.width, h=self.bounds.size.height;
-    CGFloat ph=MIN(230,MAX(154,h*0.34)), pw=MAX(1,w-20);
+    CGFloat ph=self.editing ? MIN(370,MAX(220,h*0.48)) : MIN(265,MAX(190,h*0.37)), pw=MAX(1,w-20);
     // Keep the inspector opposite the selected area, leaving the target visible.
     BOOL valid=self.picked && self.picked.window==self.window;
     CGRect r=valid ? [self.picked convertRect:self.picked.bounds toView:self] : CGRectZero;
@@ -25157,16 +25344,29 @@ static NSString *AACBgInspectColor(UIColor *c, UITraitCollection *tc) {
     CGFloat y=top ? self.safeAreaInsets.top+8 : h-self.safeAreaInsets.bottom-ph-8;
     self.panel.frame=CGRectMake(10,MAX(self.safeAreaInsets.top,y),pw,ph);
     self.hint.frame=CGRectMake(6,4,pw-12,20);
-    self.info.frame=CGRectMake(6,24,pw-12,MAX(20,ph-100));
+    self.info.hidden=self.editing;
+    self.info.frame=CGRectMake(6,24,pw-12,MAX(20,ph-126));
+    self.editor.hidden=!self.editing;
+    self.editor.frame=CGRectMake(6,24,pw-12,MAX(20,ph-106));
+    self.editor.contentSize=CGSizeMake(pw-12,self.sliders.count*49+4);
+    for (NSUInteger i=0;i<self.sliders.count;i++) {
+        self.readouts[i].frame=CGRectMake(6,i*49,pw-24,19);
+        self.sliders[i].frame=CGRectMake(6,i*49+19,pw-24,30);
+    }
     for (NSUInteger i=0;i<self.buttons.count;i++) {
-        NSUInteger cols=i<4?4:3, col=i<4?i:i-4;
-        CGFloat bw=(pw-6*(cols+1))/cols;
-        self.buttons[i].frame=CGRectMake(6+col*(bw+6),ph-70+(i<4?0:34),bw,30);
+        BOOL visible=self.editing ? (i==2 || i==3 || i==10 || i==11) : i<10;
+        self.buttons[i].hidden=!visible;
+        if (!visible) continue;
+        NSUInteger slot=self.editing ? (i==2?0:i==3?1:i==10?2:3) : i;
+        CGFloat bw=(pw-30)/4;
+        self.buttons[i].frame=CGRectMake(6+(slot%4)*(bw+6),ph-(self.editing?70:102)+(slot/4)*34,bw,30);
+        if (!self.editing && i>=8) self.buttons[i].frame=CGRectMake(6+(i-8)*(pw/2),ph-34,pw/2-12,30);
     }
     self.outline.frame=r;
 }
 - (void)aacShow:(UIView *)v {
     if (!v || v==self.window || !v.window) return;
+    if (self.editing && self.picked!=v) [self aacEndEdit];
     self.picked=v; self.outline.hidden=NO;
     NSMutableString *report=[NSMutableString stringWithFormat:@"Bundle: %@\nView: %@\nLayer: %@\nFrame: %@\nBounds: %@\nBackground: %@\nLayer background: %@\nOriginal: %@\nView alpha: %.2f | layer opacity: %.2f | opaque: %d\nCorner: %.1f | mask: %d | contents: %d | Accent backing: %d\nParents:\n",
         NSBundle.mainBundle.bundleIdentifier ?: @"?",NSStringFromClass(v.class),NSStringFromClass(v.layer.class),
@@ -25191,10 +25391,12 @@ static NSString *AACBgInspectColor(UIColor *c, UITraitCollection *tc) {
             [report appendFormat:@"%@ %@ bg=%@ opacity=%.2f contents=%d\n",NSStringFromClass(l.class),NSStringFromCGRect(l.frame),AACBgInspectColor(l.backgroundColor?[UIColor colorWithCGColor:l.backgroundColor]:nil,v.traitCollection),l.opacity,l.contents!=nil];
         }
     }
+    NSDictionary *saved=AACElementRuleFor(v);
+    if (saved) [report appendFormat:@"\nSaved rule: %@ · %@\n",[saved[@"enabled"] boolValue]?@"ON":@"OFF",saved[@"values"]];
     self.info.text=report; self.hint.text=@"Đã chọn · có thể chọn lớp cha"; [self setNeedsLayout];
 }
 - (void)aacTap:(UITapGestureRecognizer *)tap {
-    CGPoint p=[tap locationInView:self]; if(CGRectContainsPoint(self.panel.frame,p)) return;
+    CGPoint p=[tap locationInView:self]; if(CGRectContainsPoint(self.panel.frame,p) || self.editing) return;
     UIWindow *w=self.window; if(!w) return; int budget=3000;
     UIView *v=AACBgInspectHit(w,[self convertPoint:p toView:w],self,0,&budget);
     self.hitLayer=nil;
@@ -25206,12 +25408,74 @@ static NSString *AACBgInspectColor(UIColor *c, UITraitCollection *tc) {
     [self aacShow:v];
 }
 - (void)aacParent { [self aacShow:self.picked.superview]; }
+- (void)aacFindBackground {
+    UIView *v=self.picked;
+    for (UIView *p=v; p && p!=self.window; p=p.superview) {
+        UIColor *c=AACBgOrigOf(p) ?: AACBgSurfaceColor(p);
+        if (AACBgManualAllowed(p) && (AACBgPageColor(c,p.traitCollection) ||
+            AACBgTextPatchColor(c,p) || objc_getAssociatedObject(p,kBgOpaqueBacking))) {
+            [self aacShow:p]; self.hint.text=@"Đã tìm lớp có nền · thử Tô nền hoặc Trong suốt"; return;
+        }
+    }
+    self.hint.text=@"Không thấy nền UIView · sao chép thông tin layer";
+}
 - (void)aacMove { self.panelSide=CGRectGetMidY(self.panel.frame)>self.bounds.size.height/2?1:2; [self setNeedsLayout]; }
 - (void)aacCopy { if(self.info.text.length) { UIPasteboard.generalPasteboard.string=self.info.text; self.hint.text=@"Đã sao chép thông tin phần tử"; } }
 - (void)aacFill { UIView *v=self.picked; if(AACBgManualApply(v,1)) { [self aacShow:v]; self.hint.text=@"Đã thử nền đục trên lớp đã chọn"; } else self.hint.text=@"Không thể tô lớp này · thử lớp cha"; }
 - (void)aacClear { UIView *v=self.picked; if(AACBgManualApply(v,2)) { [self aacShow:v]; self.hint.text=@"Đã thử nền trong suốt"; } else self.hint.text=@"Lớp được bảo vệ hoặc chưa bật màu nền"; }
 - (void)aacUndo { UIView *v=self.picked; if(v) { AACBgManualRestore(v); [self aacShow:v]; self.hint.text=@"Đã hoàn tác thử nghiệm"; } }
-- (void)aacClose { [self removeFromSuperview]; }
+- (void)aacEdit {
+    UIView *v=self.picked; if (!AACElementAllowed(v)) { self.hint.text=@"Không thể chỉnh lớp này"; return; }
+    self.editing=YES; self.draft=[AACElementRuleFor(v)[@"values"] mutableCopy] ?: [NSMutableDictionary dictionary];
+    CGFloat r=0,g=0,b=0,a=0; AACBgRGB(AACBgSurfaceColor(v),v.traitCollection,&r,&g,&b,&a);
+    self.initial=[@{@"alpha":@(v.alpha),@"corner":@(v.layer.cornerRadius),@"border":@(v.layer.borderWidth),@"r":@(r),@"g":@(g),@"b":@(b),@"bgA":@(a)} mutableCopy];
+    self.editor=[UIScrollView new]; [self.panel addSubview:self.editor];
+    self.sliders=[NSMutableArray array]; self.readouts=[NSMutableArray array];
+    NSArray *keys=@[@"alpha",@"bgA",@"r",@"g",@"b",@"corner",@"border"];
+    NSArray *titles=@[@"Opacity phần tử",@"Opacity nền",@"Đỏ",@"Lục",@"Lam",@"Bo góc (pt)",@"Viền (pt)"];
+    for (NSUInteger i=0;i<keys.count;i++) {
+        UILabel *l=[UILabel new]; l.font=[UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
+        UISlider *sl=[UISlider new]; sl.tag=i; sl.minimumValue=0; sl.maximumValue=i==5?150:i==6?12:1;
+        sl.value=[(self.draft[keys[i]] ?: self.initial[keys[i]]) floatValue];
+        l.text=[NSString stringWithFormat:@"%@ · %.2f",titles[i],sl.value];
+        [sl addTarget:self action:@selector(aacEditSlider:) forControlEvents:UIControlEventValueChanged];
+        [self.editor addSubview:l]; [self.editor addSubview:sl]; [self.sliders addObject:sl]; [self.readouts addObject:l];
+    }
+    self.hint.text=@"Chỉnh trực tiếp · Lưu để áp dụng lại"; [self setNeedsLayout];
+}
+- (void)aacEditSlider:(UISlider *)sl {
+    NSArray *keys=@[@"alpha",@"bgA",@"r",@"g",@"b",@"corner",@"border"];
+    NSArray *titles=@[@"Opacity phần tử",@"Opacity nền",@"Đỏ",@"Lục",@"Lam",@"Bo góc (pt)",@"Viền (pt)"];
+    if (sl.tag<0 || sl.tag>=7 || !self.picked) return;
+    NSString *key=keys[sl.tag]; self.draft[key]=@(sl.value);
+    if (sl.tag>=1 && sl.tag<=4) for (NSString *k in @[@"bgA",@"r",@"g",@"b"]) if (!self.draft[k]) self.draft[k]=self.initial[k] ?: @0;
+    self.readouts[sl.tag].text=[NSString stringWithFormat:@"%@ · %.2f",titles[sl.tag],sl.value];
+    NSDictionary *old=AACElementRuleFor(self.picked);
+    AACElementApply(self.picked,@{@"id":old[@"id"] ?: @"preview",@"preview":@YES,@"values":[self.draft copy]});
+}
+- (void)aacEndEdit {
+    if (!self.editing) return;
+    UIView *v=self.picked; NSDictionary *old=AACElementRuleFor(v);
+    if ([((NSDictionary *)objc_getAssociatedObject(v,kAACElementActive))[@"preview"] boolValue]) AACElementRestore(v);
+    if ([old[@"enabled"] boolValue]) AACElementApply(v,old);
+    self.editing=NO; [self.editor removeFromSuperview]; self.editor=nil; self.sliders=nil; self.readouts=nil; self.draft=nil;
+    [self aacShow:v]; [self setNeedsLayout];
+}
+- (void)aacSaveEdit {
+    if (!self.editing || !self.draft.count || !AACElementAllowed(self.picked)) return;
+    if (!AACElementStore(self.picked,self.draft)) { self.hint.text=@"Không lưu được · tối đa 100 quy tắc"; return; }
+    [self aacEndEdit]; self.hint.text=@"Đã lưu quy tắc phần tử";
+}
+- (void)aacBlock {
+    UIView *v=self.picked; if (!AACElementAllowed(v)) { self.hint.text=@"Không thể chặn lớp này"; return; }
+    NSDictionary *old=AACElementRuleFor(v); NSMutableDictionary *values=[old[@"values"] mutableCopy] ?: [NSMutableDictionary dictionary];
+    BOOL blocked=[old[@"enabled"] boolValue] && [values[@"hidden"] boolValue];
+    if (blocked) [values removeObjectForKey:@"hidden"]; else values[@"hidden"]=@YES;
+    if (!values.count && old) { AACElementRestore(v); [AACElementRules() removeObjectIdenticalTo:old]; AACElementSaveRules(); }
+    else if (!AACElementStore(v,values)) { self.hint.text=@"Không lưu được quy tắc"; return; }
+    [self aacShow:v]; self.hint.text=blocked?@"Đã bỏ chặn":@"Đã chặn và lưu phần tử";
+}
+- (void)aacClose { [self aacEndEdit]; [self removeFromSuperview]; }
 @end
 static void AACBgOpenInspector(UIWindow *w) {
     if (!w || !AACBgWindowCandidate(w)) return;
@@ -25219,6 +25483,40 @@ static void AACBgOpenInspector(UIWindow *w) {
     AACBgInspector *inspector=[[AACBgInspector alloc] initWithFrame:w.bounds];
     [w addSubview:inspector];
 }
+
+
+@interface AACElementRulesVC : AACBaseTableVC
+@property(nonatomic,copy) void (^addAction)(void);
+@end
+@implementation AACElementRulesVC
+- (instancetype)init { return [super initWithStyle:UITableViewStyleInsetGrouped]; }
+- (void)viewDidLoad {
+    [super viewDidLoad]; self.title=@"Phần tử đã lưu";
+    self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAdd target:self action:@selector(aacAddRule)];
+    self.tableView.rowHeight=UITableViewAutomaticDimension; self.tableView.estimatedRowHeight=62;
+}
+- (void)aacAddRule { if (self.addAction) self.addAction(); }
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return 1; }
+- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)section { return AACElementRules().count; }
+- (NSString *)tableView:(UITableView *)tv titleForFooterInSection:(NSInteger)section { return @"Quy tắc lưu riêng cho ứng dụng này. Tắt công tắc để bỏ áp dụng, vuốt trái để xóa. Bấm + để chọn và chặn phần tử mới. Cấu trúc giao diện thay đổi có thể khiến quy tắc không còn khớp."; }
+- (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
+    UITableViewCell *c=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil]; c.tag=9002;
+    NSDictionary *r=AACElementRules()[ip.row]; c.textLabel.text=r[@"name"];
+    c.textLabel.numberOfLines=2;
+    c.detailTextLabel.text=[NSString stringWithFormat:@"%@ · %lu lớp",[r[@"values"][@"hidden"] boolValue]?@"Chặn phần tử":@"Chỉnh thông số",(unsigned long)[r[@"path"] count]];
+    UISwitch *sw=[UISwitch new]; sw.on=[r[@"enabled"] boolValue]; sw.tag=ip.row; [sw addTarget:self action:@selector(aacRuleSwitch:) forControlEvents:UIControlEventValueChanged]; c.accessoryView=sw;
+    c.selectionStyle=UITableViewCellSelectionStyleNone; return c;
+}
+- (void)aacRuleSwitch:(UISwitch *)sw {
+    if (sw.tag<0 || sw.tag>=AACElementRules().count) return;
+    NSMutableDictionary *r=[AACElementRules()[sw.tag] mutableCopy]; r[@"enabled"]=@(sw.isOn); AACElementRules()[sw.tag]=r; AACElementSaveRules();
+}
+- (BOOL)tableView:(UITableView *)tv canEditRowAtIndexPath:(NSIndexPath *)ip { return YES; }
+- (void)tableView:(UITableView *)tv commitEditingStyle:(UITableViewCellEditingStyle)style forRowAtIndexPath:(NSIndexPath *)ip {
+    if (style!=UITableViewCellEditingStyleDelete || ip.row>=AACElementRules().count) return;
+    [AACElementRules() removeObjectAtIndex:ip.row]; AACElementSaveRules(); [tv reloadData];
+}
+@end
 
 // ---- Điều khiển kiểu Joi
 // Thanh trượt: rãnh dày bo tròn, phần đã chọn màu đậm, núm trắng hình viên thuốc
@@ -25614,6 +25912,11 @@ static void AACBgOpenInspector(UIWindow *w) {
     pick.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
     [pick addTarget:self action:@selector(aacChooseElement) forControlEvents:UIControlEventTouchUpInside];
     [card addSubview:pick]; cy += 52;
+    UIButton *saved=[UIButton buttonWithType:UIButtonTypeSystem]; saved.frame=CGRectMake(12,cy,cw-24,52);
+    [saved setTitle:@"Phần tử đã lưu" forState:UIControlStateNormal]; [saved setImage:[UIImage systemImageNamed:@"list.bullet.rectangle"] forState:UIControlStateNormal];
+    saved.titleLabel.font=AACRoundedFont(17,UIFontWeightBold); saved.contentHorizontalAlignment=UIControlContentHorizontalAlignmentLeft;
+    [saved addTarget:self action:@selector(aacSavedElements) forControlEvents:UIControlEventTouchUpInside]; [card addSubview:saved]; cy+=52;
+
     NSArray *gl = @[AACL(@"Kích thước hạt"), AACL(@"Độ đậm hạt")];
     for (int k = 0; k < 2; k++) {
         AACRulerRow *row = k == 0
@@ -25652,6 +25955,10 @@ static void AACBgOpenInspector(UIWindow *w) {
     AACBgApplyAll();
 }
 
+- (void)aacSavedElements {
+    AACElementRulesVC *vc=[AACElementRulesVC new]; __weak AACBgVC *weakSelf=self;
+    vc.addAction=^{ [weakSelf aacChooseElement]; }; [self.navigationController pushViewController:vc animated:YES];
+}
 - (void)aacChooseElement {
     UIWindow *w = gPanelPrevKey;
     if (!w) w = TopVC().viewIfLoaded.window;
@@ -27216,9 +27523,9 @@ static void Setup(UIWindow *w) {
 }
 
 %hook UIWindow
-- (void)layoutSubviews { %orig; if (gBgOn) AACBgScheduleWindow(self); }
+- (void)layoutSubviews { %orig; AACElementSchedule(self); if (gBgOn) AACBgScheduleWindow(self); }
 - (void)makeKeyAndVisible { %orig; Setup(self); if (gBgOn) AACBgScheduleWindow(self); }
-- (void)becomeKeyWindow { %orig; Setup(self); if (gBgOn) AACBgScheduleWindow(self); }
+- (void)becomeKeyWindow { %orig; Setup(self); AACElementSchedule(self); if (gBgOn) AACBgScheduleWindow(self); }
 - (void)setRootViewController:(UIViewController *)vc { %orig; Setup(self); if (gBgOn) AACBgScheduleWindow(self); }
 - (void)traitCollectionDidChange:(UITraitCollection *)prev {
     if (gDepth > AAC_MAXDEPTH) { %orig; return; }
@@ -27235,8 +27542,33 @@ static void Setup(UIWindow *w) {
 %end
 
 %hook UIView
+- (void)setHidden:(BOOL)hidden {
+    if (OnMain() && !gAACElementApplying) {
+        NSDictionary *rule=objc_getAssociatedObject(self,kAACElementActive);
+        NSNumber *forced=rule[@"values"][@"hidden"];
+        if (forced && self.window) {
+            NSMutableDictionary *o=objc_getAssociatedObject(self,kAACElementOriginal);
+            if (o) o[@"hidden"]=@(hidden);
+            %orig(forced.boolValue); return;
+        }
+    }
+    %orig;
+}
+- (void)setAlpha:(CGFloat)alpha {
+    if (OnMain() && !gAACElementApplying) {
+        NSDictionary *rule=objc_getAssociatedObject(self,kAACElementActive);
+        NSNumber *forced=rule[@"values"][@"alpha"];
+        if (forced && self.window) {
+            NSMutableDictionary *o=objc_getAssociatedObject(self,kAACElementOriginal);
+            if (o) o[@"alpha"]=@(alpha);
+            %orig(forced.doubleValue); return;
+        }
+    }
+    %orig;
+}
 - (void)didMoveToWindow {
     %orig;
+    if (OnMain()) { if (!self.window && objc_getAssociatedObject(self,kAACElementActive)) AACElementRestore(self); else AACElementSchedule(self.window); }
     if (gBgOn && OnMain() && AACBgLargeSurface(self) &&
         (AACBgClearableColor(AACBgSurfaceColor(self), self) ||
          [self isKindOfClass:UIScrollView.class])) AACBgScheduleWindow(self.window);
@@ -27268,6 +27600,7 @@ static void Setup(UIWindow *w) {
 - (void)setBackgroundColor:(UIColor *)c {
     // Không làm mất bản sao màu gốc khi chính bộ xử lý nền đặt clearColor.
     if (gBgClearing && OnMain()) { %orig; return; }
+    if (OnMain() && AACElementCustomBackground(self)) { %orig(AACElementColor(((NSDictionary *)objc_getAssociatedObject(self,kAACElementActive))[@"values"])); return; }
     if (gBgOn && OnMain() && objc_getAssociatedObject(self, kBgManualMode)) {
         if (AACBgManualAllowed(self) && (!c || CGColorGetAlpha(c.CGColor) < 0.01 ||
             AACBgPageColor(c, self.traitCollection) || AACBgTextPatchColor(c, self))) {
@@ -27316,9 +27649,10 @@ static void Setup(UIWindow *w) {
 %end
 
 %hook UIViewController
-- (void)viewDidLayoutSubviews { %orig; if (gBgOn) AACBgSweepVC(self); }
+- (void)viewDidLayoutSubviews { %orig; AACElementSchedule(self.viewIfLoaded.window); if (gBgOn) AACBgSweepVC(self); }
 - (void)viewDidAppear:(BOOL)a {
     %orig;
+    AACElementSchedule(self.viewIfLoaded.window);
     if (gBgOn) AACBgSweepVC(self);
     if (gHideSB && OnMain() && AACBgWindowCandidate(self.viewIfLoaded.window)) AACScheduleStatusBarRefresh();
 }
@@ -27347,6 +27681,10 @@ static void Setup(UIWindow *w) {
 - (void)setBackgroundColor:(CGColorRef)c {
     // Một số feed gán nền thẳng lên backing layer, không qua UIView.setBackgroundColor.
     if ((gBgClearing || objc_getAssociatedObject(self, kBgOpaqueLayer)) && OnMain()) { %orig; return; }
+    if (OnMain() && [self.delegate isKindOfClass:UIView.class]) {
+        UIView *v=(UIView *)self.delegate;
+        if (v.layer==self && AACElementCustomBackground(v)) { %orig(AACElementColor(((NSDictionary *)objc_getAssociatedObject(v,kAACElementActive))[@"values"]).CGColor); return; }
+    }
     if (gBgOn && OnMain()) {
         id d = self.delegate;
         if ([d isKindOfClass:UIView.class] && ((UIView *)d).layer == self && objc_getAssociatedObject(d, kBgManualMode)) {
@@ -27472,9 +27810,12 @@ static void Setup(UIWindow *w) {
         if ([owner isKindOfClass:UIView.class] && ((UIView *)owner).layer == self) {
             UIView *v = (UIView *)owner;
             CALayer *backing = objc_getAssociatedObject(v, kBgOpaqueBacking);
-            if (backing && v.window && !CGRectEqualToRect(backing.frame, v.bounds)) {
+            if (backing && v.window && (!CGRectEqualToRect(backing.frame, v.bounds) ||
+                backing.superlayer != self || self.sublayers.firstObject != backing)) {
                 [CATransaction begin]; [CATransaction setDisableActions:YES];
                 AACBgSetBackingGeometry(v, backing);
+                if (backing.superlayer != self || self.sublayers.firstObject != backing)
+                    [self insertSublayer:backing atIndex:0];
                 [CATransaction commit];
             } else if (!backing && AACBgPageColor(AACBgSurfaceColor(v), v.traitCollection) && AACBgOpaqueEligible(v)) {
                 AACBgScheduleWindow(v.window);
@@ -28874,6 +29215,27 @@ static void new_winSend(id self, SEL _cmd, UIEvent *event) {
         }
     } @catch (__unused id x) {}
     if (orig_winSend) orig_winSend(self, _cmd, event);
+    // A horizontal drawer transition may change only transforms, not view layout.
+    // Recheck once after the gesture ends, using the existing coalesced background sweep.
+    if (gBgOn && OnMain() && event.type == UIEventTypeTouches && AACBgWindowCandidate((UIWindow *)self)) {
+        BOOL horizontal = NO;
+        for (UITouch *t in event.allTouches) {
+            if (t.phase != UITouchPhaseEnded && t.phase != UITouchPhaseCancelled) continue;
+            for (UIGestureRecognizer *gr in t.gestureRecognizers) {
+                if (![gr isKindOfClass:UIPanGestureRecognizer.class]) continue;
+                CGPoint delta = [(UIPanGestureRecognizer *)gr translationInView:(UIWindow *)self];
+                if ([gr isKindOfClass:UIScreenEdgePanGestureRecognizer.class] ||
+                    (fabs(delta.x) >= 30 && fabs(delta.x) > fabs(delta.y) * 1.3)) { horizontal = YES; break; }
+            }
+            if (horizontal) break;
+        }
+        if (horizontal) {
+            __weak UIWindow *w = (UIWindow *)self;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                AACBgScheduleWindow(w);
+            });
+        }
+    }
 }
 
 static void InstallDockBar(void) {
