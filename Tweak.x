@@ -23716,6 +23716,8 @@ static NSArray<UIColor *> *gBgColors;
 static const void *kBgOrig = &kBgOrig;        // nền gốc của view đã làm trong suốt
 static const void *kBgMesh = &kBgMesh;        // lưới màu gắn vào cửa sổ
 static NSHashTable *gBgCleared;
+static NSHashTable *gBgClearedLayers;
+static const void *kBgLayerOrig = &kBgLayerOrig;
 #define AACBG_MAXC 8
 
 typedef struct { const char *name; uint32_t c[5]; int n; } AACBgPreset;
@@ -24110,7 +24112,7 @@ static BOOL AACBgPageColor(UIColor *c, UITraitCollection *tc) {
 static UIColor *AACBgSurfaceColor(UIView *v) {
     UIColor *c = v.backgroundColor;
     CGColorRef cg = v.layer.backgroundColor;
-    if (cg && CGColorGetAlpha(cg) >= 0.9) {
+    if (cg && CGColorGetAlpha(cg) >= 0.15) {
         UIColor *layerColor = [UIColor colorWithCGColor:cg];
         if (!AACBgPageColor(layerColor, v.traitCollection) || !AACBgPageColor(c, v.traitCollection)) return layerColor;
     }
@@ -24183,14 +24185,49 @@ static BOOL AACBgSmallPatch(UIView *v, CGSize win) {
     return YES;
 }
 
+// Dải phân cách sáng và wrapper nền phẳng hẹp hơn chiều rộng màn hình.
+static BOOL AACBgBand(CGSize sz, CGSize win) {
+    return win.width > 0 && sz.width >= win.width * 0.55 && sz.height >= 0.25 && sz.height <= 7;
+}
+static BOOL AACBgBandColor(UIColor *c, UITraitCollection *tc) {
+    CGFloat r, g, b, a;
+    if (!AACBgRGB(c, tc, &r, &g, &b, &a) || a < 0.15) return NO;
+    CGFloat mx = MAX(r, MAX(g, b)), mn = MIN(r, MIN(g, b));
+    // Không bỏ vạch chọn tab đen, màu nhấn hay đường viền của điều khiển.
+    return tc.userInterfaceStyle != UIUserInterfaceStyleDark && mn >= 0.70 && mx - mn <= 0.12;
+}
+static BOOL AACBgFlatContext(UIView *v, CGSize win) {
+    for (UIView *p = v; p && p != v.window; p = p.superview) {
+        if (AACBgProtectedSurface(p)) return NO;
+        if (p.layer.mask || p.layer.contents ||
+            (p.layer.cornerRadius > 1 && p.bounds.size.width < win.width * 0.93) ||
+            (p.layer.borderWidth > 0 && p.bounds.size.width < win.width * 0.93)) return NO;
+    }
+    return YES;
+}
+static BOOL AACBgExtraSurface(UIView *v, CGSize win) {
+    if (!v || win.width <= 0) return NO;
+    CGSize sz = v.bounds.size;
+    if (AACBgBand(sz, win)) return AACBgFlatContext(v, win);
+    if (v.layer.cornerRadius > 1 || v.layer.borderWidth > 0 || sz.height < 8) return NO;
+    // Kiểm tra kích thước trước khi duyệt chuỗi cha để giảm chi phí mỗi setter.
+    BOOL candidate = sz.width >= win.width * 0.65 ||
+        (!v.subviews.count && sz.width >= 30 && sz.height <= 64);
+    return candidate && AACBgFlatContext(v, win);
+}
 static BOOL AACBgEligibleSurface(UIView *v, CGSize win) {
-    return AACBgWideSurface(v, win) || AACBgSmallPatch(v, win);
+    return AACBgWideSurface(v, win) || AACBgSmallPatch(v, win) || AACBgExtraSurface(v, win);
+}
+static BOOL AACBgClearableColor(UIColor *c, UIView *v) {
+    return AACBgPageColor(c, v.traitCollection) ||
+        (v.window && AACBgBand(v.bounds.size, v.window.bounds.size) &&
+         AACBgBandColor(c, v.traitCollection));
 }
 
 static BOOL gBgClearing;
 static void AACBgClearView(UIView *v) {
     UIColor *orig = AACBgSurfaceColor(v);
-    if (!AACBgPageColor(orig, v.traitCollection)) return;
+    if (!AACBgClearableColor(orig, v)) return;
     // UIKit hoặc layer của app có thể đặt lại nền sau khi view đã được xử lý.
     objc_setAssociatedObject(v, kBgOrig, orig, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     if (!gBgCleared) gBgCleared = [NSHashTable weakObjectsHashTable];
@@ -24199,7 +24236,7 @@ static void AACBgClearView(UIView *v) {
     gBgClearing = YES;
     @try {
         v.backgroundColor = UIColor.clearColor;
-        if (v.layer.backgroundColor && CGColorGetAlpha(v.layer.backgroundColor) >= 0.9)
+        if (v.layer.backgroundColor && AACBgClearableColor([UIColor colorWithCGColor:v.layer.backgroundColor], v))
             v.layer.backgroundColor = NULL;
     }
     @finally { gBgClearing = prior; }
@@ -24254,15 +24291,17 @@ static BOOL AACBgSamePageColor(UIColor *c, UIView *v, UIColor *page) {
 // nhưng chỉ bỏ nền của bề mặt đủ điều kiện. Không thay nội dung tự vẽ.
 static void AACBgFlatTree(UIView *v, CGSize win, UIColor *page, int depth, int *budget) {
     if (!v || depth > 18 || (*budget)-- <= 0 || v.hidden || v.alpha < 0.01) return;
-    BOOL patch = AACBgSmallPatch(v, win), wide = AACBgWideSurface(v, win);
+    BOOL patch = AACBgSmallPatch(v, win), wide = AACBgWideSurface(v, win) || AACBgExtraSurface(v, win);
     if (!patch && !wide && (AACBgProtectedSurface(v) || v.layer.cornerRadius > 1.0 ||
         v.layer.mask || v.layer.contents || v.layer.borderWidth > 0)) {
         AACBgRestoreFlatSurface(v);
         return;
     }
     UIColor *base = AACBgOrigOf(v) ?: AACBgSurfaceColor(v);
-    BOOL safe = (patch || wide) && AACBgSamePageColor(base, v, page);
-    if (safe && AACBgSamePageColor(AACBgSurfaceColor(v), v, page)) {
+    BOOL extra = AACBgExtraSurface(v, win);
+    BOOL safe = (patch || wide) && (AACBgSamePageColor(base, v, page) || (extra && AACBgClearableColor(base, v)));
+    UIColor *current = AACBgSurfaceColor(v);
+    if (safe && (AACBgSamePageColor(current, v, page) || (extra && AACBgClearableColor(current, v)))) {
         AACBgClearView(v);
         objc_setAssociatedObject(v, kBgFlatSurface, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     } else if (!safe) AACBgRestoreFlatSurface(v);
@@ -24392,14 +24431,14 @@ static void AACBgSweep(UIView *v, CGSize win, int depth, int *budget) {
         AACBgCell(v);
         return;
     }
-    BOOL wide = AACBgWideSurface(v, win);
+    BOOL wide = AACBgWideSurface(v, win) || AACBgExtraSurface(v, win);
     if (!wide && (v.layer.cornerRadius > 1.0 || v.layer.mask)) {
         AACBgRestoreFlatSurface(v);
         if (v.bounds.size.width < win.width * 0.95 || v.bounds.size.height < win.height * 0.65) return;
     }
     NSString *cn = NSStringFromClass(v.class);
     if (![cn containsString:@"Transition"] && wide) {
-        if (AACBgPageColor(AACBgSurfaceColor(v), v.traitCollection)) {
+        if (AACBgClearableColor(AACBgSurfaceColor(v), v)) {
             AACBgClearView(v);
             objc_setAssociatedObject(v, kBgFlatSurface, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
@@ -24413,6 +24452,66 @@ static void AACBgSweep(UIView *v, CGSize win, int depth, int *budget) {
         }
         AACBgSweep(sub, win, depth + 1, budget);
     }
+}
+
+static BOOL AACBgLayerEligible(CALayer *l, UIView *owner, CGSize win) {
+    if (!l || !owner || l == owner.layer || l.hidden || l.opacity < 0.01 || l.contents ||
+        l.mask || l.cornerRadius > 1 || l.borderWidth > 0 || [l.delegate isKindOfClass:UIView.class] ||
+        [l isKindOfClass:CAShapeLayer.class] || [l isKindOfClass:CAGradientLayer.class] ||
+        [l isKindOfClass:CATextLayer.class] || !AACBgFlatContext(owner, win)) return NO;
+    NSString *name = NSStringFromClass(l.class).lowercaseString;
+    if ([name containsString:@"video"] || [name containsString:@"player"] ||
+        [name containsString:@"image"] || [name containsString:@"backdrop"] ||
+        [name containsString:@"metal"] || [name containsString:@"render"]) return NO;
+    CGSize sz = l.bounds.size;
+    return AACBgBand(sz, win) || (sz.width >= win.width * 0.65 && sz.height >= 8) ||
+        (!l.sublayers.count && sz.width >= 30 && sz.height >= 8 && sz.height <= 64);
+}
+static BOOL AACBgLayerColor(CALayer *l, UIColor *c, UIView *owner, CGSize win) {
+    return AACBgPageColor(c, owner.traitCollection) ||
+        (AACBgBand(l.bounds.size, win) && AACBgBandColor(c, owner.traitCollection));
+}
+static UIView *AACBgLayerOwner(CALayer *l) {
+    for (CALayer *p = l; p; p = p.superlayer) {
+        id delegate = p.delegate;
+        if ([delegate isKindOfClass:UIView.class] && ((UIView *)delegate).layer == p) return delegate;
+    }
+    return nil;
+}
+static void AACBgRestoreLayer(CALayer *l) {
+    UIColor *original = objc_getAssociatedObject(l, kBgLayerOrig);
+    if (!original) return;
+    objc_setAssociatedObject(l, kBgLayerOrig, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [gBgClearedLayers removeObject:l];
+    if (!l.backgroundColor || CGColorGetAlpha(l.backgroundColor) < 0.01) {
+        BOOL prior = gBgClearing; gBgClearing = YES;
+        @try { l.backgroundColor = original.CGColor; }
+        @finally { gBgClearing = prior; }
+    }
+}
+static void AACBgLayerTree(CALayer *l, UIView *owner, CGSize win, int depth, int *budget) {
+    if (!l || depth > 40 || (*budget)-- <= 0 || l.hidden || l.opacity < 0.01) return;
+    id delegate = l.delegate;
+    if ([delegate isKindOfClass:UIView.class] && ((UIView *)delegate).layer == l) owner = delegate;
+    if (!owner || !AACBgFlatContext(owner, win)) return;
+    if (l != owner.layer) {
+        if (!AACBgLayerEligible(l, owner, win)) {
+            AACBgRestoreLayer(l);
+            if (l.contents || l.mask || l.cornerRadius > 1 || [l isKindOfClass:CAGradientLayer.class] ||
+                [l isKindOfClass:CAShapeLayer.class] || [l isKindOfClass:CATextLayer.class]) return;
+        } else if (l.backgroundColor) {
+            UIColor *c = [UIColor colorWithCGColor:l.backgroundColor];
+            if (AACBgLayerColor(l, c, owner, win)) {
+                objc_setAssociatedObject(l, kBgLayerOrig, c, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                if (!gBgClearedLayers) gBgClearedLayers = [NSHashTable weakObjectsHashTable];
+                [gBgClearedLayers addObject:l];
+                BOOL prior = gBgClearing; gBgClearing = YES;
+                @try { l.backgroundColor = NULL; }
+                @finally { gBgClearing = prior; }
+            }
+        }
+    }
+    for (CALayer *sub in l.sublayers) AACBgLayerTree(sub, owner, win, depth + 1, budget);
 }
 
 static void AACBgEnsure(UIWindow *w) {
@@ -24461,6 +24560,15 @@ static void AACBgSweepWindow(UIWindow *w) {
     }
     AACBgSweep(root, w.bounds.size, 0, &budget);
     AACBgEnsure(w);
+    if (objc_getAssociatedObject(w, kBgMesh)) {
+        for (CALayer *l in gBgClearedLayers.allObjects) {
+            UIView *owner = AACBgLayerOwner(l);
+            if (!owner.window || (owner.window == w && !AACBgLayerEligible(l, owner, w.bounds.size)))
+                AACBgRestoreLayer(l);
+        }
+        int layerBudget = 2600;
+        AACBgLayerTree(root.layer, root, w.bounds.size, 0, &layerBudget);
+    }
 }
 
 static void AACBgScheduleWindow(UIWindow *w) {
@@ -24498,6 +24606,12 @@ static NSArray<UIWindow *> *AACAllWindows(void) {
 
 static void AACBgApplyAll(void) {
     if (!gBgLoaded) AACBgLoad();
+    // Trả cả nền của layer độc lập khi tắt hoặc chuyển cửa sổ.
+    for (CALayer *l in gBgClearedLayers.allObjects) {
+        UIView *owner = AACBgLayerOwner(l);
+        if (gBgOn && owner && !AACBgSkipWindow(owner.window) && AACBgLayerEligible(l, owner, owner.window.bounds.size)) continue;
+        AACBgRestoreLayer(l);
+    }
     // Trả lại nền gốc khi tắt hoặc khi cửa sổ không còn là nội dung chính.
     for (UIView *v in gBgCleared.allObjects) {
         if (gBgOn && !AACBgSkipWindow(v.window)) continue;
@@ -26518,7 +26632,7 @@ static void Setup(UIWindow *w) {
 - (void)didMoveToWindow {
     %orig;
     if (gBgOn && OnMain() && AACBgLargeSurface(self) &&
-        (AACBgPageColor(AACBgSurfaceColor(self), self.traitCollection) ||
+        (AACBgClearableColor(AACBgSurfaceColor(self), self) ||
          [self isKindOfClass:UIScrollView.class])) AACBgScheduleWindow(self.window);
 }
 - (UIColor *)tintColor {
@@ -26551,7 +26665,7 @@ static void Setup(UIWindow *w) {
     // Chỉ giữ trong suốt nếu app vẫn dùng màu nền trang trung tính.
     // Nếu app chuyển sang nền riêng, trả quyền hiển thị về cho app ngay.
     if (gBgOn && OnMain() && objc_getAssociatedObject(self, kBgOrig)) {
-        if (AACBgPageColor(c, self.traitCollection) && !AACBgSkipWindow(self.window) &&
+        if (AACBgClearableColor(c, self) && !AACBgSkipWindow(self.window) &&
             AACBgEligibleSurface(self, self.window.bounds.size)) {
             objc_setAssociatedObject(self, kBgOrig, c, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             %orig(UIColor.clearColor);
@@ -26561,7 +26675,7 @@ static void Setup(UIWindow *w) {
         objc_setAssociatedObject(self, kBgFlatSurface, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         [gBgCleared removeObject:self];
     }
-    if (gBgOn && OnMain() && c && AACBgLargeSurface(self) && AACBgPageColor(c, self.traitCollection))
+    if (gBgOn && OnMain() && c && AACBgLargeSurface(self) && AACBgClearableColor(c, self))
         AACBgScheduleWindow(self.window);
     if (gDepth > AAC_MAXDEPTH) { %orig; return; }
     AAC_DEPTH_SCOPE;
@@ -26585,6 +26699,17 @@ static void Setup(UIWindow *w) {
 }
 %end
 
+%hook UITabBarController
+- (void)setSelectedIndex:(NSUInteger)index {
+    %orig;
+    if (gBgOn) AACBgSweepVC(self);
+}
+- (void)setSelectedViewController:(UIViewController *)vc {
+    %orig;
+    if (gBgOn) AACBgSweepVC(self);
+}
+%end
+
 %hook UITableViewCell
 - (void)layoutSubviews { %orig; if (gBgOn) AACBgCell(self); }
 %end
@@ -26596,12 +26721,24 @@ static void Setup(UIWindow *w) {
 %hook CALayer
 - (void)setBackgroundColor:(CGColorRef)c {
     // Một số feed gán nền thẳng lên backing layer, không qua UIView.setBackgroundColor.
-    if (gBgOn && !gBgClearing && c && OnMain() && CGColorGetAlpha(c) >= 0.9) {
+    if (gBgClearing && OnMain()) { %orig; return; }
+    if (gBgOn && OnMain() && objc_getAssociatedObject(self, kBgLayerOrig)) {
+        UIView *view = AACBgLayerOwner(self);
+        UIColor *color = c ? [UIColor colorWithCGColor:c] : nil;
+        if (view && !AACBgSkipWindow(view.window) && AACBgLayerEligible(self, view, view.window.bounds.size) &&
+            AACBgLayerColor(self, color, view, view.window.bounds.size)) {
+            objc_setAssociatedObject(self, kBgLayerOrig, color, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            %orig(NULL); return;
+        }
+        objc_setAssociatedObject(self, kBgLayerOrig, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [gBgClearedLayers removeObject:self];
+    }
+    if (gBgOn && c && OnMain() && CGColorGetAlpha(c) >= 0.15) {
         id owner = self.delegate;
         if ([owner isKindOfClass:UIView.class] && ((UIView *)owner).layer == self) {
             UIView *view = (UIView *)owner;
             UIColor *color = [UIColor colorWithCGColor:c];
-            if (AACBgPageColor(color, view.traitCollection) && AACBgLargeSurface(view)) {
+            if (AACBgClearableColor(color, view) && AACBgLargeSurface(view)) {
                 if (AACBgOrigOf(view) && !AACBgSkipWindow(view.window)) {
                     objc_setAssociatedObject(view, kBgOrig, color, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
                     %orig(UIColor.clearColor.CGColor);
@@ -26609,6 +26746,12 @@ static void Setup(UIWindow *w) {
                 }
                 AACBgScheduleWindow(view.window);
             }
+        } else if (self.superlayer && !self.contents && self.bounds.size.width >= 30) {
+            UIView *view = AACBgLayerOwner(self);
+            if (view.window && !AACBgSkipWindow(view.window) &&
+                AACBgLayerEligible(self, view, view.window.bounds.size) &&
+                AACBgLayerColor(self, [UIColor colorWithCGColor:c], view, view.window.bounds.size))
+                AACBgScheduleWindow(view.window);
         }
     }
     if (gDepth > AAC_MAXDEPTH) { %orig; return; }
