@@ -25286,6 +25286,10 @@ static NSString *AACBgInspectColor(UIColor *c, UITraitCollection *tc) {
 @property(nonatomic,strong) NSMutableDictionary<NSString *,NSNumber *> *initial;
 @property(nonatomic,strong) NSMutableArray<UILabel *> *readouts;
 @property(nonatomic,strong) NSMutableArray<UISlider *> *sliders;
+@property(nonatomic,strong) NSMutableArray<UITextField *> *fields;
+@property(nonatomic,strong) UITextField *hexField;
+@property(nonatomic,strong) UILabel *summaryLabel;
+@property(nonatomic,strong) UILabel *hexLabel;
 @property(nonatomic,assign) BOOL editing;
 @end
 @implementation AACBgInspector
@@ -25323,10 +25327,10 @@ static NSString *AACBgInspectColor(UIColor *c, UITraitCollection *tc) {
                        [self aacButton:@"Trong suốt" action:@selector(aacClear)],
                        [self aacButton:@"Hoàn tác" action:@selector(aacUndo)],
                        [self aacButton:@"Tìm nền" action:@selector(aacFindBackground)],
-                       [self aacButton:@"Chỉnh realtime" action:@selector(aacEdit)],
+                       [self aacButton:@"Thông số" action:@selector(aacEdit)],
                        [self aacButton:@"Chặn / bỏ chặn" action:@selector(aacBlock)],
                        [self aacButton:@"Lưu chỉnh sửa" action:@selector(aacSaveEdit)],
-                       [self aacButton:@"Xong / hủy thử" action:@selector(aacEndEdit)]];
+                       [self aacButton:@"Hủy sửa" action:@selector(aacEndEdit)]];
         for (UIButton *b in self.buttons) [self.panel addSubview:b];
         UITapGestureRecognizer *tap=[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(aacTap:)];
         tap.cancelsTouchesInView=NO; [self addGestureRecognizer:tap];
@@ -25336,37 +25340,47 @@ static NSString *AACBgInspectColor(UIColor *c, UITraitCollection *tc) {
 - (void)layoutSubviews {
     [super layoutSubviews];
     CGFloat w=self.bounds.size.width, h=self.bounds.size.height;
-    CGFloat ph=self.editing ? MIN(370,MAX(220,h*0.48)) : MIN(265,MAX(190,h*0.37)), pw=MAX(1,w-20);
-    // Keep the inspector opposite the selected area, leaving the target visible.
+    CGFloat room=MAX(120,h-self.safeAreaInsets.top-self.safeAreaInsets.bottom-16);
+    CGFloat ph=MIN(room,self.editing ? MIN(450,MAX(250,h*0.49)) : MIN(265,MAX(190,h*0.37))), pw=MAX(1,w-20);
     BOOL valid=self.picked && self.picked.window==self.window;
     CGRect r=valid ? [self.picked convertRect:self.picked.bounds toView:self] : CGRectZero;
     BOOL top=self.panelSide==1 || (self.panelSide==0 && valid && CGRectGetMidY(r)>h/2);
     CGFloat y=top ? self.safeAreaInsets.top+8 : h-self.safeAreaInsets.bottom-ph-8;
     self.panel.frame=CGRectMake(10,MAX(self.safeAreaInsets.top,y),pw,ph);
     self.hint.frame=CGRectMake(6,4,pw-12,20);
-    self.info.hidden=self.editing;
-    self.info.frame=CGRectMake(6,24,pw-12,MAX(20,ph-126));
-    self.editor.hidden=!self.editing;
-    self.editor.frame=CGRectMake(6,24,pw-12,MAX(20,ph-106));
-    self.editor.contentSize=CGSizeMake(pw-12,self.sliders.count*49+4);
-    for (NSUInteger i=0;i<self.sliders.count;i++) {
-        self.readouts[i].frame=CGRectMake(6,i*49,pw-24,19);
-        self.sliders[i].frame=CGRectMake(6,i*49+19,pw-24,30);
+    CGFloat body=MAX(20,ph-132);
+    if (self.editing) {
+        CGFloat cw=MAX(1,pw-12);
+        self.editor.frame=CGRectMake(6,24,cw,body);
+        self.summaryLabel.frame=CGRectMake(6,2,cw-12,38);
+        self.hexLabel.frame=CGRectMake(6,44,cw-120,30);
+        self.hexField.frame=CGRectMake(cw-110,44,104,30);
+        CGFloat pos=80;
+        for (NSUInteger i=0;i<self.sliders.count;i++) {
+            self.readouts[i].frame=CGRectMake(6,pos,cw-100,22);
+            self.fields[i].frame=CGRectMake(cw-88,pos,82,26);
+            self.sliders[i].frame=CGRectMake(6,pos+26,cw-12,29);
+            pos+=57;
+        }
+        CGSize fit=[self.info sizeThatFits:CGSizeMake(cw,CGFLOAT_MAX)];
+        self.info.frame=CGRectMake(0,pos+4,cw,MAX(100,ceil(fit.height)));
+        self.editor.contentSize=CGSizeMake(cw,CGRectGetMaxY(self.info.frame)+6);
+    } else {
+        self.info.frame=CGRectMake(6,24,pw-12,body);
     }
     for (NSUInteger i=0;i<self.buttons.count;i++) {
-        BOOL visible=self.editing ? (i==2 || i==3 || i==10 || i==11) : i<10;
+        BOOL visible=i<10 || self.editing;
         self.buttons[i].hidden=!visible;
         if (!visible) continue;
-        NSUInteger slot=self.editing ? (i==2?0:i==3?1:i==10?2:3) : i;
         CGFloat bw=(pw-30)/4;
-        self.buttons[i].frame=CGRectMake(6+(slot%4)*(bw+6),ph-(self.editing?70:102)+(slot/4)*34,bw,30);
+        self.buttons[i].frame=CGRectMake(6+(i%4)*(bw+6),ph-102+(i/4)*34,bw,30);
         if (!self.editing && i>=8) self.buttons[i].frame=CGRectMake(6+(i-8)*(pw/2),ph-34,pw/2-12,30);
     }
     self.outline.frame=r;
 }
 - (void)aacShow:(UIView *)v {
     if (!v || v==self.window || !v.window) return;
-    if (self.editing && self.picked!=v) [self aacEndEdit];
+    if (self.editing && self.picked!=v) [self aacDiscardDraft];
     self.picked=v; self.outline.hidden=NO;
     NSMutableString *report=[NSMutableString stringWithFormat:@"Bundle: %@\nView: %@\nLayer: %@\nFrame: %@\nBounds: %@\nBackground: %@\nLayer background: %@\nOriginal: %@\nView alpha: %.2f | layer opacity: %.2f | opaque: %d\nCorner: %.1f | mask: %d | contents: %d | Accent backing: %d\nParents:\n",
         NSBundle.mainBundle.bundleIdentifier ?: @"?",NSStringFromClass(v.class),NSStringFromClass(v.layer.class),
@@ -25393,10 +25407,13 @@ static NSString *AACBgInspectColor(UIColor *c, UITraitCollection *tc) {
     }
     NSDictionary *saved=AACElementRuleFor(v);
     if (saved) [report appendFormat:@"\nSaved rule: %@ · %@\n",[saved[@"enabled"] boolValue]?@"ON":@"OFF",saved[@"values"]];
-    self.info.text=report; self.hint.text=@"Đã chọn · có thể chọn lớp cha"; [self setNeedsLayout];
+    self.info.text=report;
+    if (!self.editing && AACElementAllowed(v)) [self aacEdit];
+    self.hint.text=self.editing ? @"Chỉnh trực tiếp · Lưu để áp dụng lại" : @"Lớp được bảo vệ · chọn phần tử khác";
+    [self setNeedsLayout];
 }
 - (void)aacTap:(UITapGestureRecognizer *)tap {
-    CGPoint p=[tap locationInView:self]; if(CGRectContainsPoint(self.panel.frame,p) || self.editing) return;
+    CGPoint p=[tap locationInView:self]; if(CGRectContainsPoint(self.panel.frame,p)) return;
     UIWindow *w=self.window; if(!w) return; int budget=3000;
     UIView *v=AACBgInspectHit(w,[self convertPoint:p toView:w],self,0,&budget);
     self.hitLayer=nil;
@@ -25420,54 +25437,137 @@ static NSString *AACBgInspectColor(UIColor *c, UITraitCollection *tc) {
     self.hint.text=@"Không thấy nền UIView · sao chép thông tin layer";
 }
 - (void)aacMove { self.panelSide=CGRectGetMidY(self.panel.frame)>self.bounds.size.height/2?1:2; [self setNeedsLayout]; }
-- (void)aacCopy { if(self.info.text.length) { UIPasteboard.generalPasteboard.string=self.info.text; self.hint.text=@"Đã sao chép thông tin phần tử"; } }
-- (void)aacFill { UIView *v=self.picked; if(AACBgManualApply(v,1)) { [self aacShow:v]; self.hint.text=@"Đã thử nền đục trên lớp đã chọn"; } else self.hint.text=@"Không thể tô lớp này · thử lớp cha"; }
-- (void)aacClear { UIView *v=self.picked; if(AACBgManualApply(v,2)) { [self aacShow:v]; self.hint.text=@"Đã thử nền trong suốt"; } else self.hint.text=@"Lớp được bảo vệ hoặc chưa bật màu nền"; }
-- (void)aacUndo { UIView *v=self.picked; if(v) { AACBgManualRestore(v); [self aacShow:v]; self.hint.text=@"Đã hoàn tác thử nghiệm"; } }
+- (void)aacCopy { if(self.picked) [self aacShow:self.picked]; if(self.info.text.length) { UIPasteboard.generalPasteboard.string=self.info.text; self.hint.text=@"Đã sao chép thông tin phần tử"; } }
+- (void)aacFill { UIView *v=self.picked; [self aacDiscardDraft]; if(AACBgManualApply(v,1)) { [self aacShow:v]; self.hint.text=@"Đã thử nền đục trên lớp đã chọn"; } else self.hint.text=@"Không thể tô lớp này · thử lớp cha"; }
+- (void)aacClear { UIView *v=self.picked; [self aacDiscardDraft]; if(AACBgManualApply(v,2)) { [self aacShow:v]; self.hint.text=@"Đã thử nền trong suốt"; } else self.hint.text=@"Lớp được bảo vệ hoặc chưa bật màu nền"; }
+- (void)aacUndo { UIView *v=self.picked; [self aacDiscardDraft]; if(v) { AACBgManualRestore(v); [self aacShow:v]; self.hint.text=@"Đã hoàn tác thử nghiệm"; } }
+- (NSArray<NSString *> *)aacKeys { return @[@"alpha",@"bgA",@"r",@"g",@"b",@"corner",@"border"]; }
+- (UITextField *)aacValueField:(BOOL)hex {
+    UITextField *f=[UITextField new]; f.font=[UIFont monospacedSystemFontOfSize:12 weight:UIFontWeightMedium];
+    f.borderStyle=UITextBorderStyleRoundedRect; f.textAlignment=NSTextAlignmentCenter;
+    f.autocorrectionType=UITextAutocorrectionTypeNo; f.spellCheckingType=UITextSpellCheckingTypeNo;
+    f.keyboardType=hex?UIKeyboardTypeASCIICapable:UIKeyboardTypeDecimalPad;
+    UIToolbar *bar=[[UIToolbar alloc] initWithFrame:CGRectMake(0,0,320,44)];
+    bar.items=@[[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemFlexibleSpace target:nil action:nil],
+                [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(aacDismissKeyboard)]];
+    f.inputAccessoryView=bar;
+    [f addTarget:self action:@selector(aacFieldBegan:) forControlEvents:UIControlEventEditingDidBegin];
+    [f addTarget:self action:@selector(aacFieldChanged:) forControlEvents:UIControlEventEditingChanged];
+    [f addTarget:self action:@selector(aacFieldEnded:) forControlEvents:UIControlEventEditingDidEnd];
+    return f;
+}
+- (void)aacDismissKeyboard { [self endEditing:YES]; }
+- (void)aacFieldBegan:(UITextField *)f {
+    self.panelSide=1; [self setNeedsLayout];
+    [self.editor scrollRectToVisible:CGRectInset(f.frame,0,-16) animated:NO];
+}
+- (NSString *)aacHexValue {
+    int rgb[3]={0,0,0};
+    for (NSUInteger i=0;i<3;i++) {
+        NSString *k=@[@"r",@"g",@"b"][i];
+        rgb[i]=(int)lround(MAX(0,MIN(1,[(self.draft[k] ?: self.initial[k]) doubleValue]))*255);
+    }
+    return [NSString stringWithFormat:@"#%02X%02X%02X",rgb[0],rgb[1],rgb[2]];
+}
 - (void)aacEdit {
     UIView *v=self.picked; if (!AACElementAllowed(v)) { self.hint.text=@"Không thể chỉnh lớp này"; return; }
-    self.editing=YES; self.draft=[AACElementRuleFor(v)[@"values"] mutableCopy] ?: [NSMutableDictionary dictionary];
+    if (self.editing) { [self.editor setContentOffset:CGPointZero animated:YES]; return; }
+    self.editing=YES;
+    NSDictionary *saved=AACElementRuleFor(v);
+    self.draft=[saved[@"enabled"] boolValue] ? [saved[@"values"] mutableCopy] : [NSMutableDictionary dictionary];
     CGFloat r=0,g=0,b=0,a=0; AACBgRGB(AACBgSurfaceColor(v),v.traitCollection,&r,&g,&b,&a);
     self.initial=[@{@"alpha":@(v.alpha),@"corner":@(v.layer.cornerRadius),@"border":@(v.layer.borderWidth),@"r":@(r),@"g":@(g),@"b":@(b),@"bgA":@(a)} mutableCopy];
-    self.editor=[UIScrollView new]; [self.panel addSubview:self.editor];
-    self.sliders=[NSMutableArray array]; self.readouts=[NSMutableArray array];
-    NSArray *keys=@[@"alpha",@"bgA",@"r",@"g",@"b",@"corner",@"border"];
-    NSArray *titles=@[@"Opacity phần tử",@"Opacity nền",@"Đỏ",@"Lục",@"Lam",@"Bo góc (pt)",@"Viền (pt)"];
+    self.editor=[UIScrollView new]; self.editor.keyboardDismissMode=UIScrollViewKeyboardDismissModeOnDrag; [self.panel addSubview:self.editor];
+    self.info.scrollEnabled=NO; [self.editor addSubview:self.info];
+    self.summaryLabel=[UILabel new]; self.summaryLabel.numberOfLines=2; self.summaryLabel.font=[UIFont monospacedSystemFontOfSize:11 weight:UIFontWeightMedium];
+    self.summaryLabel.text=[NSString stringWithFormat:@"View: %@\nLayer: %@",NSStringFromClass(v.class),NSStringFromClass(v.layer.class)];
+    [self.editor addSubview:self.summaryLabel];
+    self.hexLabel=[UILabel new]; self.hexLabel.font=[UIFont systemFontOfSize:12 weight:UIFontWeightMedium]; self.hexLabel.text=@"Background (HEX)";
+    [self.editor addSubview:self.hexLabel];
+    self.hexField=[self aacValueField:YES]; self.hexField.tag=100; self.hexField.text=[self aacHexValue]; [self.editor addSubview:self.hexField];
+    self.sliders=[NSMutableArray array]; self.readouts=[NSMutableArray array]; self.fields=[NSMutableArray array];
+    NSArray *keys=[self aacKeys];
+    NSArray *titles=@[@"View alpha / Layer opacity",@"Background alpha",@"Đỏ (R)",@"Lục (G)",@"Lam (B)",@"Corner radius (pt)",@"Border width (pt)"];
     for (NSUInteger i=0;i<keys.count;i++) {
-        UILabel *l=[UILabel new]; l.font=[UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
-        UISlider *sl=[UISlider new]; sl.tag=i; sl.minimumValue=0; sl.maximumValue=i==5?150:i==6?12:1;
+        UILabel *l=[UILabel new]; l.font=[UIFont systemFontOfSize:12 weight:UIFontWeightMedium]; l.text=titles[i];
+        UISlider *sl=[UISlider new]; sl.tag=i; sl.minimumValue=0; sl.maximumValue=i==5?150:i==6?12:1; sl.continuous=YES;
         sl.value=[(self.draft[keys[i]] ?: self.initial[keys[i]]) floatValue];
-        l.text=[NSString stringWithFormat:@"%@ · %.2f",titles[i],sl.value];
+        UITextField *f=[self aacValueField:NO]; f.tag=i; f.text=[NSString stringWithFormat:@"%.2f",sl.value];
         [sl addTarget:self action:@selector(aacEditSlider:) forControlEvents:UIControlEventValueChanged];
-        [self.editor addSubview:l]; [self.editor addSubview:sl]; [self.sliders addObject:sl]; [self.readouts addObject:l];
+        [self.editor addSubview:l]; [self.editor addSubview:sl]; [self.editor addSubview:f];
+        [self.sliders addObject:sl]; [self.readouts addObject:l]; [self.fields addObject:f];
     }
     self.hint.text=@"Chỉnh trực tiếp · Lưu để áp dụng lại"; [self setNeedsLayout];
 }
-- (void)aacEditSlider:(UISlider *)sl {
-    NSArray *keys=@[@"alpha",@"bgA",@"r",@"g",@"b",@"corner",@"border"];
-    NSArray *titles=@[@"Opacity phần tử",@"Opacity nền",@"Đỏ",@"Lục",@"Lam",@"Bo góc (pt)",@"Viền (pt)"];
-    if (sl.tag<0 || sl.tag>=7 || !self.picked) return;
-    NSString *key=keys[sl.tag]; self.draft[key]=@(sl.value);
-    if (sl.tag>=1 && sl.tag<=4) for (NSString *k in @[@"bgA",@"r",@"g",@"b"]) if (!self.draft[k]) self.draft[k]=self.initial[k] ?: @0;
-    self.readouts[sl.tag].text=[NSString stringWithFormat:@"%@ · %.2f",titles[sl.tag],sl.value];
+- (void)aacPreviewDraft {
+    if (!self.editing || !self.picked || !self.draft.count) return;
     NSDictionary *old=AACElementRuleFor(self.picked);
-    AACElementApply(self.picked,@{@"id":old[@"id"] ?: @"preview",@"preview":@YES,@"values":[self.draft copy]});
+    if (AACElementApply(self.picked,@{@"id":old[@"id"] ?: @"preview",@"preview":@YES,@"values":[self.draft copy]}))
+        self.hint.text=@"Đang xem trực tiếp · chưa lưu";
+    else self.hint.text=@"Không thể áp dụng trên lớp này";
 }
-- (void)aacEndEdit {
+- (void)aacSetValue:(CGFloat)value index:(NSUInteger)i {
+    NSArray *keys=[self aacKeys]; if (i>=keys.count || !self.editing) return;
+    self.draft[keys[i]]=@(value);
+    if (i>=1 && i<=4) for (NSString *k in @[@"bgA",@"r",@"g",@"b"]) if (!self.draft[k]) self.draft[k]=self.initial[k] ?: @0;
+}
+- (void)aacEditSlider:(UISlider *)sl {
+    if (!self.editing || sl.tag<0 || sl.tag>=self.fields.count) return;
+    [self aacSetValue:sl.value index:sl.tag];
+    self.fields[sl.tag].text=[NSString stringWithFormat:@"%.2f",sl.value];
+    if (sl.tag>=2 && sl.tag<=4) self.hexField.text=[self aacHexValue];
+    [self aacPreviewDraft];
+}
+- (void)aacFieldChanged:(UITextField *)f {
+    if (!self.editing || !self.picked) return;
+    if (f==self.hexField) {
+        NSString *t=[f.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        if ([t hasPrefix:@"#"]) t=[t substringFromIndex:1];
+        if (t.length!=6 || [t rangeOfCharacterFromSet:[[NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdefABCDEF"] invertedSet]].location!=NSNotFound) return;
+        unsigned int val=0; if (![[NSScanner scannerWithString:t] scanHexInt:&val]) return;
+        for (NSUInteger i=0;i<3;i++) {
+            CGFloat c=((val>>(16-8*i))&255)/255.0; NSUInteger idx=i+2;
+            [self aacSetValue:c index:idx]; self.sliders[idx].value=c; self.fields[idx].text=[NSString stringWithFormat:@"%.2f",c];
+        }
+        [self aacPreviewDraft]; return;
+    }
+    NSInteger i=f.tag; if (i<0 || i>=self.sliders.count) return;
+    NSString *t=[f.text stringByReplacingOccurrencesOfString:@"," withString:@"."];
+    double num=0; NSScanner *scanner=[NSScanner scannerWithString:t];
+    if (![scanner scanDouble:&num] || !scanner.isAtEnd || !isfinite(num)) return;
+    UISlider *sl=self.sliders[i]; num=MAX(sl.minimumValue,MIN(sl.maximumValue,num));
+    sl.value=num; [self aacSetValue:num index:i];
+    if (i>=2 && i<=4) self.hexField.text=[self aacHexValue];
+    [self aacPreviewDraft];
+}
+- (void)aacFieldEnded:(UITextField *)f {
     if (!self.editing) return;
-    UIView *v=self.picked; NSDictionary *old=AACElementRuleFor(v);
+    if (f==self.hexField) f.text=[self aacHexValue];
+    else if (f.tag>=0 && f.tag<self.sliders.count) f.text=[NSString stringWithFormat:@"%.2f",self.sliders[f.tag].value];
+}
+- (void)aacDiscardDraft {
+    if (!self.editing) return;
+    [self endEditing:YES]; UIView *v=self.picked; NSDictionary *old=AACElementRuleFor(v);
     if ([((NSDictionary *)objc_getAssociatedObject(v,kAACElementActive))[@"preview"] boolValue]) AACElementRestore(v);
     if ([old[@"enabled"] boolValue]) AACElementApply(v,old);
-    self.editing=NO; [self.editor removeFromSuperview]; self.editor=nil; self.sliders=nil; self.readouts=nil; self.draft=nil;
-    [self aacShow:v]; [self setNeedsLayout];
+    self.editing=NO; [self.panel addSubview:self.info]; self.info.scrollEnabled=YES;
+    [self.editor removeFromSuperview]; self.editor=nil; self.sliders=nil; self.readouts=nil; self.fields=nil;
+    self.hexField=nil; self.hexLabel=nil; self.summaryLabel=nil; self.draft=nil; self.initial=nil;
+    [self setNeedsLayout];
+}
+- (void)aacEndEdit {
+    UIView *v=self.picked; [self aacDiscardDraft]; [self aacShow:v]; self.hint.text=@"Đã hủy thay đổi chưa lưu";
 }
 - (void)aacSaveEdit {
-    if (!self.editing || !self.draft.count || !AACElementAllowed(self.picked)) return;
+    if (!self.editing || !AACElementAllowed(self.picked)) return;
+    [self endEditing:YES];
+    if (!self.draft.count) { self.hint.text=@"Chưa có thông số thay đổi"; return; }
     if (!AACElementStore(self.picked,self.draft)) { self.hint.text=@"Không lưu được · tối đa 100 quy tắc"; return; }
-    [self aacEndEdit]; self.hint.text=@"Đã lưu quy tắc phần tử";
+    UIView *v=self.picked; [self aacDiscardDraft]; [self aacShow:v]; self.hint.text=@"Đã lưu quy tắc phần tử";
 }
 - (void)aacBlock {
     UIView *v=self.picked; if (!AACElementAllowed(v)) { self.hint.text=@"Không thể chặn lớp này"; return; }
+    [self aacDiscardDraft];
     NSDictionary *old=AACElementRuleFor(v); NSMutableDictionary *values=[old[@"values"] mutableCopy] ?: [NSMutableDictionary dictionary];
     BOOL blocked=[old[@"enabled"] boolValue] && [values[@"hidden"] boolValue];
     if (blocked) [values removeObjectForKey:@"hidden"]; else values[@"hidden"]=@YES;
@@ -25475,7 +25575,7 @@ static NSString *AACBgInspectColor(UIColor *c, UITraitCollection *tc) {
     else if (!AACElementStore(v,values)) { self.hint.text=@"Không lưu được quy tắc"; return; }
     [self aacShow:v]; self.hint.text=blocked?@"Đã bỏ chặn":@"Đã chặn và lưu phần tử";
 }
-- (void)aacClose { [self aacEndEdit]; [self removeFromSuperview]; }
+- (void)aacClose { [self aacDiscardDraft]; [self removeFromSuperview]; }
 @end
 static void AACBgOpenInspector(UIWindow *w) {
     if (!w || !AACBgWindowCandidate(w)) return;
