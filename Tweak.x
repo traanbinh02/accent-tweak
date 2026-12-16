@@ -24138,9 +24138,16 @@ static BOOL AACBgProtectedSurface(UIView *v) {
 static BOOL AACBgWideSurface(UIView *v, CGSize win) {
     if (win.width <= 0 || v.bounds.size.width < win.width * 0.88 ||
         v.bounds.size.height < 12 || v.layer.contents || AACBgProtectedSurface(v)) return NO;
+    CGRect fr = v.window ? [v convertRect:v.bounds toView:v.window] : CGRectMake(0, 0, v.bounds.size.width, v.bounds.size.height);
+    BOOL nearLeft = fr.origin.x <= 16;
+    BOOL nearRight = CGRectGetMaxX(fr) >= win.width - 16;
+    BOOL fullWidth = nearLeft && nearRight;
+    BOOL rootish = (v.window && (v == v.window.rootViewController.view || v.superview == v.window));
+    // Chỉ xử lý những bề mặt thực sự trải ngang màn hình; tránh panel, drawer, sheet và card lớn.
+    if (!fullWidth && !rootish) return NO;
     if (v.layer.cornerRadius <= 1.0 && !v.layer.mask) return YES;
     // Header/tab phẳng sát hai mép hoặc vỏ trang có góc trên bo tròn, không phải card riêng.
-    if (v.bounds.size.width < win.width * 0.97 || v.layer.borderWidth > 0 || v.layer.mask) return NO;
+    if (!fullWidth || v.bounds.size.width < win.width * 0.97 || v.layer.borderWidth > 0 || v.layer.mask) return NO;
     CACornerMask corners = v.layer.maskedCorners;
     CACornerMask top = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
     CACornerMask bottom = kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner;
@@ -24210,9 +24217,10 @@ static BOOL AACBgExtraSurface(UIView *v, CGSize win) {
     CGSize sz = v.bounds.size;
     if (AACBgBand(sz, win)) return AACBgFlatContext(v, win);
     if (v.layer.cornerRadius > 1 || v.layer.borderWidth > 0 || sz.height < 8) return NO;
-    // Kiểm tra kích thước trước khi duyệt chuỗi cha để giảm chi phí mỗi setter.
-    BOOL candidate = sz.width >= win.width * 0.65 ||
-        (!v.subviews.count && sz.width >= 30 && sz.height <= 64);
+    // Bản an toàn: chỉ xử lý wrapper khá rộng hoặc dải phẳng mỏng.
+    // Tránh làm trong suốt card/khối nội dung nhỏ bên trong feed.
+    BOOL candidate = (sz.width >= win.width * 0.85 && sz.height <= 120) ||
+        (!v.subviews.count && sz.width >= win.width * 0.70 && sz.height <= 12);
     return candidate && AACBgFlatContext(v, win);
 }
 static BOOL AACBgEligibleSurface(UIView *v, CGSize win) {
@@ -24287,25 +24295,28 @@ static BOOL AACBgSamePageColor(UIColor *c, UIView *v, UIColor *page) {
     return MAX(fabs(r - pr), MAX(fabs(g - pg), fabs(b - pb))) <= 0.06;
 }
 
-// Các wrapper của feed có thể hẹp hơn cả ô; vẫn duyệt qua wrapper phẳng,
-// nhưng chỉ bỏ nền của bề mặt đủ điều kiện. Không thay nội dung tự vẽ.
+// Các wrapper của feed có thể hẹp hơn cả ô.
+// Bản vá an toàn chỉ xoá nền của: icon/text patch nhỏ, dải phân cách và wrapper phẳng mỏng.
+// Không làm trong suốt card lớn, khối trích dẫn, repost, panel hay container nội dung.
 static void AACBgFlatTree(UIView *v, CGSize win, UIColor *page, int depth, int *budget) {
     if (!v || depth > 18 || (*budget)-- <= 0 || v.hidden || v.alpha < 0.01) return;
-    BOOL patch = AACBgSmallPatch(v, win), wide = AACBgWideSurface(v, win) || AACBgExtraSurface(v, win);
-    if (!patch && !wide && (AACBgProtectedSurface(v) || v.layer.cornerRadius > 1.0 ||
+    BOOL patch = AACBgSmallPatch(v, win);
+    BOOL band = AACBgBand(v.bounds.size, win);
+    BOOL extra = AACBgExtraSurface(v, win);
+    BOOL clearable = patch || band || (extra && v.bounds.size.height <= 16);
+    if (!clearable && (AACBgProtectedSurface(v) || v.layer.cornerRadius > 1.0 ||
         v.layer.mask || v.layer.contents || v.layer.borderWidth > 0)) {
         AACBgRestoreFlatSurface(v);
         return;
     }
     UIColor *base = AACBgOrigOf(v) ?: AACBgSurfaceColor(v);
-    BOOL extra = AACBgExtraSurface(v, win);
-    BOOL safe = (patch || wide) && (AACBgSamePageColor(base, v, page) || (extra && AACBgClearableColor(base, v)));
+    BOOL safe = clearable && (AACBgSamePageColor(base, v, page) || (extra && AACBgClearableColor(base, v)));
     UIColor *current = AACBgSurfaceColor(v);
     if (safe && (AACBgSamePageColor(current, v, page) || (extra && AACBgClearableColor(current, v)))) {
         AACBgClearView(v);
         objc_setAssociatedObject(v, kBgFlatSurface, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     } else if (!safe) AACBgRestoreFlatSurface(v);
-    if (patch) return;
+    if (patch || band || (extra && v.bounds.size.height <= 16)) return;
     for (UIView *sub in v.subviews) AACBgFlatTree(sub, win, page, depth + 1, budget);
 }
 
@@ -24360,9 +24371,16 @@ static void AACBgCell(UIView *cell) {
         }
     }
     if (page && content) {
-        int budget = 280;
-        for (UIView *sub in content.subviews)
-            AACBgFlatTree(sub, cell.window.bounds.size, page, 0, &budget);
+        int budget = 220;
+        for (UIView *sub in content.subviews) {
+            // Chỉ tiếp tục dọn các dải/phần vá phẳng; tránh đục thủng card và khối nội dung của bài viết.
+            if (AACBgBand(sub.bounds.size, cell.window.bounds.size) || AACBgSmallPatch(sub, cell.window.bounds.size) ||
+                (AACBgExtraSurface(sub, cell.window.bounds.size) && sub.bounds.size.height <= 16)) {
+                AACBgFlatTree(sub, cell.window.bounds.size, page, 0, &budget);
+            } else {
+                AACBgRestoreFlatSurface(sub);
+            }
+        }
     }
     // Ô feed phẳng đôi khi dùng UIBackgroundConfiguration thay cho backgroundColor.
     if (@available(iOS 14.0, *)) {
