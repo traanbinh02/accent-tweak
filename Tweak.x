@@ -137,6 +137,8 @@ static BOOL        gInContents;
 static BOOL        gInKbFix;
 static volatile int32_t gPending;
 static BOOL        gSafe;
+static BOOL        gAACSwiftHost; // SwiftUI compatibility: keep native scene lifecycle intact
+static BOOL        gAACStreamFlix;
 static BOOL        gKbBarOn;
 static BOOL        gKbTopOn;
 static BOOL        gClipOn, gCopyLogOn;
@@ -2015,7 +2017,7 @@ static NSDictionary *AACLangEnglish(void) {
         @"Dịch ngôn ngữ app, dylib ngoài": @"Translate app & external dylibs",
         @"Dịch chữ của dylib (tweak) khác sang tiếng Việt, mọi ngôn ngữ: Anh, Trung, Nhật, Hàn…": @"Translate other dylibs (tweaks) into Vietnamese, every language: English, Chinese, Japanese, Korean…",
         @"Dịch chữ của tweak khác được tiêm vào ứng dụng. Chọn dylib cụ thể ở dòng dưới, hoặc để dịch tất cả.": @"Translates text from other tweaks injected into the app. Pick specific dylibs below, or leave it to translate everything.",
-        @"“Dịch ứng dụng” dịch chữ của chính ứng dụng; “Dịch dylib ngoài” dịch chữ của tweak khác. Cả hai dịch mọi ngôn ngữ sang tiếng Việt bằng Google/Yandex/Bing. Không dịch chữ dạng ảnh, SwiftUI/Metal. Tắt cần mở lại ứng dụng.": @"“Translate app” translates the app's own text; “Translate external dylibs” translates other tweaks. Both translate every language into Vietnamese with Google/Yandex/Bing. Text in images and SwiftUI/Metal is not translated. Turning off requires reopening the app.",
+        @"“Dịch ứng dụng” dịch chữ của chính ứng dụng; “Dịch dylib ngoài” dịch chữ của tweak khác. Cả hai dịch mọi ngôn ngữ sang tiếng Việt bằng Google/Yandex/Bing. Hỗ trợ bản địa hoá SwiftUI qua Bundle; chữ SwiftUI tạo trực tiếp, ảnh và Metal có thể không dịch được. Tắt cần mở lại ứng dụng.": @"“Translate app” translates the app's own text; “Translate external dylibs” translates other tweaks. Both translate every language into Vietnamese with Google/Yandex/Bing. Supports SwiftUI bundle localization; directly rendered SwiftUI text, images and Metal may not be translated. Turning off requires reopening the app.",
         @"Trò chơi": @"Game",
         @"Hồng": @"Pink",
         @"Xanh dương": @"Blue",
@@ -3112,7 +3114,8 @@ typedef struct mach_header AACExtMH;
 static BOOL gExtOn;                          // bộ dịch đang chạy (= Dịch dylib ngoài hoặc Dịch ứng dụng)
 static BOOL gExtApp;                         // Dịch ứng dụng: dịch mọi chữ của ứng dụng (ngôn ngữ hiện tại) sang tiếng Việt
 static NSInteger gExtEngine;                 // 0 = Google Translate, 1 = Yandex Translate, 2 = Bing (Microsoft) Translator
-static BOOL gExtPatchSrc;                    // vá thẳng chuỗi hằng CFString (đi cùng công tắc “Dịch dylib ngoài”)
+static BOOL gExtPatchSrc;                    // công tắc dịch dylib ngoài (chỉ qua hook hiển thị)
+static const BOOL kAACExtAllowRawPatch = NO; // Không ghi vào CFString/Mach-O đang được các luồng khác sử dụng.
 static BOOL gExtPatchTrail;
 static NSMutableSet<NSNumber *> *gExtPatched;
 static volatile int32_t gExtPatchPending;
@@ -4113,7 +4116,7 @@ static NSUInteger AACExtPatchImage(const AACExtMH *mh, BOOL lazy) {
 }
 
 static void AACExtPatchAll(void) {
-    if (!gExtOn || !gExtPatchSrc || !gExtPatched) return;
+    if (!kAACExtAllowRawPatch || !gExtOn || !gExtPatchSrc || !gExtPatched) return;
     if (!NSThread.isMainThread) {
         dispatch_async(dispatch_get_main_queue(), ^{ AACExtPatchAll(); });
         return;
@@ -4164,7 +4167,7 @@ static void AACExtPatchAllSoon(void) {
 }
 
 static void AACExtImageAdded(const struct mach_header *mh, intptr_t slide) {
-    if (!gExtOn || !gExtPatchSrc) return;
+    if (!kAACExtAllowRawPatch || !gExtOn || !gExtPatchSrc) return;
     if (!__sync_bool_compare_and_swap(&gExtPatchPending, 0, 1)) return;
     dispatch_async(dispatch_get_main_queue(), ^{
         gExtPatchPending = 0;
@@ -4291,12 +4294,17 @@ static NSString *AACExtResolve(NSString *s) {
     }
 }
 
-static NSString *AACExtStreamFlixSeed(NSString *t) {
-    if (![NSBundle.mainBundle.executablePath.lastPathComponent isEqualToString:@"StreamFlix"]) return nil;
+static NSDictionary<NSString *, NSString *> *AACExtStreamFlixSeedMap(void) {
+    if (!gAACStreamFlix) return nil;
     static NSDictionary *map; static dispatch_once_t once;
     dispatch_once(&once, ^{
         // Exact UI phrases observed in the supplied executable, not API fields or IDs.
-        map = @{@"Live": @"Trực tiếp", @"Clips": @"Clip", @"Episodes": @"Tập phim",
+        map = @{@"Home": @"Trang chủ", @"Series": @"Phim bộ", @"Films": @"Phim lẻ",
+            @"New & Hot": @"Mới và thịnh hành", @"Genres": @"Thể loại",
+            @"Downloads": @"Nội dung tải xuống", @"Search": @"Tìm kiếm", @"My List": @"Danh sách của tôi",
+            @"Notifications": @"Thông báo", @"Profile": @"Hồ sơ", @"Profiles": @"Hồ sơ",
+            @"Recently Added": @"Mới thêm gần đây", @"Trending": @"Thịnh hành", @"More Like This": @"Nội dung tương tự",
+            @"Live": @"Trực tiếp", @"Clips": @"Clip", @"Episodes": @"Tập phim",
             @"Continue Watching": @"Tiếp tục xem", @"Recently Watched": @"Đã xem gần đây",
             @"Popular Channels": @"Kênh phổ biến", @"Everyone's Watching": @"Mọi người đang xem",
             @"Popular with Kids": @"Phổ biến với trẻ em", @"Download and watch offline": @"Tải xuống và xem ngoại tuyến",
@@ -4312,12 +4320,30 @@ static NSString *AACExtStreamFlixSeed(NSString *t) {
             @"Start a Watch Party": @"Bắt đầu xem cùng nhau", @"Join a Watch Party": @"Tham gia xem cùng nhau",
             @"Sign out of StreamFlix?": @"Đăng xuất khỏi StreamFlix?", @"Manage account on the web": @"Quản lý tài khoản trên web"};
     });
-    return map[t];
+    return map;
+}
+static NSString *AACExtStreamFlixSeed(NSString *t) {
+    if (!gAACStreamFlix || !t.length) return nil;
+    NSString *exact = AACExtStreamFlixSeedMap()[t];
+    if (exact.length) return exact;
+    NSString *prefix = @"Top picks for ";
+    if ([t hasPrefix:prefix] && t.length > prefix.length && t.length <= 120)
+        return [@"Đề xuất cho " stringByAppendingString:[t substringFromIndex:prefix.length]];
+    return nil;
 }
 
 static NSString *AACExtTr(NSString *s) {
     if (!gExtOn || ![s isKindOfClass:NSString.class] || s.length == 0 || s.length > 600) return s;
-    if (!AACExtScopeEnabled(gExtSourceScope) || !AACExtNeeds(s) || (gExtSourceScope != 1 && AACExtOwnText(s))) return s;
+    if (!AACExtScopeEnabled(gExtSourceScope)) return s;
+    if (gExtSourceScope == 1) {
+        @synchronized (AACExtLock()) {
+            NSString *custom = gExtUser[s] ?: gExtAppKeyVietnamese[s];
+            if (custom.length) return custom;
+        }
+        NSString *seed = AACExtStreamFlixSeed(s);
+        if (seed.length) return seed;
+    }
+    if (!AACExtNeeds(s) || (gExtSourceScope != 1 && AACExtOwnText(s))) return s;
     @try {
         NSString *source = s;
         if (gExtSourceScope == 1) {
@@ -4939,6 +4965,94 @@ static void AACExtHookC(const char *cls, SEL s, IMP n, IMP *o) {
 
 static void AACExtInstallDeepHooks(void);
 
+// CFBundle public C ABI. SwiftUI may bypass the Objective-C NSBundle selector.
+// Only translate the host main bundle, and never rewrite format strings or technical keys.
+static CFStringRef (*gAACCFLocOriginal)(CFBundleRef, CFStringRef, CFStringRef, CFStringRef);
+static CFStringRef (*gAACCFLocsOriginal)(CFBundleRef, CFStringRef, CFStringRef, CFStringRef, CFArrayRef);
+static BOOL AACExtIsSwiftUIAddress(const void *ra) {
+    if (!ra) return NO;
+#if defined(__arm64e__) && __has_include(<ptrauth.h>)
+    ra = ptrauth_strip(ra, ptrauth_key_return_address);
+#endif
+    Dl_info d = {0};
+    if (!dladdr(ra, &d) || !d.dli_fname) return NO;
+    return strstr(d.dli_fname, "/SwiftUI.framework/") != NULL ||
+           strstr(d.dli_fname, "/SwiftUICore.framework/") != NULL;
+}
+
+// The host frame may be absent when SwiftUI resolves a literal during rendering.
+// In that case accept only an exact StreamFlix UI seed or explicitly imported/key-mapped text,
+// and only if the stack shows SwiftUI without an external tweak caller.
+static BOOL AACExtSwiftLookupAllowed(const void *ra, NSString *s) {
+    if (!gAACSwiftHost || !gExtApp || !s.length) return NO;
+    int direct = AACExtAddressScope(ra);
+    if (direct == 1) return YES;
+    if (direct != 0) return NO;
+    void *frames[24]; int n = backtrace(frames, 24);
+    BOOL swiftUI = AACExtIsSwiftUIAddress(ra);
+    for (int i = 2; i < n; i++) {
+        int scope = AACExtAddressScope(frames[i]);
+        if (scope == 2 || scope == 3) return NO;
+        if (scope == 1) return YES;
+        if (AACExtIsSwiftUIAddress(frames[i])) swiftUI = YES;
+    }
+    if (!swiftUI || gAACPanelOpen) return NO;
+    if (AACExtStreamFlixSeed(s).length) return YES;
+    @synchronized (AACExtLock()) {
+        return gExtUser[s] != nil || gExtAppKeyVietnamese[s] != nil || gExtAppKeySources[s] != nil;
+    }
+}
+
+static CFStringRef AACExtCFResult(CFStringRef result, CFBundleRef bundle, CFStringRef key, const void *ra) {
+    if (!result || !gExtApp || !gExtOn || gExtLocDepth || !bundle || bundle != CFBundleGetMainBundle()) return result;
+    int previous __attribute__((cleanup(AACExtLocRestore))) = gExtLocDepth;
+    gExtLocDepth++;
+    @try {
+        NSString *text = (__bridge NSString *)result;
+        NSString *k = (__bridge NSString *)key;
+        if (!text.length || text.length > 600 || [text containsString:@"%"] || [k containsString:@"%"]) return result;
+        if (!AACExtSwiftLookupAllowed(ra, text) && !AACExtSwiftLookupAllowed(ra, k)) return result;
+        AAC_EXT_SCOPE(1);
+        NSString *translated = nil;
+        @synchronized (AACExtLock()) { if (k.length) translated = gExtUser[k] ?: gExtAppKeyVietnamese[k]; }
+        if (!translated.length) translated = AACExtTr(text);
+        if (translated.length && ![translated isEqualToString:text]) {
+            // Copy-rule API: retain replacement before releasing original.
+            CFStringRef replacement = (CFStringRef)CFBridgingRetain(translated);
+            CFRelease(result);
+            return replacement;
+        }
+    } @catch (__unused NSException *e) {}
+    return result;
+}
+static CFStringRef AACExtCFLoc(CFBundleRef b, CFStringRef k, CFStringRef v, CFStringRef t) {
+    const void *ra = __builtin_return_address(0);
+    if (!gAACCFLocOriginal) return k ? (CFStringRef)CFRetain(k) : NULL;
+    CFStringRef result = NULL;
+    { int old __attribute__((cleanup(AACExtLocRestore))) = gExtLocDepth; gExtLocDepth++;
+      result = gAACCFLocOriginal(b, k, v, t); }
+    return AACExtCFResult(result, b, k, ra);
+}
+static CFStringRef AACExtCFLocs(CFBundleRef b, CFStringRef k, CFStringRef v, CFStringRef t, CFArrayRef locales) {
+    const void *ra = __builtin_return_address(0);
+    if (!gAACCFLocsOriginal) return k ? (CFStringRef)CFRetain(k) : NULL;
+    CFStringRef result = NULL;
+    { int old __attribute__((cleanup(AACExtLocRestore))) = gExtLocDepth; gExtLocDepth++;
+      result = gAACCFLocsOriginal(b, k, v, t, locales); }
+    return AACExtCFResult(result, b, k, ra);
+}
+static void AACExtInstallCFHooks(void) {
+    if (!gAACSwiftHost) return;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        void *p = dlsym(RTLD_DEFAULT, "CFBundleCopyLocalizedString");
+        if (p) MSHookFunction(p, (void *)AACExtCFLoc, (void **)&gAACCFLocOriginal);
+        // Available on newer OS versions only; resolve dynamically for older SDKs.
+        p = dlsym(RTLD_DEFAULT, "CFBundleCopyLocalizedStringForLocalizations");
+        if (p) MSHookFunction(p, (void *)AACExtCFLocs, (void **)&gAACCFLocsOriginal);
+    });
+}
+
 // Native SwiftUI value constructors are deliberately not hooked from Objective-C.
 // Swift String ownership and resilient return layouts cannot be inferred from size alone.
 // Keep the Foundation localization / UIKit translation paths below.
@@ -4986,6 +5100,7 @@ static void AACExtInstallHooks(void) {
     AACExtHookI("UICollectionViewCell", @selector(setContentConfiguration:), (IMP)new_ext_collCfg, &orig_ext_collCfg);
     AACExtHookI("UITableViewHeaderFooterView", @selector(setContentConfiguration:), (IMP)new_ext_hfCfg, &orig_ext_hfCfg);
     AACExtHookI("UIListContentView", @selector(setConfiguration:), (IMP)new_ext_lcvCfg, &orig_ext_lcvCfg);
+    if (!gAACSwiftHost) {
     AACExtHookI("NSConcreteTextStorage", @selector(initWithAttributedString:), (IMP)new_ext_tsInitAttr, &orig_ext_tsInitAttr);
     AACExtHookI("NSConcreteTextStorage", @selector(initWithString:attributes:), (IMP)new_ext_tsInitStr, &orig_ext_tsInitStr);
     AACExtHookI("NSString", @selector(drawAtPoint:withAttributes:), (IMP)new_ext_nsDrawPt, &orig_ext_nsDrawPt);
@@ -4999,6 +5114,7 @@ static void AACExtInstallHooks(void) {
     AACExtHookI("NSAttributedString", @selector(size), (IMP)new_ext_asSize, &orig_ext_asSize);
     AACExtHookI("NSAttributedString", @selector(boundingRectWithSize:options:context:), (IMP)new_ext_asBound, &orig_ext_asBound);
     AACExtInstallDeepHooks();
+    }
 }
 
 // ---------------------------------------------------------------- làm mới giao diện
@@ -5343,12 +5459,14 @@ static void new_ext_vcLay(id self, SEL _cmd) {
 // NSBundle: phân loại nguồn gọi, ưu tiên bản địa hoá có sẵn và tra ngược key trong các ngôn ngữ của app.
 static NSString *AACExtLocalized(NSString *res, NSString *key, NSString *table, NSBundle *bundle, const void *ra) {
     if (!gExtOn || gExtLocDepth > 0 || ![res isKindOfClass:NSString.class] || !res.length || res.length > 600) return res;
-    int scope = AACExtInputScope(nil, ra);
-    if (!scope) scope = AACExtStackScope();
-    if (!AACExtScopeEnabled(scope)) return res;
-    NSString *out = res;
     int oldLoc __attribute__((cleanup(AACExtLocRestore))) = gExtLocDepth;
     gExtLocDepth++;
+    int scope = AACExtInputScope(nil, ra);
+    if (!scope) scope = AACExtStackScope();
+    if ((!scope || (scope == 4 && AACExtAddressScope(ra) == 0)) && bundle == NSBundle.mainBundle &&
+        (AACExtSwiftLookupAllowed(ra, res) || AACExtSwiftLookupAllowed(ra, key))) scope = 1;
+    if (!AACExtScopeEnabled(scope)) return res;
+    NSString *out = res;
     AAC_EXT_SCOPE(scope);
     @try {
         NSString *bp = AACExtNormalizedPath(bundle.bundlePath);
@@ -5557,6 +5675,12 @@ static void AACExtAppBuildKeyIndex(void) {
 
 static NSUInteger AACExtAppCollect(NSMutableArray<NSString *> *out) {
     NSBundle *b = NSBundle.mainBundle;
+    NSDictionary<NSString *, NSString *> *seeds = AACExtStreamFlixSeedMap();
+    if (gExtApp && seeds.count) {
+        @synchronized (AACExtLock()) {
+            for (NSString *key in seeds) if (!gExtCache[key] && !gExtUser[key]) gExtCache[key] = seeds[key];
+        }
+    }
     NSString *loc = b.preferredLocalizations.firstObject ?: b.developmentLocalization ?: @"en";
     // Even a Vietnamese app may contain untranslated SwiftUI or fallback strings.
     NSMutableSet *seen = [NSMutableSet set];
@@ -5631,6 +5755,7 @@ static void AACExtSetApp(BOOL on) {
     }
     if (on) {
         AACExtInstallHooks();
+        AACExtInstallCFHooks();
         AACExtScheduleRefresh();
         AACExtAppPrefetch();
     }
@@ -5919,10 +6044,13 @@ static void AACExtInit(void) {
     gExtRetry = [NSMutableDictionary dictionary];
     gExtPatched = [NSMutableSet set];
     static dispatch_once_t patchOnce;
-    dispatch_once(&patchOnce, ^{ _dyld_register_func_for_add_image(AACExtImageAdded); });
+    if (kAACExtAllowRawPatch) dispatch_once(&patchOnce, ^{ _dyld_register_func_for_add_image(AACExtImageAdded); });
     AACExtPatchAllSoon();
     if (gExtPatchSrc) AACExtAutoSoon();
-    if (gExtApp) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ AACExtAppPrefetch(); });
+    if (gExtApp) {
+        AACExtInstallCFHooks();
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ AACExtAppPrefetch(); });
+    }
 }
 
 static UIColor *ColorFromHex(NSString *s) {
@@ -23751,6 +23879,7 @@ static const void *kBgMesh = &kBgMesh;        // lưới màu gắn vào cửa s
 static NSHashTable *gBgCleared;
 static NSHashTable *gBgClearedLayers;
 static const void *kBgLayerOrig = &kBgLayerOrig;
+static const void *kBgTextOpaqueOrig = &kBgTextOpaqueOrig;
 static const void *kBgOpaqueBacking = &kBgOpaqueBacking;
 static const void *kBgOpaqueLayer = &kBgOpaqueLayer;
 static NSHashTable *gBgOpaqueViews;
@@ -24197,6 +24326,25 @@ static BOOL AACBgWideSurface(UIView *v, CGSize win) {
          [name containsString:@"tabbar"] || [name containsString:@"navigationbar"]);
 }
 
+// Nền phụ của text chỉ được bỏ khi thực sự có nền Accent ở phía dưới.
+static BOOL AACBgHasLocalPage(UIView *v) {
+    UIWindow *w = v.window;
+    if (!w || AACBgSkipWindow(w)) return NO;
+    for (UIView *p = v.superview; p && p != w; p = p.superview) {
+        if (objc_getAssociatedObject(p, kBgOpaqueBacking)) return YES;
+        if (AACBgProtectedSurface(p) || p.layer.contents) return NO;
+        if ((p.layer.cornerRadius > 1 || p.layer.mask || p.layer.borderWidth > 0) &&
+            (p.bounds.size.width < w.bounds.size.width * 0.90 || p.bounds.size.height < 80)) return NO;
+    }
+    return NO;
+}
+static BOOL AACBgTextPatchColor(UIColor *c, UIView *v) {
+    CGFloat r, g, b, a;
+    if (!AACBgRGB(c, v.traitCollection, &r, &g, &b, &a) || a < 0.12 ||
+        v.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark) return NO;
+    CGFloat mn = MIN(r, MIN(g, b)), mx = MAX(r, MAX(g, b));
+    return mn >= 0.86 && mx - mn <= 0.06;
+}
 // Chỉ bỏ nền đục trung tính của chữ/icon nhỏ, không đổi màu chữ hay pixel của ảnh.
 // Giới hạn ở chế độ sáng để không làm trong suốt nút đen ở chế độ tối.
 static BOOL AACBgSmallPatch(UIView *v, CGSize win) {
@@ -24217,6 +24365,9 @@ static BOOL AACBgSmallPatch(UIView *v, CGSize win) {
         icon = button.currentImage != nil && !button.currentTitle.length && !button.selected && !button.highlighted;
     }
     if (!text && !icon) return NO;
+    // Full-page rounded shells and neutral text backgrounds are allowed only
+    // when an opaque Accent backing is already present above the window mesh.
+    if (text && AACBgHasLocalPage(v)) return YES;
     // Không xóa nền của chữ/icon nằm trong nút, ô nhập, thẻ nổi hoặc view media.
     for (UIView *parent = v.superview; parent && parent != v.window; parent = parent.superview) {
         if ([parent isKindOfClass:UIControl.class] || [parent isKindOfClass:UITextView.class] ||
@@ -24267,6 +24418,7 @@ static BOOL AACBgEligibleSurface(UIView *v, CGSize win) {
 }
 static BOOL AACBgClearableColor(UIColor *c, UIView *v) {
     return AACBgPageColor(c, v.traitCollection) ||
+        (v.window && AACBgTextPatchColor(c, v) && AACBgSmallPatch(v, v.window.bounds.size)) ||
         (v.window && AACBgBand(v.bounds.size, v.window.bounds.size) &&
          AACBgBandColor(c, v.traitCollection));
 }
@@ -24279,15 +24431,28 @@ static BOOL gBgClearing;
 static BOOL AACBgOpaqueEligible(UIView *v) {
     UIWindow *w = v.window;
     if (!w || AACBgSkipWindow(w) || v == w || AACBgProtectedSurface(v) ||
-        v.layer.contents || v.layer.mask || v.layer.borderWidth > 0 ||
+        v.layer.contents || v.layer.borderWidth > 0 ||
         [v isKindOfClass:UITableViewCell.class] || [v isKindOfClass:UICollectionViewCell.class]) return NO;
     CGSize sz = v.bounds.size, win = w.bounds.size;
-    if (win.width <= 0 || win.height <= 0 || sz.width < win.width * 0.70 || sz.height < win.height * 0.48) return NO;
+    if (win.width <= 0 || win.height <= 0 || sz.height < win.height * 0.48) return NO;
+    // Side panels may be narrower than a full page; use their bounds rather
+    // than their temporarily translated frame, so a swipe cannot drop the backing.
+    if (sz.width < win.width * 0.70 &&
+        (sz.width < win.width * 0.60 || sz.height < win.height * 0.75)) return NO;
+    if (v.layer.mask && sz.height < win.height * 0.70) return NO;
     for (UIView *p = v.superview; p && p != w; p = p.superview) {
         if (AACBgProtectedSurface(p) || [p isKindOfClass:UITableViewCell.class] ||
             [p isKindOfClass:UICollectionViewCell.class] || p.layer.contents) return NO;
     }
     return YES;
+}
+static BOOL AACBgCanReplaceSurface(UIView *v) {
+    CGSize sz = v.bounds.size, win = v.window.bounds.size;
+    if (win.width <= 0 || win.height <= 0) return NO;
+    if (sz.width < win.width * 0.60 || sz.height < win.height * 0.48) return YES;
+    return AACBgOpaqueEligible(v) || [v isKindOfClass:UITableViewCell.class] ||
+        [v isKindOfClass:UICollectionViewCell.class] ||
+        [v.superview isKindOfClass:UITableViewCell.class] || [v.superview isKindOfClass:UICollectionViewCell.class];
 }
 static void AACBgDropBacking(UIView *v) {
     CALayer *backing = objc_getAssociatedObject(v, kBgOpaqueBacking);
@@ -24367,9 +24532,17 @@ static void AACBgInstallBacking(UIView *v, UIColor *original) {
         if (backing.superlayer != v.layer) [v.layer insertSublayer:backing atIndex:0];
     } @finally { [CATransaction commit]; gBgClearing = prior; }
 }
+static void AACBgRestoreTextOpacity(UIView *v) {
+    NSNumber *saved = objc_getAssociatedObject(v, kBgTextOpaqueOrig);
+    if (!saved) return;
+    objc_setAssociatedObject(v, kBgTextOpaqueOrig, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    v.opaque = saved.boolValue;
+    [v setNeedsDisplay];
+}
 static void AACBgClearView(UIView *v) {
     UIColor *orig = AACBgSurfaceColor(v);
     if (!AACBgClearableColor(orig, v)) return;
+    if (!AACBgCanReplaceSurface(v)) return;
     // Never clear an opaque page-sized surface without an opaque local backing.
     if (AACBgOpaqueEligible(v)) {
         AACBgInstallBacking(v, orig);
@@ -24385,6 +24558,14 @@ static void AACBgClearView(UIView *v) {
         v.backgroundColor = UIColor.clearColor;
         if (v.layer.backgroundColor && AACBgClearableColor([UIColor colorWithCGColor:v.layer.backgroundColor], v))
             v.layer.backgroundColor = NULL;
+        // An opaque text backing store may keep drawing a white rectangle.
+        // Only redraw actual UILabels, never a media/image raster or arbitrary Swift view.
+        if ([v isKindOfClass:UILabel.class] && AACBgSmallPatch(v, v.window.bounds.size)) {
+            if (!objc_getAssociatedObject(v, kBgTextOpaqueOrig))
+                objc_setAssociatedObject(v, kBgTextOpaqueOrig, @(v.opaque), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            v.opaque = NO;
+            [v setNeedsDisplay];
+        }
     }
     @finally { gBgClearing = prior; }
 }
@@ -24418,6 +24599,7 @@ static void AACBgRestoreFlatSurface(UIView *v) {
     if (!v || !objc_getAssociatedObject(v, kBgFlatSurface)) return;
     objc_setAssociatedObject(v, kBgFlatSurface, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     AACBgDropBacking(v);
+    AACBgRestoreTextOpacity(v);
     UIColor *original = AACBgOrigOf(v);
     if (!original) return;
     objc_setAssociatedObject(v, kBgOrig, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -24443,20 +24625,20 @@ static void AACBgFlatTree(UIView *v, CGSize win, UIColor *page, int depth, int *
     BOOL patch = AACBgSmallPatch(v, win);
     BOOL band = AACBgBand(v.bounds.size, win);
     BOOL extra = AACBgExtraSurface(v, win);
-    BOOL clearable = patch || band || (extra && v.bounds.size.height <= 16);
+    BOOL clearable = patch || (band && AACBgFlatContext(v, win)) || (extra && v.bounds.size.height <= 16);
     if (!clearable && (AACBgProtectedSurface(v) || v.layer.cornerRadius > 1.0 ||
         v.layer.mask || v.layer.contents || v.layer.borderWidth > 0)) {
         AACBgRestoreFlatSurface(v);
         return;
     }
     UIColor *base = AACBgOrigOf(v) ?: AACBgSurfaceColor(v);
-    BOOL safe = clearable && (AACBgSamePageColor(base, v, page) || (extra && AACBgClearableColor(base, v)));
+    BOOL safe = clearable && (AACBgSamePageColor(base, v, page) || ((extra || patch) && AACBgClearableColor(base, v)));
     UIColor *current = AACBgSurfaceColor(v);
-    if (safe && (AACBgSamePageColor(current, v, page) || (extra && AACBgClearableColor(current, v)))) {
+    if (safe && (AACBgSamePageColor(current, v, page) || ((extra || patch) && AACBgClearableColor(current, v)))) {
         AACBgClearView(v);
         objc_setAssociatedObject(v, kBgFlatSurface, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     } else if (!safe) AACBgRestoreFlatSurface(v);
-    if (patch || band || (extra && v.bounds.size.height <= 16)) return;
+    if (clearable) return;
     for (UIView *sub in v.subviews) AACBgFlatTree(sub, win, page, depth + 1, budget);
 }
 
@@ -24512,15 +24694,10 @@ static void AACBgCell(UIView *cell) {
     }
     if (page && content) {
         int budget = 220;
-        for (UIView *sub in content.subviews) {
-            // Chỉ tiếp tục dọn các dải/phần vá phẳng; tránh đục thủng card và khối nội dung của bài viết.
-            if (AACBgBand(sub.bounds.size, cell.window.bounds.size) || AACBgSmallPatch(sub, cell.window.bounds.size) ||
-                (AACBgExtraSurface(sub, cell.window.bounds.size) && sub.bounds.size.height <= 16)) {
-                AACBgFlatTree(sub, cell.window.bounds.size, page, 0, &budget);
-            } else {
-                AACBgRestoreFlatSurface(sub);
-            }
-        }
+        // Traverse neutral wrappers to find text patches nested inside the feed.
+        // AACBgFlatTree stops at cards, masks, images and interactive controls.
+        for (UIView *sub in content.subviews)
+            AACBgFlatTree(sub, cell.window.bounds.size, page, 0, &budget);
     }
     // Ô feed phẳng đôi khi dùng UIBackgroundConfiguration thay cho backgroundColor.
     if (@available(iOS 14.0, *)) {
@@ -24578,7 +24755,7 @@ static void AACBgCell(UIView *cell) {
 static void AACBgSweep(UIView *v, CGSize win, int depth, int *budget) {
     if (!v || depth > 36 || (*budget)-- <= 0 || v.hidden || v.alpha < 0.01) return;
     if (AACBgSmallPatch(v, win)) {
-        if (AACBgPageColor(AACBgSurfaceColor(v), v.traitCollection)) {
+        if (AACBgClearableColor(AACBgSurfaceColor(v), v)) {
             AACBgClearView(v);
             objc_setAssociatedObject(v, kBgFlatSurface, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
@@ -24598,7 +24775,7 @@ static void AACBgSweep(UIView *v, CGSize win, int depth, int *budget) {
     if (![cn containsString:@"Transition"] && wide) {
         if (AACBgClearableColor(AACBgSurfaceColor(v), v)) {
             AACBgClearView(v);
-            objc_setAssociatedObject(v, kBgFlatSurface, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            if (AACBgOrigOf(v)) objc_setAssociatedObject(v, kBgFlatSurface, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
     } else AACBgRestoreFlatSurface(v);
     for (UIView *sub in v.subviews) {
@@ -24790,6 +24967,7 @@ static void AACBgApplyAll(void) {
         if (gBgOn && !AACBgSkipWindow(v.window)) continue;
         id o = objc_getAssociatedObject(v, kBgOrig);
         AACBgDropBacking(v);
+        AACBgRestoreTextOpacity(v);
         objc_setAssociatedObject(v, kBgOrig, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         objc_setAssociatedObject(v, kBgFlatSurface, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         v.backgroundColor = [o isKindOfClass:UIColor.class] ? o : nil;
@@ -25765,7 +25943,7 @@ static const NSInteger kAACHomeSecs[9] = {0, 12, 1, 2, 9, 3, 8, 5, 10};
 }
 - (NSString *)tableView:(UITableView *)tv titleForFooterInSection:(NSInteger)sec {
     NSInteger s = [self aacRealSec:sec];
-    if (s == 5) return AACL(@"“Dịch ứng dụng” dịch chữ của chính ứng dụng; “Dịch dylib ngoài” dịch chữ của tweak khác. Cả hai dịch mọi ngôn ngữ sang tiếng Việt bằng Google/Yandex/Bing. Không dịch chữ dạng ảnh, SwiftUI/Metal. Tắt cần mở lại ứng dụng.");
+    if (s == 5) return AACL(@"“Dịch ứng dụng” dịch chữ của chính ứng dụng; “Dịch dylib ngoài” dịch chữ của tweak khác. Cả hai dịch mọi ngôn ngữ sang tiếng Việt bằng Google/Yandex/Bing. Hỗ trợ bản địa hoá SwiftUI qua Bundle; chữ SwiftUI tạo trực tiếp, ảnh và Metal có thể không dịch được. Tắt cần mở lại ứng dụng.");
     if (s == 3) return [NSString stringWithFormat:@"%@\n%@",
         AACL(@"Phông riêng cho từng ứng dụng, áp dụng sau khi mở lại."),
         AACL(@"Cỡ chữ: kéo thanh để chỉnh, áp dụng sau khi mở lại ứng dụng.")];
@@ -26846,7 +27024,7 @@ static void Setup(UIWindow *w) {
             %orig(c); return;
         }
         if (AACBgClearableColor(c, self) && !AACBgSkipWindow(self.window) &&
-            AACBgLargeSurface(self)) {
+            AACBgLargeSurface(self) && AACBgCanReplaceSurface(self)) {
             if (AACBgOpaqueEligible(self)) {
                 AACBgInstallBacking(self, c);
                 if (!objc_getAssociatedObject(self, kBgOpaqueBacking)) { %orig(c); return; }
@@ -26859,6 +27037,7 @@ static void Setup(UIWindow *w) {
         objc_setAssociatedObject(self, kBgFlatSurface, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         [gBgCleared removeObject:self];
         AACBgDropBacking(self);
+        AACBgRestoreTextOpacity(self);
     }
     if (gBgOn && OnMain() && c && AACBgLargeSurface(self) && AACBgClearableColor(c, self))
         AACBgScheduleWindow(self.window);
@@ -26924,7 +27103,7 @@ static void Setup(UIWindow *w) {
             UIView *view = (UIView *)owner;
             UIColor *color = [UIColor colorWithCGColor:c];
             if (AACBgClearableColor(color, view) && AACBgLargeSurface(view)) {
-                if (AACBgOrigOf(view) && !AACBgSkipWindow(view.window)) {
+                if (AACBgOrigOf(view) && !AACBgSkipWindow(view.window) && AACBgCanReplaceSurface(view)) {
                     if (AACBgOpaqueEligible(view)) {
                         AACBgInstallBacking(view, color);
                         if (!objc_getAssociatedObject(view, kBgOpaqueBacking)) { %orig(c); return; }
@@ -26936,6 +27115,7 @@ static void Setup(UIWindow *w) {
                 AACBgScheduleWindow(view.window);
             } else if (objc_getAssociatedObject(view, kBgOpaqueBacking)) {
                 AACBgDropBacking(view);
+                AACBgRestoreTextOpacity(view);
                 objc_setAssociatedObject(view, kBgOrig, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
                 objc_setAssociatedObject(view, kBgFlatSurface, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
                 [gBgCleared removeObject:view];
@@ -27015,6 +27195,21 @@ static void Setup(UIWindow *w) {
     if (gDepth > AAC_MAXDEPTH) { %orig; return; }
     AAC_DEPTH_SCOPE;
     %orig;
+    if (gBgOn && OnMain() && !gBgClearing && self.bounds.size.height >= 180 && self.bounds.size.width >= 180 &&
+        !objc_getAssociatedObject(self, kBgOpaqueLayer)) {
+        id owner = self.delegate;
+        if ([owner isKindOfClass:UIView.class] && ((UIView *)owner).layer == self) {
+            UIView *v = (UIView *)owner;
+            CALayer *backing = objc_getAssociatedObject(v, kBgOpaqueBacking);
+            if (backing && v.window && !CGRectEqualToRect(backing.frame, v.bounds)) {
+                [CATransaction begin]; [CATransaction setDisableActions:YES];
+                AACBgSetBackingGeometry(v, backing);
+                [CATransaction commit];
+            } else if (!backing && AACBgPageColor(AACBgSurfaceColor(v), v.traitCollection) && AACBgOpaqueEligible(v)) {
+                AACBgScheduleWindow(v.window);
+            }
+        }
+    }
     if (!gMaster || !OnMain()) return;
     LargeAccentFix(self);
     if (gHasPend) PendingRun(self);
@@ -27118,6 +27313,15 @@ static void Setup(UIWindow *w) {
     FixLabelBG(self);
     TabLabelFix(self);
     KbLabelFix(self);
+    if (gBgOn && OnMain() && !gBgClearing && self.window &&
+        (objc_getAssociatedObject(self, kBgTextOpaqueOrig) || AACBgTextPatchColor(AACBgSurfaceColor(self), self))) {
+        if (!AACBgSkipWindow(self.window) && AACBgSmallPatch(self, self.window.bounds.size)) {
+            if (AACBgClearableColor(AACBgSurfaceColor(self), self)) {
+                AACBgClearView(self);
+                if (AACBgOrigOf(self)) objc_setAssociatedObject(self, kBgFlatSurface, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+        } else AACBgRestoreFlatSurface(self);
+    }
     if (self.window) AACExtFixLabel(self);
 }
 %end
@@ -31026,6 +31230,20 @@ static void IPATweaksReplaceMethod(Class c, SEL sel, IMP imp, IMP *orig) {
 static void IPATweaksInstallImmortalizerRuntimeHooks(void) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
+        // SwiftUI must see its actual scene transitions. Keep the audio/background service,
+        // but do not spoof active state, intercept notification-center delegates or suppress lifecycle.
+        if (gAACSwiftHost) {
+            NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+            [center addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *n) {
+                gIMInBackground = YES; AACTrimMemory(); AACRunMark(YES); IPATweaksRefreshBackgroundKeepAlive();
+            }];
+            [center addObserverForName:UIApplicationWillEnterForegroundNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *n) {
+                gIMInBackground = NO; AACRunMark(NO); IPATweaksRefreshBackgroundKeepAlive();
+            }];
+            CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL, IPATweaksPrefsDarwinCallback,
+                (__bridge CFStringRef)kIPATweaksPrefsNotify, NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
+            return;
+        }
         IPATweaksReplaceMethod(objc_getClass("UIApplication"), sel_registerName("applicationState"),
                                (IMP)IPATweaksIMHook_applicationState, &gIMOrigAppState);
         Class nc = [NSNotificationCenter class];
@@ -31278,11 +31496,43 @@ static NSDictionary *AACPatchedInfo(NSDictionary *d) {
     return r;
 }
 - (NSString *)localizedStringForKey:(NSString *)key value:(NSString *)value table:(NSString *)tableName {
-    NSString *r = %orig;
-    if (!gExtOn) return r;
-    return AACExtLocalized(r, key, tableName, self, __builtin_return_address(0));
+    if (!gExtOn || gExtLocDepth) return %orig;
+    const void *ra = __builtin_return_address(0);
+    NSString *r = nil;
+    { int old __attribute__((cleanup(AACExtLocRestore))) = gExtLocDepth; gExtLocDepth++; r = %orig; }
+    return AACExtLocalized(r, key, tableName, self, ra);
 }
 %end
+
+static BOOL AACIsSwiftHost(void) {
+    NSBundle *b = NSBundle.mainBundle;
+    NSString *bid = b.bundleIdentifier.lowercaseString ?: @"";
+    NSString *exe = b.executablePath.lastPathComponent.lowercaseString ?: @"";
+    if ([bid containsString:@"pilinative"] || [bid containsString:@"lilite"] ||
+        [exe containsString:@"lilite"] || [exe containsString:@"pilinative"] ||
+        [exe isEqualToString:@"streamflix"]) return YES;
+    const struct mach_header *h = _dyld_get_image_header(0);
+    if (!h || h->magic != MH_MAGIC_64) return NO;
+    const struct mach_header_64 *mh = (const struct mach_header_64 *)h;
+    if (mh->filetype != MH_EXECUTE || mh->sizeofcmds > 16 * 1024 * 1024 || mh->ncmds > 32768) return NO;
+    const uint8_t *p = (const uint8_t *)(mh + 1), *end = p + mh->sizeofcmds;
+    for (uint32_t i = 0; i < mh->ncmds && (size_t)(end - p) >= sizeof(struct load_command); i++) {
+        const struct load_command *lc = (const struct load_command *)p;
+        if (lc->cmdsize < sizeof(*lc) || lc->cmdsize > (size_t)(end - p)) break;
+        if ((lc->cmd == LC_LOAD_DYLIB || lc->cmd == LC_LOAD_WEAK_DYLIB || lc->cmd == LC_REEXPORT_DYLIB) &&
+            lc->cmdsize >= sizeof(struct dylib_command)) {
+            const struct dylib_command *dc = (const struct dylib_command *)lc;
+            uint32_t offset = dc->dylib.name.offset;
+            if (offset >= sizeof(*dc) && offset < lc->cmdsize) {
+                const char *name = (const char *)(p + offset);
+                if (memchr(name, 0, lc->cmdsize - offset) &&
+                    (strstr(name, "/SwiftUI.framework/") || strstr(name, "/SwiftUICore.framework/"))) return YES;
+            }
+        }
+        p += lc->cmdsize;
+    }
+    return NO;
+}
 
 static BOOL IsFacebookFamily(void) {
     NSBundle *b = NSBundle.mainBundle;
@@ -31380,10 +31630,12 @@ static void NotifyPrevCrash(int attempt) {
         AACRunCheckPrevious();
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ AACMetricKitStart(); });
         gSafe = IsFacebookFamily();
+        gAACSwiftHost = AACIsSwiftHost();
+        gAACStreamFlix = [NSBundle.mainBundle.executablePath.lastPathComponent.lowercaseString isEqualToString:@"streamflix"];
         gMainBundleRef = NSBundle.mainBundle;
         RefreshCache();
         %init;
-        %init(AACContents);
+        if (!gAACSwiftHost) { %init(AACContents); } // SwiftUI may use non-CGImage backing contents.
         InstallDockBar();
         @try { AACExtInit(); } @catch (__unused id x) {}
         AACFontSetup();
@@ -31396,9 +31648,9 @@ static void NotifyPrevCrash(int attempt) {
         AACBgLoad();
         if (gBgOn) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ @try { AACBgApplyAll(); } @catch (__unused id x) {} });
         if (gSafe) { %init(AACFacebook); AACInstallCTFontHooks(); }
-        AACInstallForceSuggest();
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ AACInstallForceSuggest(); });
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ AACInstallForceSuggest(); });
+        if (!gAACSwiftHost) AACInstallForceSuggest();
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ if (!gAACSwiftHost || UIApplication.sharedApplication.applicationState == UIApplicationStateActive) AACInstallForceSuggest(); });
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ if (!gAACSwiftHost || UIApplication.sharedApplication.applicationState == UIApplicationStateActive) AACInstallForceSuggest(); });
         KbInstallObservers();
         (void)[NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidReceiveMemoryWarningNotification object:nil queue:nil
                                                           usingBlock:^(NSNotification *n) { AACTrimMemory(); }];
@@ -31412,7 +31664,22 @@ static void NotifyPrevCrash(int attempt) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(4.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             @try { NotifyPrevCrash(0); } @catch (__unused id x) {}
         });
-        IPATweaksBackgroundKeepAliveBootstrap();
-        dispatch_async(dispatch_get_main_queue(), ^{ IPATweaksInstallImmortalizerRuntimeHooks(); });
+        if (gAACSwiftHost) {
+            // Don't start an audio session while a SwiftUI media app is launching.
+            [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *n) {
+                IPATweaksBackgroundKeepAliveBootstrap();
+                IPATweaksInstallImmortalizerRuntimeHooks();
+            }];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                UIApplication *app = UIApplication.sharedApplication;
+                if (app && app.applicationState == UIApplicationStateActive) {
+                    IPATweaksBackgroundKeepAliveBootstrap();
+                    IPATweaksInstallImmortalizerRuntimeHooks();
+                }
+            });
+        } else {
+            IPATweaksBackgroundKeepAliveBootstrap();
+            dispatch_async(dispatch_get_main_queue(), ^{ IPATweaksInstallImmortalizerRuntimeHooks(); });
+        }
     }
 }
