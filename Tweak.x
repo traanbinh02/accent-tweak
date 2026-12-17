@@ -25926,8 +25926,17 @@ static const void *kAACLiveInspector = &kAACLiveInspector;
         self.panel.userInteractionEnabled=YES;
         self.panel.overrideUserInterfaceStyle=AACThemeStyle();
         objc_setAssociatedObject(self.panel,kNoTouch,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        self.panel.layer.cornerRadius=24; self.panel.clipsToBounds=YES; [self addSubview:self.panel];
-        // Kéo tiêu đề để đổi vị trí; kéo grabber riêng để mở rộng bảng.
+        self.panel.layer.cornerRadius=24;
+        if (@available(iOS 13.0,*)) self.panel.layer.cornerCurve=kCACornerCurveContinuous;
+        self.panel.clipsToBounds=NO;
+        self.panel.layer.borderWidth=1.0;
+        self.panel.layer.borderColor=[UIColor colorWithWhite:0 alpha:0.10].CGColor;
+        self.panel.layer.shadowColor=UIColor.blackColor.CGColor;
+        self.panel.layer.shadowOpacity=0.18;
+        self.panel.layer.shadowRadius=18.0;
+        self.panel.layer.shadowOffset=CGSizeMake(0, 10);
+        [self addSubview:self.panel];
+        // Bảng chờ nhỏ dùng grabber riêng để kéo giữa hai mép; khi có đích dùng sheet iOS thật.
         self.dragHeader=[UIView new]; [self.panel addSubview:self.dragHeader];
         self.grabArea=[UIView new]; [self.panel addSubview:self.grabArea];
         self.dragGrip=[UIView new]; self.dragGrip.backgroundColor=UIColor.tertiaryLabelColor;
@@ -25935,19 +25944,19 @@ static const void *kAACLiveInspector = &kAACLiveInspector;
         [self.grabArea addSubview:self.dragGrip];
         self.resizeDrag=[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(aacResizePanel:)];
         self.resizeDrag.maximumNumberOfTouches=1; self.resizeDrag.delegate=self;
-        self.grabArea.isAccessibilityElement=YES; self.grabArea.accessibilityLabel=@"Mở rộng hoặc thu gọn bảng";
-        [self.grabArea addGestureRecognizer:self.resizeDrag];
+        self.grabArea.isAccessibilityElement=YES; self.grabArea.accessibilityLabel=@"Di chuyển bảng chọn phần tử";
+        self.grabArea.accessibilityHint=@"Kéo lên hoặc xuống để đổi vị trí";
         self.panelTitle=[UILabel new]; self.panelTitle.text=@"Chọn phần tử";
         self.panelTitle.font=AACRoundedFont(21,UIFontWeightBold);
         self.panelTitle.textAlignment=NSTextAlignmentCenter; [self.dragHeader addSubview:self.panelTitle];
         self.dragHeader.isAccessibilityElement=YES;
         self.dragHeader.accessibilityLabel=@"Chọn phần tử";
-        self.dragHeader.accessibilityHint=@"Vuốt thanh kéo của iOS để mở rộng, thu gọn hoặc đóng bảng";
+        self.dragHeader.accessibilityHint=@"Kéo thanh phía trên để đổi vị trí bảng chờ chọn";
         self.panelDrag=[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(aacDragPanel:)];
         self.panelDrag.maximumNumberOfTouches=1; self.panelDrag.delegate=self;
-        [self.dragHeader addGestureRecognizer:self.panelDrag];
+        [self.grabArea addGestureRecognizer:self.panelDrag];
         self.hint=[UILabel new]; self.hint.font=AACDescFont(17);
-        self.hint.text=@"Chạm vào phần tử để chọn hoặc chọn tiếp"; self.hint.textAlignment=NSTextAlignmentCenter;
+        self.hint.text=@"Chạm vào phần tử để chọn"; self.hint.textAlignment=NSTextAlignmentCenter;
         self.hint.textColor=UIColor.secondaryLabelColor; self.hint.adjustsFontSizeToFitWidth=YES; self.hint.minimumScaleFactor=0.8;
         [self.panel addSubview:self.hint];
         self.info=[UITextView new]; self.info.editable=NO; self.info.selectable=YES;
@@ -25994,8 +26003,8 @@ static const void *kAACLiveInspector = &kAACLiveInspector;
         // the existing UIWindow sendEvent hook, independent of gesture failure dependencies.
         self.pickTap=[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(aacSuppressAppTap:)];
         self.pickTap.cancelsTouchesInView=YES; self.pickTap.delaysTouchesBegan=NO; self.pickTap.delaysTouchesEnded=YES; self.pickTap.delegate=self;
-        // Sheet native uses only the system grabber.
-        self.panelDrag.enabled=NO; self.resizeDrag.enabled=NO;
+        // Grabber của bảng chờ di chuyển tự do; sheet đang chỉnh dùng cử chỉ hệ thống.
+        self.panelDrag.enabled=YES; self.resizeDrag.enabled=NO;
     }
     return self;
 }
@@ -26060,9 +26069,7 @@ static const void *kAACLiveInspector = &kAACLiveInspector;
     [self setNeedsLayout];
     [UIView animateWithDuration:0.22 delay:0 options:UIViewAnimationOptionBeginFromCurrentState|UIViewAnimationOptionAllowUserInteraction animations:^{
         [self layoutIfNeeded];
-    } completion:^(BOOL finished){
-        if (finished && !self.panelTop && self.picked && self.window && !self.sheetClosing) [self aacPresentSheet];
-    }];
+    } completion:nil];
 }
 - (void)aacDragPanel:(UIPanGestureRecognizer *)pan {
     if (self.sheetClosing || self.sheetVC) return;
@@ -26168,10 +26175,10 @@ static const void *kAACLiveInspector = &kAACLiveInspector;
         self.outline.frame=[self.hitLayer convertRect:self.hitLayer.bounds toLayer:self.layer];
     if (self.sheetVC && self.panel.superview==self.sheetVC.view) { [self aacLayoutPanel]; return; }
     CGFloat room=[self aacSheetRoom];
-    CGFloat ph=self.resizing?self.resizeHeight:(self.expanded?room:[self aacSheetMedium]);
+    CGFloat ph=valid ? (self.resizing?self.resizeHeight:(self.expanded?room:[self aacSheetMedium])) : MIN(room,100.0);
     CGRect frame=self.panelTop ? CGRectMake(8,self.safeAreaInsets.top+6,MAX(1,w-16),ph) : CGRectMake(8,h-self.safeAreaInsets.bottom-ph-6,MAX(1,w-16),ph);
     if (self.panelDragOffset!=0) {
-        CGFloat minY=self.safeAreaInsets.top, maxY=MAX(minY,h-CGRectGetHeight(frame));
+        CGFloat minY=self.safeAreaInsets.top+6, maxY=MAX(minY,h-self.safeAreaInsets.bottom-CGRectGetHeight(frame)-6);
         frame.origin.y=MAX(minY,MIN(maxY,frame.origin.y+self.panelDragOffset));
     }
     self.panel.frame=frame;
@@ -26185,6 +26192,40 @@ static const void *kAACLiveInspector = &kAACLiveInspector;
     CGFloat top=MAX(28,self.panel.safeAreaInsets.top+8), bottom=self.panel.safeAreaInsets.bottom;
     CGFloat margin=14;
     BOOL native=self.sheetVC && self.panel.superview==self.sheetVC.view;
+    if (!valid && !native) {
+        // Bảng chờ chọn: không dựng thông số giả, không che nội dung app.
+        self.panel.layer.cornerRadius=24;
+        if (@available(iOS 13.0,*)) self.panel.layer.cornerCurve=kCACornerCurveContinuous;
+        self.panel.backgroundColor=AACCardColor();
+        self.panel.layer.borderWidth=1.0;
+        self.panel.layer.borderColor=[UIColor colorWithWhite:0 alpha:(AACThemeStyle()==UIUserInterfaceStyleDark?0.22:0.10)].CGColor;
+        self.panel.layer.shadowColor=UIColor.blackColor.CGColor;
+        self.panel.layer.shadowOpacity=(AACThemeStyle()==UIUserInterfaceStyleDark?0.30:0.18);
+        self.panel.layer.shadowRadius=18.0;
+        self.panel.layer.shadowOffset=CGSizeMake(0, 10);
+        self.panel.layer.shadowPath=[UIBezierPath bezierPathWithRoundedRect:self.panel.bounds cornerRadius:24].CGPath;
+        self.grabArea.hidden=NO;
+        CGFloat grabW=MIN(120.0,pw);
+        self.grabArea.frame=CGRectMake((pw-grabW)/2,0,grabW,26);
+        self.dragGrip.frame=CGRectMake((grabW-36)/2,9,36,4);
+        self.dragHeader.frame=CGRectMake(82,26,MAX(1,pw-164),32);
+        self.panelTitle.frame=self.dragHeader.bounds;
+        self.panelTitle.text=self.quickBlocking?@"Chặn liên tiếp":@"Chọn phần tử";
+        self.dragHeader.accessibilityLabel=self.panelTitle.text;
+        self.hint.frame=CGRectMake(margin,62,MAX(1,pw-2*margin),24);
+        self.info.hidden=YES; self.editor.hidden=YES;
+        self.navCaption.hidden=YES; self.editCaption.hidden=YES;
+        [self aacCloseChildren];
+        for (NSUInteger i=0;i<self.buttons.count;i++) {
+            UIButton *b=self.buttons[i]; BOOL show=i==3 || (i==2 && self.quickBlocking);
+            if (b.hidden==show) b.hidden=!show;
+            b.enabled=show; b.alpha=show?1.0:0.45;
+        }
+        self.buttons[3].frame=CGRectMake(pw-76,22,64,44);
+        [self.buttons[2] setTitle:@"Dừng chặn" forState:UIControlStateNormal];
+        self.buttons[2].frame=CGRectMake(4,22,80,44);
+        return;
+    }
     CGFloat headerY=native?top:0;
     self.dragHeader.frame=CGRectMake(84,native?headerY:top,MAX(1,pw-168),28);
     self.panelTitle.frame=CGRectMake(0,0,self.dragHeader.bounds.size.width,28);
@@ -26298,8 +26339,7 @@ static const void *kAACLiveInspector = &kAACLiveInspector;
     // Editor luôn được chèn dưới nhóm nút ngay lúc tạo; không đổi z-order khi đang chạm.
 }
 - (void)aacPresentSheet {
-    if (self.sheetClosing || self.sheetVC || !self.window.windowScene) return;
-    if (!self.picked && !self.editor) [self aacBuildEditorForView:nil];
+    if (self.sheetClosing || self.sheetVC || !self.window.windowScene || !self.picked || self.picked.window!=self.window) return;
     UIWindow *appWindow=self.window;
     AACInspectorNativeWindow *win=[[AACInspectorNativeWindow alloc] initWithWindowScene:appWindow.windowScene];
     win.windowLevel=UIWindowLevelAlert+1;
@@ -26313,7 +26353,8 @@ static const void *kAACLiveInspector = &kAACLiveInspector;
     vc.modalInPresentation=NO;
     self.sheetWindow=win; self.sheetVC=vc; win.editorVC=vc;
     [vc loadViewIfNeeded];
-    self.resizing=NO; self.expanded=NO; self.panelTop=NO; self.panelDragOffset=0;
+    // Nhớ vị trí bảng chờ khi quay lại từ sheet chỉnh sửa.
+    self.resizing=NO; self.expanded=NO; self.panelDragOffset=0;
     self.panel.layer.cornerRadius=0; self.panel.backgroundColor=UIColor.clearColor;
     self.panelDrag.enabled=NO; self.resizeDrag.enabled=NO;
     self.grabArea.hidden=YES;
@@ -26346,7 +26387,14 @@ static const void *kAACLiveInspector = &kAACLiveInspector;
     self.sheetVC=nil; self.sheetWindow=nil;
     if (win) { win.hidden=YES; win.rootViewController=nil; }
     self.panel.layer.cornerRadius=24; self.panel.backgroundColor=AACCardColor();
-    self.panelDrag.enabled=NO; self.resizeDrag.enabled=NO;
+    self.panel.layer.borderWidth=1.0;
+    self.panel.layer.borderColor=[UIColor colorWithWhite:0 alpha:(AACThemeStyle()==UIUserInterfaceStyleDark?0.22:0.10)].CGColor;
+    self.panel.layer.shadowColor=UIColor.blackColor.CGColor;
+    self.panel.layer.shadowOpacity=(AACThemeStyle()==UIUserInterfaceStyleDark?0.30:0.18);
+    self.panel.layer.shadowRadius=18.0;
+    self.panel.layer.shadowOffset=CGSizeMake(0, 10);
+    self.panel.layer.shadowPath=[UIBezierPath bezierPathWithRoundedRect:self.panel.bounds cornerRadius:24].CGPath;
+    self.panelDrag.enabled=YES; self.resizeDrag.enabled=NO;
     if (self.panel.superview!=self) [self addSubview:self.panel];
     if (wasKey && appWindow && !appWindow.hidden) [appWindow makeKeyWindow];
     self.sheetClosing=NO;
@@ -26358,7 +26406,7 @@ static const void *kAACLiveInspector = &kAACLiveInspector;
     self.nativePickHit=nil; self.outsideTouch=nil; self.outsideNative=nil; self.outsideMoved=NO;
     self.picked=nil; self.hitLayer=nil; self.inspectingIndependentLayer=NO; self.showingDetails=NO;
     self.outline.hidden=YES;
-    [self aacBuildEditorForView:nil];
+    self.expanded=NO; self.resizing=NO; self.panelDragOffset=0;
     self.hint.text=self.quickBlocking?@"Đã chặn · chạm phần tử tiếp theo":@"Chạm vào phần tử để chọn";
     [self setNeedsLayout]; [self.sheetVC.view setNeedsLayout];
     [self aacLayoutPanel];
@@ -26366,8 +26414,18 @@ static const void *kAACLiveInspector = &kAACLiveInspector;
 - (void)aacDismissSheet:(BOOL)close {
     if (self.sheetClosing) return;
     if (!close) {
-        [self aacResetSelection];
-        [self aacPresentSheet];
+        // Chọn lại/chặn tiếp: đóng sheet chỉnh sửa, giữ inspector và trở về bảng chờ nhỏ.
+        AACBgInspectorSheetVC *vc=self.sheetVC;
+        if (!vc) { [self aacResetSelection]; return; }
+        self.sheetClosing=YES;
+        [self.panel endEditing:YES];
+        void (^resumePicking)(void)=^{
+            [self aacReleaseSheet];
+            [self aacResetSelection];
+            [self layoutIfNeeded];
+        };
+        if (vc.presentingViewController) [vc dismissViewControllerAnimated:YES completion:resumePicking];
+        else resumePicking();
         return;
     }
     self.sheetClosing=YES;
@@ -26393,7 +26451,7 @@ static const void *kAACLiveInspector = &kAACLiveInspector;
 }
 - (void)aacChooseAgain {
     self.quickBlocking=NO;
-    [self aacResetSelection];
+    [self aacDismissSheet:NO];
 }
 - (void)aacDetails {
     if (!self.picked) return;
@@ -26895,7 +26953,7 @@ static void AACBgOpenInspector(UIWindow *w) {
     AACBgInspector *inspector=[[AACBgInspector alloc] initWithFrame:w.bounds];
     [w addSubview:inspector];
     [inspector aacResetSelection];
-    [inspector aacPresentSheet];
+    [inspector layoutIfNeeded];
 }
 
 
