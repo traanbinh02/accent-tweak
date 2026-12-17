@@ -25595,6 +25595,48 @@ static UIView *AACBgInspectHit(UIView *v, CGPoint point, UIView *overlay, int de
 }
 // Detect a small independently drawn layer inside a larger view. Do not silently
 // block/edit the entire parent in that case; the existing editor stores UIView rules.
+static BOOL AACBgInspectButton(UIView *v) {
+    if (!v) return NO;
+    NSString *name=NSStringFromClass(v.class).lowercaseString;
+    return [v isKindOfClass:UIControl.class] || [name containsString:@"button"];
+}
+static BOOL AACBgInspectSmallButton(UIView *v) {
+    if (!AACBgInspectButton(v)) return NO;
+    CGSize sz=v.bounds.size;
+    return sz.width>=8 && sz.height>=8 && sz.width<=80 && sz.height<=80;
+}
+static BOOL AACBgInspectOwnBackground(UIView *v) {
+    UIColor *c=AACBgSurfaceColor(v);
+    return c && CGColorGetAlpha(c.CGColor)>=0.02;
+}
+// Prefer the actual painted background over a transparent glyph inside a small button.
+static UIView *AACBgInspectButtonSurface(UIView *v) {
+    if (!v) return nil;
+    UIView *button=nil;
+    for (UIView *p=v; p && p!=v.window; p=p.superview) {
+        if (AACBgInspectSmallButton(p)) { button=p; break; }
+        if ([p isKindOfClass:UIScrollView.class]) break;
+    }
+    if (!button) return v;
+    for (UIView *p=v; p; p=p.superview) {
+        if (AACElementAllowed(p) && AACBgInspectOwnBackground(p)) return p;
+        if (p==button) break;
+    }
+    return v;
+}
+// Explicit manual clear of a small button's own background only; never its image contents.
+static BOOL AACBgInspectCanClear(UIView *v) {
+    if (!AACElementAllowed(v)) return NO;
+    if (AACBgManualAllowed(v)) return YES;
+    CGSize sz=v.bounds.size;
+    if (sz.width<1 || sz.height<1 || sz.width>80 || sz.height>80) return NO;
+    for (UIView *p=v; p && p!=v.window; p=p.superview) {
+        if ([p isKindOfClass:UIVisualEffectView.class] || [p isKindOfClass:UITextView.class]) return NO;
+        if (AACBgInspectSmallButton(p)) return YES;
+        if ([p isKindOfClass:UIScrollView.class]) break;
+    }
+    return NO;
+}
 static CALayer *AACBgInspectIndependentLayer(UIView *v, CGPoint local) {
     if (!v || !v.layer.superlayer) return nil;
     CALayer *hit=[v.layer hitTest:[v.layer convertPoint:local toLayer:v.layer.superlayer]];
@@ -25665,9 +25707,16 @@ static const void *kAACLiveInspector = &kAACLiveInspector;
 @property(nonatomic,strong) UILabel *editCaption;
 @property(nonatomic,strong) UIPanGestureRecognizer *panelDrag;
 @property(nonatomic,strong) UIButton *textButton;
+@property(nonatomic,strong) UIScrollView *childList;
+@property(nonatomic,copy) NSArray *childItems;
+- (void)aacChildren;
+- (void)aacCloseChildren;
+- (void)aacSelectChild:(UIButton *)sender;
+- (void)aacLayoutChildren:(CGRect)frame;
 @property(nonatomic,weak) UIView *picked;
 @property(nonatomic,weak) CALayer *hitLayer;
 @property(nonatomic,assign) BOOL inspectingIndependentLayer;
+@property(nonatomic,assign) BOOL showingDetails;
 @property(nonatomic,strong) AACPanelWindow *sheetWindow;
 @property(nonatomic,strong) AACBgInspectorSheetVC *sheetVC;
 @property(nonatomic,assign) BOOL sheetClosing;
@@ -25779,24 +25828,17 @@ static const void *kAACLiveInspector = &kAACLiveInspector;
                        [self aacButton:@"Chi tiết" action:@selector(aacDetails)],
                        [self aacButton:@"Chặn" action:@selector(aacBlock)],
                        [self aacButton:@"Lưu & đóng" action:@selector(aacSaveEdit)],
-                       [self aacButton:@"Hủy sửa" action:@selector(aacEndEdit)]];
+                       [self aacButton:@"Hủy sửa" action:@selector(aacEndEdit)],
+                       [self aacButton:@"Lớp con" action:@selector(aacChildren)]];
         self.buttons[2].backgroundColor=UIColor.clearColor;
         self.buttons[3].backgroundColor=UIColor.clearColor;
         self.buttons[10].backgroundColor=AACLavender();
         [self.buttons[10] setTitleColor:UIColor.blackColor forState:UIControlStateNormal];
         [self.buttons[9] setTitleColor:UIColor.systemRedColor forState:UIControlStateNormal];
-        if (@available(iOS 14.0, *)) {
-            __weak AACBgInspector *weakSelf=self;
-            UIButton *infoButton=self.buttons[8];
-            [infoButton setTitle:@"Thông tin" forState:UIControlStateNormal];
-            infoButton.menu=[UIMenu menuWithTitle:@"" children:@[
-                [UIAction actionWithTitle:@"Xem chi tiết" image:[UIImage systemImageNamed:@"info.circle"] identifier:nil handler:^(UIAction *action){ [weakSelf aacDetails]; }],
-                [UIAction actionWithTitle:@"Sao chép thông tin" image:[UIImage systemImageNamed:@"doc.on.doc"] identifier:nil handler:^(UIAction *action){ [weakSelf aacCopy]; }]
-            ]];
-            infoButton.showsMenuAsPrimaryAction=YES;
-            [infoButton removeTarget:self action:@selector(aacDetails) forControlEvents:UIControlEventTouchUpInside];
-        }
+        // Direct action: context menus can be obscured by the inspector's high z-order.
+        [self.buttons[8] setTitle:@"Thông tin" forState:UIControlStateNormal];
         [self aacTile:self.buttons[0] symbol:@"square.stack" color:UIColor.labelColor];
+        [self aacTile:self.buttons[12] symbol:@"square.stack.3d.down.right" color:UIColor.labelColor];
         [self aacTile:self.buttons[7] symbol:@"viewfinder" color:UIColor.labelColor];
         [self aacTile:self.buttons[8] symbol:@"info.circle" color:UIColor.labelColor];
         [self aacTile:self.buttons[1] symbol:@"doc.on.doc" color:UIColor.labelColor];
@@ -25844,7 +25886,7 @@ static const void *kAACLiveInspector = &kAACLiveInspector;
     }
     if (g!=self.pickTap || self.sheetClosing || touch.window!=self.window || self.panel.hidden) return NO;
     UIView *target=touch.view;
-    if (target==self || target==self.panel || [target isDescendantOfView:self.panel] || [target isDescendantOfView:self]) return NO;
+    if (target==self.panel || [target isDescendantOfView:self.panel] || (target!=self && [target isDescendantOfView:self])) return NO;
     return !CGRectContainsPoint(self.panel.bounds,[touch locationInView:self.panel]);
 }
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)g {
@@ -25951,10 +25993,10 @@ static const void *kAACLiveInspector = &kAACLiveInspector;
     NSUInteger mask=(1U<<3);
     if (valid || self.quickBlocking) mask|=(1U<<2);
     if (valid) {
-        if (self.inspectingIndependentLayer) mask|=(1U<<0)|(1U<<1);
+        if (self.inspectingIndependentLayer) mask|=(1U<<0)|(1U<<1)|(1U<<12);
         else {
             mask|=(1U<<0)|(1U<<7)|(1U<<8)|(1U<<4)|(1U<<5)|(1U<<6)|(1U<<9);
-            if (@available(iOS 14.0, *)) {} else mask|=(1U<<1);
+            mask|=(1U<<1)|(1U<<12);
             if (self.editing) mask|=(1U<<10)|(1U<<11);
         }
     }
@@ -25970,15 +26012,18 @@ static const void *kAACLiveInspector = &kAACLiveInspector;
     self.dragHeader.accessibilityLabel=self.panelTitle.text;
     self.info.hidden=!valid;
     self.navCaption.hidden=YES; self.editCaption.hidden=YES;
-    if (!valid) { self.info.frame=CGRectZero; self.editor.hidden=YES; return; }
-    self.editor.hidden=self.inspectingIndependentLayer;
+    if (!valid) { [self aacCloseChildren]; self.info.frame=CGRectZero; self.editor.hidden=YES; return; }
+    self.editor.hidden=self.inspectingIndependentLayer || self.showingDetails;
     if (self.inspectingIndependentLayer) {
-        CGFloat half=MAX(1,(pw-2*margin-8)/2);
-        if (![self.buttons[0].currentTitle isEqualToString:@"Chọn view chứa"]) [self.buttons[0] setTitle:@"Chọn view chứa" forState:UIControlStateNormal];
-        self.buttons[0].frame=CGRectMake(margin,ph-bottom-56,half,48);
-        self.buttons[1].frame=CGRectMake(margin+half+8,ph-bottom-56,half,48);
+        CGFloat third=MAX(1,(pw-2*margin-16)/3);
+        if (![self.buttons[0].currentTitle isEqualToString:@"Lớp cha"]) [self.buttons[0] setTitle:@"Lớp cha" forState:UIControlStateNormal];
+        self.buttons[0].frame=CGRectMake(margin,ph-bottom-56,third,48);
+        self.buttons[12].frame=CGRectMake(margin+third+8,ph-bottom-56,third,48);
+        self.buttons[1].frame=CGRectMake(margin+2*(third+8),ph-bottom-56,third,48);
         self.info.frame=CGRectMake(margin,top+56,pw-2*margin,MAX(1,ph-bottom-116-top));
-        self.info.hidden=NO; return;
+        self.info.hidden=self.childList!=nil;
+        if (self.childList) [self aacLayoutChildren:self.info.frame];
+        return;
     }
     if (![self.buttons[0].currentTitle isEqualToString:@"Lớp cha"]) [self.buttons[0] setTitle:@"Lớp cha" forState:UIControlStateNormal];
     NSDictionary *rule=AACElementRuleFor(self.picked);
@@ -25996,8 +26041,7 @@ static const void *kAACLiveInspector = &kAACLiveInspector;
         footer+=52;
     }
     // Hàng 1: chọn/kiểm tra lớp. Hàng 2: thao tác trực tiếp. Hàng cuối: lưu/hủy.
-    BOOL infoMenu=NO; if (@available(iOS 14.0, *)) infoMenu=YES;
-    NSUInteger navIDs[4]={0,7,8,1}; NSUInteger navCount=infoMenu?3:4;
+    NSUInteger navIDs[5]={0,12,7,8,1}; NSUInteger navCount=5;
     CGFloat nw=MAX(1,(pw-2*margin-(navCount-1)*gap)/navCount);
     for (NSUInteger i=0;i<navCount;i++) {
         UIButton *b=self.buttons[navIDs[i]];
@@ -26014,7 +26058,14 @@ static const void *kAACLiveInspector = &kAACLiveInspector;
     self.editCaption.frame=CGRectMake(margin,ph-footer-bh-captionH,pw-2*margin,captionH);
     CGFloat bodyTop=top+56, body=MAX(1,navY-captionH-8-bodyTop);
     CGFloat cw=MAX(1,pw-2*margin);
-    if (self.editing) {
+    if (self.editing && self.showingDetails) {
+        if (self.info.superview!=self.panel) [self.panel insertSubview:self.info belowSubview:self.buttons.firstObject];
+        self.info.scrollEnabled=YES;
+        self.info.frame=CGRectMake(margin,bodyTop,cw,body);
+        self.info.hidden=NO;
+    } else if (self.editing) {
+        if (self.info.superview!=self.editor) [self.editor addSubview:self.info];
+        self.info.scrollEnabled=NO;
         self.editor.frame=CGRectMake(margin,bodyTop,cw,body);
         self.summaryLabel.frame=CGRectMake(6,2,MAX(1,cw-12),42);
         self.hexLabel.frame=CGRectMake(6,48,MAX(1,cw-120),34);
@@ -26031,6 +26082,10 @@ static const void *kAACLiveInspector = &kAACLiveInspector;
         self.info.frame=CGRectMake(0,pos+10,cw,MAX(100,ceil(fit.height)));
         self.editor.contentSize=CGSizeMake(cw,CGRectGetMaxY(self.info.frame)+12);
     } else self.info.frame=CGRectMake(margin,bodyTop,cw,body);
+    if (self.childList) {
+        self.editor.hidden=YES; self.info.hidden=YES;
+        [self aacLayoutChildren:CGRectMake(margin,bodyTop,cw,body)];
+    }
     // Editor luôn được chèn dưới nhóm nút ngay lúc tạo; không đổi z-order khi đang chạm.
 }
 - (void)aacPresentSheet {
@@ -26054,6 +26109,7 @@ static const void *kAACLiveInspector = &kAACLiveInspector;
 - (void)aacDismissSheet:(BOOL)close {
     if (self.sheetClosing) return;
     self.sheetClosing=YES;
+    [self aacCloseChildren];
     [self aacDiscardDraft];
     [self.panel endEditing:YES];
     AACBgInspectorSheetVC *vc=self.sheetVC;
@@ -26077,11 +26133,17 @@ static const void *kAACLiveInspector = &kAACLiveInspector;
     [self aacDismissSheet:NO];
 }
 - (void)aacDetails {
-    if (self.editing && self.editor) [self.editor scrollRectToVisible:CGRectMake(0,CGRectGetMinY(self.info.frame),self.editor.bounds.size.width,MIN(120,self.editor.bounds.size.height)) animated:YES];
-    else [self aacEdit];
+    if (!self.picked) return;
+    [self.panel endEditing:YES];
+    self.showingDetails=!self.showingDetails;
+    [self.buttons[8] setTitle:self.showingDetails?@"Thông số":@"Thông tin" forState:UIControlStateNormal];
+    [self aacShow:self.picked];
+    [self aacLayoutPanel];
+    if (self.showingDetails) { [self.info setContentOffset:CGPointZero animated:NO]; self.hint.text=@"Thông tin phần tử · Sao chép để xuất"; }
 }
 - (void)aacShow:(UIView *)v {
     if (!v || v==self.window || !v.window) return;
+    [self aacCloseChildren];
     if (self.editing && self.picked!=v) [self aacDiscardDraft];
     self.picked=v; self.outline.hidden=NO;
     NSMutableString *report=[NSMutableString stringWithFormat:@"Bundle: %@\nView: %@\nLayer: %@\nFrame: %@\nBounds: %@\nBackground: %@\nLayer background: %@\nOriginal: %@\nView alpha: %.2f | layer opacity: %.2f | opaque: %d\nCorner: %.1f | mask: %d | contents: %d | Accent backing: %d\nParents:\n",
@@ -26131,6 +26193,7 @@ static const void *kAACLiveInspector = &kAACLiveInspector;
     UIWindow *w=self.window; if(!w) return; int budget=3000;
     UIView *v=AACBgInspectHit(w,[self convertPoint:p toView:w],self,0,&budget);
     if (!v || !AACElementAllowed(v)) { self.hint.text=@"Không thấy phần tử chỉnh được tại điểm chạm"; return; }
+    v=AACBgInspectButtonSurface(v);
     CALayer *independent=AACBgInspectIndependentLayer(v,[self convertPoint:p toView:v]);
     if (self.quickBlocking && independent) { self.hint.text=@"Layer riêng · dừng chặn để xem chi tiết"; return; }
     // Hủy preview của phần tử cũ trước khi đổi đích; không ghi rule nhầm.
@@ -26151,8 +26214,83 @@ static const void *kAACLiveInspector = &kAACLiveInspector;
     [self aacShow:v];
 }
 - (void)aacParent {
-    if (self.inspectingIndependentLayer) { self.inspectingIndependentLayer=NO; self.hitLayer=nil; [self aacShow:self.picked]; return; }
+    if (self.inspectingIndependentLayer) {
+        CALayer *parent=self.hitLayer.superlayer;
+        UIView *owner=self.picked;
+        if (parent && owner && parent!=owner.layer) {
+            self.hitLayer=parent; [self aacShow:owner]; return;
+        }
+        self.inspectingIndependentLayer=NO; self.hitLayer=nil; [self aacShow:owner]; return;
+    }
     self.hitLayer=nil; [self aacShow:self.picked.superview];
+}
+- (void)aacCloseChildren {
+    [self.childList removeFromSuperview]; self.childList=nil; self.childItems=nil;
+}
+- (void)aacLayoutChildren:(CGRect)frame {
+    UIScrollView *list=self.childList; if (!list) return;
+    list.frame=frame;
+    CGFloat w=MAX(1,frame.size.width), y=0;
+    for (UIView *row in list.subviews) {
+        if (![row isKindOfClass:UIButton.class]) continue;
+        row.frame=CGRectMake(0,y,w,42); y+=48;
+    }
+    list.contentSize=CGSizeMake(w,y);
+}
+- (void)aacChildren {
+    if (self.childList) { [self aacCloseChildren]; self.hint.text=@"Chạm ngoài bảng để chọn tiếp"; [self aacLayoutPanel]; return; }
+    UIView *v=self.picked;
+    if (!v || v.window!=self.window) return;
+    CALayer *base=self.inspectingIndependentLayer?self.hitLayer:v.layer;
+    if (!base) return;
+    [self.panel endEditing:YES];
+    NSMutableArray *items=[NSMutableArray array];
+    if (!self.inspectingIndependentLayer) {
+        for (UIView *sub in v.subviews.reverseObjectEnumerator) {
+            if (AACElementAllowed(sub)) [items addObject:sub];
+        }
+    }
+    for (CALayer *sub in base.sublayers.reverseObjectEnumerator) {
+        if (objc_getAssociatedObject(sub,kBgOpaqueLayer) || objc_getAssociatedObject(sub,kNoTouch) ||
+            [NSStringFromClass(sub.class) hasPrefix:@"AAC"]) continue;
+        id d=sub.delegate;
+        if ([d isKindOfClass:UIView.class] && ((UIView *)d).layer==sub) continue;
+        [items addObject:sub];
+    }
+    if (!items.count) { self.hint.text=@"Phần tử không có lớp con"; return; }
+    self.childItems=[items copy];
+    self.childList=[UIScrollView new]; self.childList.backgroundColor=AACCardColor();
+    self.childList.delaysContentTouches=NO; self.childList.clipsToBounds=YES;
+    [self.panel insertSubview:self.childList belowSubview:self.buttons.firstObject];
+    for (NSUInteger i=0;i<items.count;i++) {
+        id item=items[i]; BOOL isView=[item isKindOfClass:UIView.class];
+        CGSize size=isView?((UIView *)item).bounds.size:((CALayer *)item).bounds.size;
+        NSString *name=NSStringFromClass([item class]);
+        UIButton *row=[self aacButton:[NSString stringWithFormat:@"%@ · %@ · %.0f×%.0f", isView?@"View":@"Layer",name,size.width,size.height] action:@selector(aacSelectChild:)];
+        row.tag=(NSInteger)i; row.titleLabel.lineBreakMode=NSLineBreakByTruncatingMiddle;
+        row.titleLabel.adjustsFontSizeToFitWidth=NO; row.titleLabel.font=AACRoundedFont(16,UIFontWeightMedium);
+        [self.childList addSubview:row];
+    }
+    self.hint.text=[NSString stringWithFormat:@"%lu lớp con · chạm để chọn",(unsigned long)items.count];
+    [self aacLayoutPanel];
+}
+- (void)aacSelectChild:(UIButton *)sender {
+    if (sender.tag<0 || (NSUInteger)sender.tag>=self.childItems.count) return;
+    id item=self.childItems[(NSUInteger)sender.tag];
+    UIView *owner=self.picked;
+    CALayer *base=self.inspectingIndependentLayer?self.hitLayer:owner.layer;
+    if (!owner || owner.window!=self.window || !base) { [self aacCloseChildren]; [self aacLayoutPanel]; return; }
+    if ([item isKindOfClass:UIView.class]) {
+        UIView *v=(UIView *)item;
+        if (v.superview!=owner || !AACElementAllowed(v)) { [self aacCloseChildren]; [self aacLayoutPanel]; self.hint.text=@"Lớp con đã thay đổi · mở lại danh sách"; return; }
+        [self aacCloseChildren]; [self aacDiscardDraft];
+        self.inspectingIndependentLayer=NO; self.hitLayer=nil; [self aacShow:v];
+    } else if ([item isKindOfClass:CALayer.class]) {
+        CALayer *l=(CALayer *)item;
+        if (l.superlayer!=base) { [self aacCloseChildren]; [self aacLayoutPanel]; self.hint.text=@"Lớp con đã thay đổi · mở lại danh sách"; return; }
+        [self aacCloseChildren]; [self aacDiscardDraft];
+        self.inspectingIndependentLayer=YES; self.hitLayer=l; [self aacShow:owner];
+    }
 }
 - (void)aacFindBackground {
     UIView *v=self.picked;
@@ -26182,7 +26320,7 @@ static const void *kAACLiveInspector = &kAACLiveInspector;
     else { self.draft=[before mutableCopy]; if (self.draft.count) [self aacPreviewDraft]; self.hint.text=@"Không thể tô lớp này · thử lớp cha"; }
 }
 - (void)aacClear {
-    if (!AACElementAllowed(self.picked) || !AACBgManualAllowed(self.picked)) { self.hint.text=@"Lớp được bảo vệ"; return; }
+    if (!AACBgInspectCanClear(self.picked)) { self.hint.text=@"Lớp được bảo vệ"; return; }
     if (!self.editing) [self aacEdit];
     if (!self.editing) return;
     [self.draft removeObjectForKey:@"mesh"];
@@ -26350,7 +26488,8 @@ static const void *kAACLiveInspector = &kAACLiveInspector;
     if (preview) AACElementRestore(v);
     if ([old[@"enabled"] boolValue] && (preview || active!=old)) AACElementApply(v,old);
     if (preview || ([old[@"enabled"] boolValue] && active!=old)) AACElementUpdateNow(v,YES);
-    self.editing=NO; [self.panel insertSubview:self.info belowSubview:self.buttons.firstObject]; self.info.scrollEnabled=YES;
+    self.editing=NO; self.showingDetails=NO; [self.buttons[8] setTitle:@"Thông tin" forState:UIControlStateNormal];
+    [self.panel insertSubview:self.info belowSubview:self.buttons.firstObject]; self.info.scrollEnabled=YES;
     [self.editor removeFromSuperview]; self.editor=nil; self.sliders=nil; self.readouts=nil; self.fields=nil;
     self.hexField=nil; self.hexLabel=nil; self.summaryLabel=nil; self.draft=nil; self.initial=nil;
     [self setNeedsLayout];
@@ -26433,6 +26572,30 @@ static UIView *AACLiveInspectorHit(UIWindow *w, CGPoint p, UIEvent *event) {
     CGPoint local=[w convertPoint:p toView:panel];
     if (!CGRectContainsPoint(panel.bounds,local)) return nil;
     return [panel hitTest:local withEvent:event] ?: panel;
+}
+
+// Outside the panel, prevent app buttons/context menus from consuming a selection tap.
+// Deliver the gesture to the nearest scroll view so vertical scrolling still works.
+static UIView *AACLiveInspectorSelectionHit(UIWindow *w, CGPoint p, UIEvent *event, UIView *normal) {
+    if (!normal || !event || event.type!=UIEventTypeTouches) return normal;
+    AACWeak *ref=objc_getAssociatedObject(w,kAACLiveInspector);
+    AACBgInspector *inspector=(AACBgInspector *)ref.obj;
+    if (!inspector || inspector.window!=w || inspector.hidden || inspector.alpha<0.01 ||
+        inspector.panel.hidden || inspector.sheetClosing || !inspector.pickTap.enabled ||
+        !inspector.userInteractionEnabled || inspector.panel.superview!=inspector ||
+        normal==inspector || [normal isDescendantOfView:inspector] ||
+        CGRectContainsPoint(inspector.panel.bounds,[w convertPoint:p toView:inspector.panel])) return normal;
+    BOOL action=NO;
+    UIScrollView *scroll=nil;
+    for (UIView *v=normal; v && v!=w; v=v.superview) {
+        if ([v isKindOfClass:UIScrollView.class]) { scroll=(UIScrollView *)v; break; }
+        if (AACBgInspectButton(v)) action=YES;
+        if (@available(iOS 13.0,*)) {
+            for (id interaction in v.interactions) if ([interaction isKindOfClass:UIContextMenuInteraction.class]) { action=YES; break; }
+        }
+    }
+    if (!action) return normal;
+    return scroll ?: inspector;
 }
 
 // Bộ lọc: cùng kho quy tắc cũ, sửa theo ID kể cả khi view chưa xuất hiện.
@@ -28852,6 +29015,8 @@ static void Setup(UIWindow *w) {
     if (OnMain() && !self.hidden && self.userInteractionEnabled && self.alpha>=0.01) {
         UIView *hit=AACLiveInspectorHit(self,p,event);
         if (hit) return hit;
+        UIView *normal=%orig;
+        return AACLiveInspectorSelectionHit(self,p,event,normal);
     }
     return %orig;
 }
