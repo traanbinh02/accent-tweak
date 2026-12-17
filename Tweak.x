@@ -23461,8 +23461,12 @@ static void AACLayoutTiles(UIView *row, NSArray<UIButton *> *tiles, int perRow) 
 }
 @end
 
-// ---- Trò chơi: mỗi ngày 10 quả trứng (bé cũ + bé mới, vị trí xáo trộn), chọn một quả, chạm để giúp bé chui ra.
+// ---- Trò chơi: mỗi ngày 10 quả trứng (bé cũ + bé mới, vị trí cố định 3–4–3), chọn một quả, chạm để giúp bé chui ra.
 @interface AACEggGameVC : AACBaseTableVC
+- (void)aacClearHatchFX;
+- (void)aacLayoutRewards;
+- (void)aacUpdateRewards;
+- (void)aacHatch;
 @end
 
 @implementation AACEggGameVC {
@@ -23477,7 +23481,13 @@ static void AACLayoutTiles(UIView *row, NSArray<UIButton *> *tiles, int perRow) 
     AACPetView *_pet;
     UIButton *_again;
     NSArray<NSNumber *> *_ids;
-    int _state, _chosen, _taps, _spots[10], _slot[10];
+    int _state, _chosen, _taps, _spots[10];
+    NSUInteger _hatchGeneration;
+    UIScrollView *_rewardStrip;
+    NSMutableArray<UIImageView *> *_rewardTiles;
+    NSMutableArray<NSNumber *> *_rewardOrder;
+    NSMutableArray<UIView *> *_hatchFX;
+    UIImageView *_reveal;
 }
 
 - (instancetype)init { return [super initWithStyle:UITableViewStyleInsetGrouped]; }
@@ -23514,9 +23524,9 @@ static void AACLayoutTiles(UIView *row, NSArray<UIButton *> *tiles, int perRow) 
     _stage = [UIView new];
     self.tableView.backgroundView = _stage;
     _ids = AACEggDailyIds();
+    _chosen = -1;
     NSInteger day = AACToday();
     for (int i = 0; i < 10; i++) _spots[i] = 1 + (int)((day * 7 + i * 13) % 31);
-    [self aacShuffleSlots];
     _pill = [self aacLabel:AACRoundedFont(13, UIFontWeightBold) color:UIColor.labelColor];
     _pill.backgroundColor = AACChipColor();
     _pill.layer.cornerRadius = 15;
@@ -23556,7 +23566,7 @@ static void AACLayoutTiles(UIView *row, NSArray<UIButton *> *tiles, int perRow) 
     _big.contentMode = UIViewContentModeScaleToFill;
     _big.userInteractionEnabled = YES;
     _big.hidden = YES;
-    [_big addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(aacCrack)]];
+    _big.userInteractionEnabled = NO; // Một lần chọn, tự chạy toàn bộ hiệu ứng nở.
     [_stage addSubview:_big];
     for (int i = 0; i < 3; i++) {
         _dots[i] = [UIView new];
@@ -23575,6 +23585,16 @@ static void AACLayoutTiles(UIView *row, NSArray<UIButton *> *tiles, int perRow) 
     _again.layer.cornerCurve = kCACornerCurveContinuous;
     [_again addTarget:self action:@selector(aacAgain) forControlEvents:UIControlEventTouchUpInside];
     [_stage addSubview:_again];
+    _hatchFX = [NSMutableArray array];
+    _rewardTiles = [NSMutableArray array];
+    _rewardOrder = [NSMutableArray array];
+    _rewardStrip = [UIScrollView new];
+    _rewardStrip.showsHorizontalScrollIndicator = NO;
+    _rewardStrip.alwaysBounceHorizontal = NO;
+    [_stage addSubview:_rewardStrip];
+    _reveal = [UIImageView new]; AACPixelate(_reveal);
+    _reveal.userInteractionEnabled = NO; _reveal.hidden = YES;
+    [_stage addSubview:_reveal];
     [self aacShowChoose:NO];
 }
 
@@ -23583,15 +23603,58 @@ static void AACLayoutTiles(UIView *row, NSArray<UIButton *> *tiles, int perRow) 
     // đã online đủ 10 phút và mở hết trứng: nạp lứa trứng mới
     if (_state == 0 && [self aacLeft] == 0 && AACEggActiveSec() >= AACEGG_WAIT) {
         _ids = AACEggDailyIds();
-        [self aacShuffleSlots];
+        _chosen = -1; [_rewardOrder removeAllObjects];
         [self aacShowChoose:NO];
     }
 }
 
-// Mỗi lần mở: xáo vị trí 10 quả trứng
-- (void)aacShuffleSlots {
-    for (int i = 0; i < 10; i++) _slot[i] = i;
-    for (int i = 9; i > 0; i--) { int j = (int)arc4random_uniform((uint32_t)(i + 1)); int t = _slot[i]; _slot[i] = _slot[j]; _slot[j] = t; }
+// Chỉ animate hình quả trứng; vị trí nút và bóng giữ nguyên để không lệch điểm chạm.
+// Nhịp và độ nghiêng tham chiếu video: ~1.7 giây, nhún lên 5pt, nghiêng nhẹ ~3 độ.
+- (void)aacStartEggMotion {
+    if (_state != 0 || !self.view.window) return;
+    static const double phase[10] = {0.85,0.98,0.50,0.62,0.97,0.00,0.10,0.45,0.93,0.93};
+    const CFTimeInterval duration = 1.7;
+    CFTimeInterval now = CACurrentMediaTime();
+    NSUInteger used = [self aacUsed];
+    CGFloat sc = MAX(1.0, AACScreenScale(self.view));
+    CGFloat hop = round(5.0 * sc) / sc;
+    CGFloat drift = round(1.4 * sc) / sc;
+    CAMediaTimingFunction *ease = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+    for (NSUInteger i = 0; i < _eggImgs.count && i < 10; i++) {
+        CALayer *l = _eggImgs[i].layer;
+        if ((used >> i) & 1) { [l removeAnimationForKey:@"wiggle"]; continue; }
+        if ([l animationForKey:@"wiggle"]) continue;
+        CAKeyframeAnimation *y = [CAKeyframeAnimation animationWithKeyPath:@"transform.translation.y"];
+        y.values = @[@0, @(-hop), @0];
+        CAKeyframeAnimation *x = [CAKeyframeAnimation animationWithKeyPath:@"transform.translation.x"];
+        x.values = @[@0, @(drift), @0];
+        CAKeyframeAnimation *r = [CAKeyframeAnimation animationWithKeyPath:@"transform.rotation.z"];
+        r.values = @[@(-M_PI / 60.0), @0, @(-M_PI / 60.0)];
+        for (CAKeyframeAnimation *a in @[y, x, r]) {
+            a.keyTimes = @[@0, @0.5, @1];
+            a.timingFunctions = @[ease, ease];
+            a.calculationMode = kCAAnimationLinear;
+            a.duration = duration;
+        }
+        CAAnimationGroup *motion = [CAAnimationGroup animation];
+        motion.animations = @[y, x, r];
+        motion.duration = duration;
+        motion.repeatCount = HUGE_VALF;
+        motion.beginTime = [l convertTime:now fromLayer:nil] - duration * phase[i];
+        [l addAnimation:motion forKey:@"wiggle"];
+    }
+}
+
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    [self aacStartEggMotion];
+}
+
+- (void)viewDidDisappear:(BOOL)animated {
+    [super viewDidDisappear:animated];
+    for (UIImageView *iv in _eggImgs) [iv.layer removeAnimationForKey:@"wiggle"];
+    if (_state != 0) { [self aacShowChoose:NO]; }
+    for (UIImageView *iv in _eggImgs) [iv.layer removeAnimationForKey:@"wiggle"];
 }
 
 - (void)aacOpenCollection { [self.navigationController pushViewController:[AACPetCollectionVC new] animated:YES]; }
@@ -23599,10 +23662,15 @@ static void AACLayoutTiles(UIView *row, NSArray<UIButton *> *tiles, int perRow) 
 // Trứng 16×20 ô, mỗi ô 3 điểm (khớp điểm ảnh) như ổ trứng 3 – 4 – 3
 - (CGRect)aacEggFrame:(int)i in:(CGSize)s {
     static const int row[10] = {0, 0, 0, 1, 1, 1, 1, 2, 2, 2}, col[10] = {0, 1, 2, 0, 1, 2, 3, 0, 1, 2};
-    CGFloat k = [self aacCell:3];
+    CGFloat available = s.height - self.tableView.adjustedContentInset.top - self.tableView.adjustedContentInset.bottom;
+    CGFloat k = [self aacCell:MIN(3.0, MAX(1.5, (available - 335.0) / 60.0))];
     CGFloat ew = AACEGG_W * k, eh = AACEGG_H * k;
-    CGFloat dx = MIN(95.0, (s.width - ew - 32) / 3), dy = eh + 50;
-    CGFloat midY = MAX(self.tableView.adjustedContentInset.top + 230 + dy, s.height * 0.57);
+    CGFloat dx = MIN(95.0, (s.width - ew - 32) / 3);
+    CGFloat top = self.tableView.adjustedContentInset.top;
+    CGFloat bottom = s.height - self.tableView.adjustedContentInset.bottom;
+    CGFloat floorY = bottom - 150; // phía trên ô Pet đã nở và nút bộ sưu tập
+    CGFloat dy = MIN(eh + 50, MAX(eh + 5, (floorY - top - 177 - eh) / 2));
+    CGFloat midY = MIN(MAX(top + 177 + dy + eh / 2, s.height * 0.54), floorY - dy - eh / 2);
     int n = row[i] == 1 ? 4 : 3;
     CGFloat cx = s.width / 2 + (col[i] - (n - 1) / 2.0) * dx;
     CGFloat cy = midY + (row[i] - 1) * dy;
@@ -23636,9 +23704,9 @@ static void AACLayoutTiles(UIView *row, NSArray<UIButton *> *tiles, int perRow) 
     _pill.frame = CGRectMake(20, top + 6, ps.width + 28, 30);
     _titleL.frame = CGRectMake(24, top + 52, s.width - 48, 76);
     _subL.frame = CGRectMake(36, CGRectGetMaxY(_titleL.frame) + 2, s.width - 72, 44);
-    if (_state == 0) for (int i = 0; i < 10; i++) [self aacLayoutEgg:_eggs[(NSUInteger)i] frame:[self aacEggFrame:_slot[i] in:s]];
+    if (_state == 0) for (int i = 0; i < 10; i++) [self aacLayoutEgg:_eggs[(NSUInteger)i] frame:[self aacEggFrame:i in:s]];
     CGRect bf = [self aacBigFrame:s];
-    if (_state == 1 && CGAffineTransformIsIdentity(_big.transform)) _big.frame = bf;
+    // _big.frame được điều khiển bởi chuỗi animation nở, không ghi đè khi layout.
     _bigShadow.frame = CGRectMake(CGRectGetMidX(bf) - bf.size.width * 0.38, CGRectGetMaxY(bf) - 6, bf.size.width * 0.76, 16);
     _bigShadow.layer.cornerRadius = 8;
     for (int i = 0; i < 3; i++) _dots[i].frame = CGRectMake(s.width / 2 - 26 + i * 18, CGRectGetMaxY(bf) + 30, 14, 8);
@@ -23649,6 +23717,8 @@ static void AACLayoutTiles(UIView *row, NSArray<UIButton *> *tiles, int perRow) 
     _pet.frame = CGRectMake((s.width - 200) / 2, cy - 110, 200, 200);
     _nameL.frame = CGRectMake(24, cy + gs / 2 + 2, s.width - 48, 56);
     _again.frame = CGRectMake(32, s.height - self.tableView.adjustedContentInset.bottom - 76, s.width - 64, 50);
+    _rewardStrip.frame = CGRectMake(20, MAX(top + 180, CGRectGetMinY(_again.frame) - 66), MAX(1, s.width - 40), 56);
+    [self aacLayoutRewards];
 }
 
 - (void)aacSetPill {
@@ -23661,8 +23731,15 @@ static void AACLayoutTiles(UIView *row, NSArray<UIButton *> *tiles, int perRow) 
 }
 
 - (void)aacShowChoose:(BOOL)anim {
+    ++_hatchGeneration;
     _state = 0;
     _taps = 0;
+    [self aacClearHatchFX];
+    _big.alpha = 1; _bigShadow.alpha = 1;
+    _reveal.hidden = YES; _reveal.alpha = 1; _reveal.transform = CGAffineTransformIdentity;
+    [_reveal.layer removeAllAnimations];
+    [_glow.layer removeAllAnimations]; _glow.transform = CGAffineTransformIdentity;
+    _pet.alpha = 1; _pet.transform = CGAffineTransformIdentity;
     NSUInteger used = [self aacUsed];
     int left = [self aacLeft];
     _titleL.text = left ? AACL(@"Chọn một quả trứng") : AACL(@"Hết trứng rồi");
@@ -23686,171 +23763,209 @@ static void AACLayoutTiles(UIView *row, NSArray<UIButton *> *tiles, int perRow) 
         UIImageView *iv = _eggImgs[(NSUInteger)i];
         BOOL u = (used >> i) & 1;
         iv.image = AACEggImage(u ? 2 : 0, _spots[i]);
+        [b.layer removeAllAnimations];
         b.enabled = !u;
-        b.hidden = NO;
-        if (s.width > 10) [self aacLayoutEgg:b frame:[self aacEggFrame:_slot[i] in:s]];
-        CGFloat a = u ? 0.22 : 1;
-        if (anim) {
-            b.alpha = 0;
-            b.transform = CGAffineTransformMakeTranslation(0, 24);
-            [UIView animateWithDuration:0.45 delay:0.03 * i usingSpringWithDamping:0.7 initialSpringVelocity:0.5 options:UIViewAnimationOptionAllowUserInteraction animations:^{
-                b.alpha = a;
-                b.transform = CGAffineTransformIdentity;
-            } completion:nil];
-        } else {
-            b.alpha = a;
-            b.transform = CGAffineTransformIdentity;
-        }
+        b.hidden = u;
+        if (s.width > 10) [self aacLayoutEgg:b frame:[self aacEggFrame:i in:s]];
+        b.alpha = (u || anim) ? 0 : 1;
+        b.transform = CGAffineTransformIdentity;
         [iv.layer removeAnimationForKey:@"wiggle"];
-        if (!u) [self aacWiggle:iv.layer delay:(double)arc4random_uniform(30) / 10.0 strong:NO];
     }
+    [self aacUpdateRewards];
+    if (anim) [UIView animateWithDuration:0.28 delay:0 options:UIViewAnimationOptionAllowUserInteraction animations:^{
+        for (UIButton *b in self->_eggs) if (!b.hidden) b.alpha = 1;
+    } completion:nil];
+    [self aacStartEggMotion];
 }
 
-// Lắc lư bằng cách dịch ngang từng nấc (không xoay → trứng pixel không bị méo)
-- (void)aacWiggle:(CALayer *)l delay:(double)d strong:(BOOL)strong {
-    CGFloat sc = AACScreenScale(self.view);
-    CGFloat k = strong ? round(4 * sc) / sc : round(2 * sc) / sc;
-    CAKeyframeAnimation *a = [CAKeyframeAnimation animationWithKeyPath:@"transform.translation.x"];
-    a.values = @[@0, @(-k), @(k), @(-k), @(k), @0, @0];
-    a.keyTimes = @[@0, @0.06, @0.12, @0.18, @0.24, @0.3, @1];
-    a.calculationMode = kCAAnimationDiscrete;
-    a.duration = strong ? 1.4 : 3.2;
-    a.repeatCount = HUGE_VALF;
-    a.beginTime = CACurrentMediaTime() + d;
-    [l addAnimation:a forKey:@"wiggle"];
+// Hiệu ứng nở trứng tham chiếu video: phóng vào giữa → nứt/rung → tách vỏ → confetti → ô Pet.
+- (void)aacClearHatchFX {
+    for (UIView *v in [_hatchFX copy]) { [v.layer removeAllAnimations]; [v removeFromSuperview]; }
+    [_hatchFX removeAllObjects];
 }
-
+- (void)aacAfter:(NSTimeInterval)delay generation:(NSUInteger)generation run:(void (^)(AACEggGameVC *vc))run {
+    __weak AACEggGameVC *weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        AACEggGameVC *vc = weakSelf;
+        if (vc && vc->_hatchGeneration == generation && vc->_state != 0 && vc.viewIfLoaded.window) run(vc);
+    });
+}
+- (void)aacLayoutRewards {
+    CGFloat x = 0;
+    for (UIImageView *iv in _rewardTiles) { iv.frame = CGRectMake(x, 3, 50, 50); x += 60; }
+    _rewardStrip.contentSize = CGSizeMake(MAX(0, x - 10), 56);
+}
+- (void)aacUpdateRewards {
+    for (UIView *v in _rewardTiles) [v removeFromSuperview];
+    [_rewardTiles removeAllObjects];
+    NSUInteger used = [self aacUsed];
+    // Giữ thứ tự Pet vừa nở trong phiên; lứa đã lưu từ trước dùng thứ tự ô gốc.
+    for (NSNumber *n in [_rewardOrder copy]) {
+        NSInteger i = n.integerValue;
+        if (i < 0 || i >= 10 || !(used & (1u << i))) [_rewardOrder removeObject:n];
+    }
+    for (NSUInteger i = 0; i < MIN((NSUInteger)10, _ids.count); i++)
+        if ((used & (1u << i)) && ![_rewardOrder containsObject:@(i)]) [_rewardOrder addObject:@(i)];
+    for (NSNumber *n in _rewardOrder) {
+        NSUInteger i = n.unsignedIntegerValue;
+        if (i >= _ids.count) continue;
+        UIImageView *iv = [[UIImageView alloc] initWithImage:AACPetImage(AACPetSpecFor(_ids[i].intValue), 0, 0)];
+        AACPixelate(iv); iv.contentMode = UIViewContentModeScaleAspectFit;
+        iv.backgroundColor = AACChipColor(); iv.layer.cornerRadius = 10;
+        iv.layer.borderWidth = (int)i == _chosen ? 1.5 : 0.5;
+        iv.layer.borderColor = ((int)i == _chosen ? AACLavender() : UIColor.separatorColor).CGColor;
+        iv.tag = (NSInteger)i;
+        [_rewardStrip addSubview:iv]; [_rewardTiles addObject:iv];
+    }
+    [self aacLayoutRewards];
+    _rewardStrip.hidden = !_rewardTiles.count;
+}
+- (UIImage *)aacHatchImage:(int)stage half:(int)half {
+    uint32_t px[AACEGG_H][AACEGG_W];
+    AACEggRender(stage == 2 ? 2 : 0, _spots[_chosen], px);
+    if (stage == 1) {
+        const int crack[4][2] = {{7,10},{8,11},{9,10},{9,9}};
+        for (int i = 0; i < 4; i++) if (px[crack[i][1]][crack[i][0]]) px[crack[i][1]][crack[i][0]] = 0xFF000000u | AACPET_K;
+    }
+    if (half) {
+        for (int y = 0; y < AACEGG_H; y++) for (int x = 0; x < AACEGG_W; x++) {
+            int split = 10 + ((x & 1) == 0);
+            if ((half < 0 && y > split) || (half > 0 && y <= split)) px[y][x] = 0;
+        }
+    }
+    return AACPixelImage(&px[0][0], AACEGG_W, AACEGG_H);
+}
+- (void)aacHatchShake:(CGFloat)angle duration:(CFTimeInterval)duration {
+    CAKeyframeAnimation *r = [CAKeyframeAnimation animationWithKeyPath:@"transform.rotation.z"];
+    r.values = @[@0, @(-angle), @(angle * 0.85), @(-angle * 0.7), @(angle * 0.45), @0];
+    r.keyTimes = @[@0,@0.16,@0.34,@0.52,@0.76,@1]; r.duration = duration;
+    CAKeyframeAnimation *x = [CAKeyframeAnimation animationWithKeyPath:@"transform.translation.x"];
+    x.values = @[@0,@(-3),@3,@(-2),@2,@0]; x.keyTimes = r.keyTimes; x.duration = duration;
+    CAAnimationGroup *g = [CAAnimationGroup animation]; g.animations = @[r,x]; g.duration = duration;
+    [_big.layer addAnimation:g forKey:@"hatchShake"];
+}
 - (void)aacPick:(UIButton *)b {
-    if (_state != 0) return;
-    _state = 1;
-    _chosen = (int)b.tag;
-    _taps = 0;
+    if (_state != 0 || b.tag < 0 || b.tag >= 10 || ([self aacUsed] & (1u << b.tag))) return;
+    _state = 1; _chosen = (int)b.tag; _taps = 0;
+    NSUInteger gen = ++_hatchGeneration;
     [[UISelectionFeedbackGenerator new] selectionChanged];
+    CGRect from = [_eggImgs[(NSUInteger)_chosen] convertRect:_eggImgs[(NSUInteger)_chosen].bounds toView:_stage];
     for (UIButton *e in _eggs) {
         [_eggImgs[(NSUInteger)e.tag].layer removeAnimationForKey:@"wiggle"];
-        [UIView animateWithDuration:0.25 animations:^{
-            e.alpha = 0;
-            e.transform = CGAffineTransformMakeTranslation(0, e == b ? 0 : 20);
-        } completion:^(BOOL f) { e.hidden = YES; }];
+        e.enabled = NO;
+        if (e == b) { e.hidden = YES; continue; }
+        [UIView animateWithDuration:0.32 animations:^{ e.alpha = 0; } completion:^(BOOL f) { if (self->_hatchGeneration == gen) e.hidden = YES; }];
     }
-    CGSize s = _stage.bounds.size;
-    CGRect bf = [self aacBigFrame:s];
-    _big.image = AACEggImage(0, _spots[_chosen]);
-    _big.frame = bf;
-    _big.hidden = NO;
-    _big.alpha = 0;
-    _big.transform = CGAffineTransformMakeTranslation(0, 30);
-    _bigShadow.hidden = NO;
-    _bigShadow.alpha = 0;
-    [UIView animateWithDuration:0.45 delay:0.1 usingSpringWithDamping:0.75 initialSpringVelocity:0.4 options:0 animations:^{
-        self->_big.alpha = 1;
-        self->_big.transform = CGAffineTransformIdentity;
-        self->_bigShadow.alpha = 1;
-    } completion:^(BOOL f) { [self aacWiggle:self->_big.layer delay:0.2 strong:YES]; }];
-    [UIView transitionWithView:_titleL duration:0.25 options:UIViewAnimationOptionTransitionCrossDissolve animations:^{
-        self->_titleL.text = AACL(@"Nó đang động đậy…");
-        self->_subL.text = nil;
+    _big.image = [self aacHatchImage:0 half:0];
+    _big.transform = CGAffineTransformIdentity; _big.frame = from; _big.alpha = 1; _big.hidden = NO;
+    _bigShadow.hidden = NO; _bigShadow.alpha = 0;
+    CGRect target = [self aacBigFrame:_stage.bounds.size];
+    [UIView animateWithDuration:0.48 delay:0 options:UIViewAnimationOptionCurveEaseInOut animations:^{
+        self->_big.frame = target; self->_bigShadow.alpha = 1;
     } completion:nil];
-    _hintL.text = AACL(@"Chạm vào trứng để giúp bé chui ra");
-    [self aacSetDots:0];
-    [UIView animateWithDuration:0.3 delay:0.3 options:0 animations:^{
-        self->_hintL.alpha = 1;
-        for (int i = 0; i < 3; i++) self->_dots[i].alpha = 1;
-    } completion:nil];
+    _titleL.text = AACL(@"Nó đang động đậy…"); _subL.text = nil; _hintL.alpha = 0;
+    for (int i = 0; i < 3; i++) _dots[i].alpha = 0;
+    [self aacAfter:0.72 generation:gen run:^(AACEggGameVC *vc) {
+        vc->_big.image = [vc aacHatchImage:1 half:0];
+        [vc aacHatchShake:0.08 duration:0.42];
+        [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight] impactOccurred];
+    }];
+    [self aacAfter:1.18 generation:gen run:^(AACEggGameVC *vc) {
+        vc->_big.image = [vc aacHatchImage:2 half:0];
+        [vc aacHatchShake:0.20 duration:0.72];
+        [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium] impactOccurred];
+    }];
+    [self aacAfter:1.95 generation:gen run:^(AACEggGameVC *vc) { [vc aacHatchShake:0.18 duration:0.58]; }];
+    [self aacAfter:2.65 generation:gen run:^(AACEggGameVC *vc) { [vc aacHatch]; }];
 }
-
-- (void)aacCrack {
-    if (_state != 1) return;
-    _taps++;
-    [self aacSetDots:_taps];
-    [[[UIImpactFeedbackGenerator alloc] initWithStyle:_taps >= 3 ? UIImpactFeedbackStyleHeavy : UIImpactFeedbackStyleMedium] impactOccurred];
-    CGFloat sc = AACScreenScale(self.view), k = round(6 * sc) / sc;
-    CAKeyframeAnimation *sh = [CAKeyframeAnimation animationWithKeyPath:@"transform.translation.x"];
-    sh.values = @[@0, @(-k), @(k), @(-k), @(k), @0];
-    sh.calculationMode = kCAAnimationDiscrete;
-    sh.duration = 0.3;
-    [_big.layer addAnimation:sh forKey:@"shake"];
-    if (_taps < 3) {
-        _big.image = AACEggImage(_taps, _spots[_chosen]);
-        if (_taps == 2) _hintL.text = AACL(@"Sắp nở rồi!");
-        return;
-    }
-    [self aacHatch];
-}
-
 - (void)aacBurst:(CGPoint)c color:(UIColor *)col count:(int)n dist:(CGFloat)d size:(CGFloat)sz {
+    NSUInteger gen = _hatchGeneration;
     for (int i = 0; i < n; i++) {
-        UIView *p = [[UIView alloc] initWithFrame:CGRectMake(0, 0, sz, sz)];
-        p.backgroundColor = col;
-        p.center = c;
-        p.userInteractionEnabled = NO;
-        objc_setAssociatedObject(p, kNoTouch, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        [_stage addSubview:p];
-        double ang = (M_PI * 2 * i) / n + (double)arc4random_uniform(100) / 200.0;
-        CGFloat r = d * (0.6 + (CGFloat)arc4random_uniform(40) / 100.0);
-        [UIView animateWithDuration:0.7 delay:0 options:UIViewAnimationOptionCurveEaseOut animations:^{
-            p.center = CGPointMake(c.x + cos(ang) * r, c.y + sin(ang) * r);
-            p.alpha = 0;
-        } completion:^(BOOL f) { [p removeFromSuperview]; }];
+        UIView *p = [[UIView alloc] initWithFrame:CGRectMake(0,0,sz,sz)];
+        p.backgroundColor = col; p.center = c; p.userInteractionEnabled = NO;
+        objc_setAssociatedObject(p,kNoTouch,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [_stage addSubview:p]; [_hatchFX addObject:p];
+        CGFloat a = (CGFloat)(2*M_PI*i/MAX(1,n)) + arc4random_uniform(100)/100.0;
+        CGFloat r = d*(0.65+arc4random_uniform(35)/100.0);
+        [UIView animateWithDuration:0.48 delay:0 options:UIViewAnimationOptionCurveEaseOut animations:^{
+            p.center = CGPointMake(c.x+cos(a)*r,c.y+sin(a)*r); p.alpha = 0;
+        } completion:^(BOOL f) { [p removeFromSuperview]; if (self->_hatchGeneration==gen) [self->_hatchFX removeObject:p]; }];
     }
 }
-
+- (void)aacConfetti:(CGPoint)c {
+    const uint32_t palette[] = {0xF6C847,0xFF8F36,0xE94589,0x9B70E8,0x2DBFA8,0x25242D,0xFFF1BB};
+    NSUInteger gen = _hatchGeneration;
+    for (int i = 0; i < 64; i++) {
+        CGFloat size = 2.0 + arc4random_uniform(4);
+        UIView *p = [[UIView alloc] initWithFrame:CGRectMake(0,0,size,size)];
+        p.backgroundColor = AACHexColor(palette[i%7],1); p.center = c; p.userInteractionEnabled = NO;
+        objc_setAssociatedObject(p,kNoTouch,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [_stage addSubview:p]; [_hatchFX addObject:p];
+        CGFloat dx = ((NSInteger)arc4random_uniform(321)-160)*1.05;
+        CGFloat up = 65 + arc4random_uniform(155), fall = 55 + arc4random_uniform(125);
+        CGFloat turn = (i&1 ? 1 : -1)*(0.5+arc4random_uniform(200)/100.0);
+        NSTimeInterval duration = 1.15+arc4random_uniform(55)/100.0;
+        [UIView animateKeyframesWithDuration:duration delay:arc4random_uniform(9)/100.0 options:UIViewKeyframeAnimationOptionCalculationModeLinear animations:^{
+            [UIView addKeyframeWithRelativeStartTime:0 relativeDuration:0.32 animations:^{ p.center=CGPointMake(c.x+dx*0.65,c.y-up); p.transform=CGAffineTransformMakeRotation(turn); }];
+            [UIView addKeyframeWithRelativeStartTime:0.32 relativeDuration:0.68 animations:^{ p.center=CGPointMake(c.x+dx,c.y+fall); p.transform=CGAffineTransformMakeRotation(turn*2); p.alpha=0; }];
+        } completion:^(BOOL f){ [p removeFromSuperview]; if (self->_hatchGeneration==gen) [self->_hatchFX removeObject:p]; }];
+    }
+}
 - (void)aacHatch {
+    if (_state != 1 || _chosen < 0 || _chosen >= 10 || ([self aacUsed] & (1u << _chosen))) return;
     _state = 2;
+    NSUInteger gen = _hatchGeneration;
     int pid = _chosen < (int)_ids.count ? _ids[(NSUInteger)_chosen].intValue : 0;
     AACPetSpec ns = AACPetSpecFor(pid);
-    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
-    [d setInteger:(NSInteger)([self aacUsed] | (1u << _chosen)) forKey:kEggUsedKey];
-    BOOL isNew = AACPetAddOwned(pid);
+    [NSUserDefaults.standardUserDefaults setInteger:(NSInteger)([self aacUsed] | (1u << _chosen)) forKey:kEggUsedKey];
+    BOOL isNew = AACPetAddOwned(pid); AACPetSelect(pid); [self aacSetPill];
+    if (![_rewardOrder containsObject:@(_chosen)]) [_rewardOrder addObject:@(_chosen)];
     [_big.layer removeAllAnimations];
-    CGPoint c = _big.center;
-    CGFloat sc = AACScreenScale(self.view);
-    CGFloat px = round(8 * sc) / sc;
-    [self aacBurst:c color:AACHexColor(0xF7F0DC, 1) count:14 dist:120 size:px * 1.5];
-    [self aacBurst:c color:AACHexColor(0xDCCFAE, 1) count:8 dist:90 size:px];
-    [UIView animateWithDuration:0.22 animations:^{
-        self->_big.alpha = 0;
-        self->_bigShadow.alpha = 0;
-        self->_hintL.alpha = 0;
-        for (int i = 0; i < 3; i++) self->_dots[i].alpha = 0;
-    } completion:^(BOOL f) { self->_big.hidden = YES; self->_bigShadow.hidden = YES; }];
+    CGRect bf = [self aacBigFrame:_stage.bounds.size]; CGPoint c = CGPointMake(CGRectGetMidX(bf),CGRectGetMidY(bf));
+    _big.hidden = YES; _bigShadow.hidden = YES;
+    // Hai nửa vỏ tách theo đường nứt pixel, không dùng ảnh hoặc tài nguyên ngoài.
+    for (int i = 0; i < 2; i++) {
+        UIImageView *shell = [[UIImageView alloc] initWithImage:[self aacHatchImage:2 half:i?1:-1]];
+        AACPixelate(shell); shell.contentMode = UIViewContentModeScaleToFill; shell.frame = bf; shell.userInteractionEnabled=NO;
+        [_stage addSubview:shell]; [_hatchFX addObject:shell];
+        [UIView animateWithDuration:0.43 delay:0 options:UIViewAnimationOptionCurveEaseOut animations:^{
+            shell.transform=CGAffineTransformRotate(CGAffineTransformMakeTranslation(i?30:-35,i?48:-115),i?0.22:-0.55); shell.alpha=0;
+        } completion:^(BOOL f){ [shell removeFromSuperview]; if (self->_hatchGeneration==gen) [self->_hatchFX removeObject:shell]; }];
+    }
+    _glow.backgroundColor = [UIColor.whiteColor colorWithAlphaComponent:0.75];
+    _glow.transform = CGAffineTransformMakeScale(0.18,0.18); _glow.alpha=1;
+    [UIView animateWithDuration:0.42 animations:^{ self->_glow.transform=CGAffineTransformIdentity; self->_glow.alpha=0; }];
+    _reveal.transform=CGAffineTransformIdentity; _reveal.image = AACPetImage(ns,0,0); _reveal.frame=CGRectMake(c.x-78,c.y-78,156,156);
+    _reveal.transform=CGAffineTransformMakeScale(0.65,0.65); _reveal.alpha=0; _reveal.hidden=NO;
+    [_stage bringSubviewToFront:_reveal];
+    [UIView animateWithDuration:0.35 delay:0 usingSpringWithDamping:0.66 initialSpringVelocity:0.5 options:0 animations:^{ self->_reveal.alpha=1; self->_reveal.transform=CGAffineTransformIdentity; } completion:nil];
+    [self aacBurst:c color:AACHexColor(0xDCCFAE,1) count:12 dist:95 size:4];
+    [self aacBurst:c color:AACHexColor(0x28262D,1) count:8 dist:115 size:3];
     [[UINotificationFeedbackGenerator new] notificationOccurred:UINotificationFeedbackTypeSuccess];
-    uint32_t gp[6];
-    AACPetPalette(ns.pal, gp);
-    _glow.backgroundColor = AACHexColor(gp[0], 0.30);
-    _glow.transform = CGAffineTransformMakeScale(0.2, 0.2);
-    _pet.followCurrent = NO;
-    _pet.spec = ns;
-    _pet.hidden = NO;
-    _pet.alpha = 0;
-    _pet.transform = CGAffineTransformMakeTranslation(0, 24);
-    [UIView animateWithDuration:0.6 delay:0.1 usingSpringWithDamping:0.6 initialSpringVelocity:0.6 options:UIViewAnimationOptionAllowUserInteraction animations:^{
-        self->_glow.alpha = 1;
-        self->_glow.transform = CGAffineTransformIdentity;
-        self->_pet.alpha = 1;
-        self->_pet.transform = CGAffineTransformIdentity;
-    } completion:^(BOOL f) { [self->_pet celebrate]; }];
-    [self aacBurst:c color:[UIColor colorWithRed:1 green:0.8 blue:0.25 alpha:1] count:10 dist:160 size:px * 0.75];
-    AACPetSelect(pid);
-    [UIView transitionWithView:_titleL duration:0.3 options:UIViewAnimationOptionTransitionCrossDissolve animations:^{
-        self->_titleL.text = isNew ? AACL(@"Bé mới!") : AACL(@"Gặp lại bạn cũ!");
-        self->_subL.text = isNew ? AACL(@"Đã thêm vào Bộ sưu tập và đặt ở chân trang. Chạm, giữ hoặc chạm liên tục để chơi với bé.")
-                                 : AACL(@"Bé đã có trong Bộ sưu tập, giờ đang ở chân trang.");
-    } completion:nil];
-    _nameL.text = [NSString stringWithFormat:@"%@\n%@", AACPetTitle(pid), [NSString stringWithFormat:AACL(@"Bé số %d/%d · đã mở %lu"), pid + 1, AACPET_COUNT, (unsigned long)AACPetOwned().count]];
-    [UIView animateWithDuration:0.35 delay:0.45 options:0 animations:^{ self->_nameL.alpha = 1; } completion:nil];
-    [self aacSetPill];
-    [_again setTitle:([self aacLeft] ? AACL(@"Chọn quả khác") : AACL(@"Bộ sưu tập")) forState:UIControlStateNormal];
-    _again.hidden = NO;
-    _again.alpha = 0;
-    [UIView animateWithDuration:0.3 delay:0.6 options:UIViewAnimationOptionAllowUserInteraction animations:^{ self->_again.alpha = 1; } completion:nil];
+    _titleL.text = isNew ? AACL(@"Bé mới!") : AACL(@"Gặp lại bạn cũ!");
+    _subL.text = AACPetTitle(pid);
+    [self aacAfter:0.50 generation:gen run:^(AACEggGameVC *vc) { [vc aacConfetti:CGPointMake(c.x,c.y-40)]; }];
+    [self aacAfter:1.90 generation:gen run:^(AACEggGameVC *vc) {
+        [vc aacUpdateRewards];
+        UIImageView *tile=nil;
+        for (UIImageView *iv in vc->_rewardTiles) if (iv.tag==vc->_chosen) { tile=iv; break; }
+        if (!tile) { [vc aacShowChoose:YES]; return; }
+        [vc->_rewardStrip scrollRectToVisible:tile.frame animated:NO];
+        tile.alpha=0;
+        CGPoint dest=[tile convertPoint:CGPointMake(CGRectGetMidX(tile.bounds),CGRectGetMidY(tile.bounds)) toView:vc->_stage];
+        [UIView animateWithDuration:0.38 delay:0 options:UIViewAnimationOptionCurveEaseInOut animations:^{
+            vc->_reveal.center=dest; vc->_reveal.transform=CGAffineTransformMakeScale(0.31,0.31);
+        } completion:^(BOOL f){
+            if (vc->_hatchGeneration!=gen) return;
+            tile.alpha=1; [vc aacShowChoose:YES];
+        }];
+    }];
 }
 
 - (void)aacAgain {
     if ([self aacLeft] == 0) { [self aacOpenCollection]; if (_state == 2) [self aacShowChoose:NO]; return; }
     [[UISelectionFeedbackGenerator new] selectionChanged];
     [UIView animateWithDuration:0.2 animations:^{ self->_pet.alpha = 0; self->_nameL.alpha = 0; } completion:^(BOOL f) {
-        [self aacShuffleSlots];
         [self aacShowChoose:YES];
     }];
 }
