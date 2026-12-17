@@ -26116,6 +26116,32 @@ static NSDictionary *AACElementRuleByID(NSString *ruleID) {
     for (NSDictionary *r in AACElementRules()) if ([r[@"id"] isEqual:ruleID]) return r;
     return nil;
 }
+// Gộp các quy tắc có cùng class và thông số, nhưng vẫn giữ đường dẫn riêng từng view.
+// RGB không ảnh hưởng kết quả khi nền hoàn toàn trong suốt.
+static NSDictionary *AACElementGroupValues(NSDictionary *rule) {
+    NSMutableDictionary *values=[rule[@"values"] mutableCopy];
+    if (values[@"bgA"] && [values[@"bgA"] doubleValue]==0) {
+        [values removeObjectForKey:@"r"]; [values removeObjectForKey:@"g"]; [values removeObjectForKey:@"b"];
+    }
+    return values ?: @{};
+}
+static NSArray<NSArray<NSDictionary *> *> *AACElementRuleGroups(void) {
+    NSMutableArray<NSMutableArray<NSDictionary *> *> *groups=[NSMutableArray array];
+    for (NSDictionary *rule in AACElementRules()) {
+        NSString *name=rule[@"name"] ?: @"Phần tử";
+        NSDictionary *values=AACElementGroupValues(rule);
+        NSMutableArray<NSDictionary *> *match=nil;
+        for (NSMutableArray<NSDictionary *> *group in groups) {
+            NSDictionary *first=group.firstObject;
+            if ([(first[@"name"] ?: @"Phần tử") isEqual:name] && [AACElementGroupValues(first) isEqual:values]) {
+                match=group; break;
+            }
+        }
+        if (!match) { match=[NSMutableArray array]; [groups addObject:match]; }
+        [match addObject:rule];
+    }
+    return [groups copy];
+}
 static void AACElementRestoreRuleID(NSString *ruleID) {
     for (UIView *v in gAACElementEdited.allObjects) {
         NSDictionary *active=objc_getAssociatedObject(v,kAACElementActive);
@@ -26130,6 +26156,7 @@ static NSString *AACElementSavedHex(NSDictionary *d) {
 }
 @interface AACElementRuleEditVC : AACBaseTableVC
 @property(nonatomic,copy) NSString *ruleID;
+@property(nonatomic,copy) NSArray<NSString *> *ruleIDs;
 @property(nonatomic,strong) NSMutableDictionary *draft;
 @end
 @implementation AACElementRuleEditVC
@@ -26241,20 +26268,27 @@ static NSString *AACElementSavedHex(NSDictionary *d) {
     } else [self aacEditValue:@[@"alpha",@"corner",@"border"][ip.row] title:@[@"Độ đục phần tử",@"Bo góc",@"Độ dày viền"][ip.row] max:ip.row==0?1:ip.row==1?150:12];
 }
 - (void)aacSaveFilter {
-    NSDictionary *old=AACElementRuleByID(self.ruleID); if (!old) { [self.navigationController popViewControllerAnimated:YES]; return; }
-    // Khôi phục các thuộc tính đã bỏ khỏi bản sửa trước khi áp lại quy tắc cùng ID.
+    NSArray<NSString *> *ids=self.ruleIDs.count ? self.ruleIDs : (self.ruleID ? @[self.ruleID] : @[]);
+    NSSet *idSet=[NSSet setWithArray:ids];
+    NSMutableArray<NSDictionary *> *members=[NSMutableArray array];
+    for (NSDictionary *rule in AACElementRules()) if ([idSet containsObject:rule[@"id"]]) [members addObject:rule];
+    if (!members.count) { [self.navigationController popViewControllerAnimated:YES]; return; }
+    // Sửa một bộ lọc chung sẽ cập nhật tất cả đường dẫn thành viên, giữ ID và trạng thái riêng.
     NSMutableArray<UIView *> *affected=[NSMutableArray array];
     for (UIView *v in gAACElementEdited.allObjects) {
         NSDictionary *active=objc_getAssociatedObject(v,kAACElementActive);
-        if ([active[@"id"] isEqual:self.ruleID]) [affected addObject:v];
+        if (active[@"id"] && [idSet containsObject:active[@"id"]]) [affected addObject:v];
     }
-    AACElementRestoreRuleID(self.ruleID);
-    NSMutableArray *rules=AACElementRules(); [rules removeObjectIdenticalTo:old];
-    if (self.draft.count) { NSMutableDictionary *r=[old mutableCopy]; r[@"values"]=[self.draft copy]; [rules insertObject:r atIndex:0]; }
+    for (NSDictionary *rule in members) AACElementRestoreRuleID(rule[@"id"]);
+    NSMutableArray *rules=AACElementRules();
+    for (NSDictionary *rule in members) [rules removeObjectIdenticalTo:rule];
+    if (self.draft.count) {
+        for (NSDictionary *old in [members reverseObjectEnumerator]) {
+            NSMutableDictionary *r=[old mutableCopy]; r[@"values"]=[self.draft copy]; [rules insertObject:r atIndex:0];
+        }
+    }
     AACElementSaveRules();
-    for (UIView *v in affected) {
-        if (!objc_getAssociatedObject(v,kAACElementActive)) AACElementUpdateNow(v,YES);
-    }
+    for (UIView *v in affected) if (!objc_getAssociatedObject(v,kAACElementActive)) AACElementUpdateNow(v,YES);
     [self.navigationController popViewControllerAnimated:YES];
 }
 @end
@@ -26313,11 +26347,12 @@ static NSString *AACElementSavedHex(NSDictionary *d) {
 }
 - (void)aacAddRule { if (self.addAction) self.addAction(); }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return 1; }
-- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)section { return AACElementRules().count; }
-- (NSString *)tableView:(UITableView *)tv titleForFooterInSection:(NSInteger)section { return @"Mới nhất ở đầu. Bật/tắt công tắc để xem thay đổi ngay trên app phía sau. Vuốt bảng lên để xem thêm bộ lọc. Tag Chặn đánh dấu quy tắc ẩn phần tử; chạm dòng để chỉnh sửa, vuốt trái để xóa. Bấm + để chọn phần tử mới."; }
+- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)section { return AACElementRuleGroups().count; }
+- (NSString *)tableView:(UITableView *)tv titleForFooterInSection:(NSInteger)section { return @"Chạm để chỉnh sửa, vuốt trái để xóa. Bấm + để thêm phần tử."; }
 - (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
     UITableViewCell *c=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil]; c.tag=9002;
-    NSDictionary *r=AACElementRules()[ip.row]; NSDictionary *values=r[@"values"];
+    NSArray<NSDictionary *> *group=AACElementRuleGroups()[ip.row];
+    NSDictionary *r=group.firstObject; NSDictionary *values=r[@"values"];
     BOOL blocked=[values[@"hidden"] boolValue];
     c.textLabel.text=r[@"name"]; c.textLabel.numberOfLines=2;
     if (blocked) {
@@ -26325,32 +26360,46 @@ static NSString *AACElementSavedHex(NSDictionary *d) {
         c.imageView.image=[UIImage systemImageNamed:@"nosign"]; c.imageView.tintColor=UIColor.systemRedColor;
     }
     NSString *kind=[values[@"mesh"] boolValue]?@"Nền màu":(values[@"bgA"] && [values[@"bgA"] doubleValue]<0.01?@"Nền trong suốt":@"Chỉnh thông số");
-    BOOL enabled=[r[@"enabled"] boolValue], applied=NO;
+    NSMutableSet *enabledIDs=[NSMutableSet set];
+    for (NSDictionary *member in group) if ([member[@"enabled"] boolValue]) [enabledIDs addObject:member[@"id"]];
+    BOOL enabled=enabledIDs.count>0, applied=NO;
     if (enabled) for (UIView *v in gAACElementEdited.allObjects) {
         NSDictionary *active=objc_getAssociatedObject(v,kAACElementActive);
-        if (v.window && [active[@"id"] isEqual:r[@"id"]] && ![active[@"preview"] boolValue]) { applied=YES; break; }
+        if (v.window && active[@"id"] && [enabledIDs containsObject:active[@"id"]] && ![active[@"preview"] boolValue]) { applied=YES; break; }
     }
     NSString *status=!enabled?@"Đã tắt":!applied?@"Chưa thấy phần tử":blocked?@"Đang chặn":@"Đang áp dụng";
-    c.detailTextLabel.text=[NSString stringWithFormat:@"%@ · %@ · %lu lớp",blocked?@"Ẩn phần tử":kind,status,(unsigned long)[r[@"path"] count]];
-    UISwitch *sw=[UISwitch new]; sw.on=[r[@"enabled"] boolValue]; sw.tag=ip.row; [sw addTarget:self action:@selector(aacRuleSwitch:) forControlEvents:UIControlEventValueChanged]; c.accessoryView=sw;
+    if (enabled && enabledIDs.count<group.count) status=[NSString stringWithFormat:@"%lu/%lu đang bật",(unsigned long)enabledIDs.count,(unsigned long)group.count];
+    c.detailTextLabel.text=group.count>1 ? [NSString stringWithFormat:@"%@ · %@ · %lu phần tử",blocked?@"Ẩn phần tử":kind,status,(unsigned long)group.count] : [NSString stringWithFormat:@"%@ · %@ · %lu lớp",blocked?@"Ẩn phần tử":kind,status,(unsigned long)[r[@"path"] count]];
+    UISwitch *sw=[UISwitch new]; sw.on=enabled; sw.tag=ip.row; [sw addTarget:self action:@selector(aacRuleSwitch:) forControlEvents:UIControlEventValueChanged]; c.accessoryView=sw;
     return c;
 }
 - (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
-    [tv deselectRowAtIndexPath:ip animated:YES]; if (ip.row>=AACElementRules().count) return;
-    AACElementRuleEditVC *vc=[AACElementRuleEditVC new]; vc.ruleID=AACElementRules()[ip.row][@"id"];
+    [tv deselectRowAtIndexPath:ip animated:YES]; NSArray *groups=AACElementRuleGroups(); if (ip.row>=groups.count) return;
+    NSArray<NSDictionary *> *group=groups[ip.row];
+    NSMutableArray<NSString *> *ids=[NSMutableArray array];
+    for (NSDictionary *rule in group) [ids addObject:rule[@"id"]];
+    AACElementRuleEditVC *vc=[AACElementRuleEditVC new]; vc.ruleID=ids.firstObject; vc.ruleIDs=ids;
     [self.navigationController pushViewController:vc animated:YES];
 }
 - (void)aacRuleSwitch:(UISwitch *)sw {
-    if (sw.tag<0 || sw.tag>=AACElementRules().count) return;
-    NSMutableDictionary *r=[AACElementRules()[sw.tag] mutableCopy]; r[@"enabled"]=@(sw.isOn); AACElementRules()[sw.tag]=r;
+    NSArray *groups=AACElementRuleGroups(); if (sw.tag<0 || sw.tag>=groups.count) return;
+    NSArray<NSDictionary *> *group=groups[sw.tag];
+    NSMutableArray *rules=AACElementRules();
+    for (NSDictionary *old in group) {
+        NSUInteger i=[rules indexOfObjectIdenticalTo:old]; if (i==NSNotFound) continue;
+        NSMutableDictionary *r=[old mutableCopy]; r[@"enabled"]=@(sw.isOn); rules[i]=r;
+    }
     AACElementSaveRules();
     // Keep the filter open and the app visible. No relaunch, scroll or explicit save required.
     [self.tableView reloadData];
 }
 - (BOOL)tableView:(UITableView *)tv canEditRowAtIndexPath:(NSIndexPath *)ip { return YES; }
 - (void)tableView:(UITableView *)tv commitEditingStyle:(UITableViewCellEditingStyle)style forRowAtIndexPath:(NSIndexPath *)ip {
-    if (style!=UITableViewCellEditingStyleDelete || ip.row>=AACElementRules().count) return;
-    [AACElementRules() removeObjectAtIndex:ip.row]; AACElementSaveRules(); [tv reloadData];
+    NSArray *groups=AACElementRuleGroups();
+    if (style!=UITableViewCellEditingStyleDelete || ip.row>=groups.count) return;
+    NSArray<NSDictionary *> *group=groups[ip.row];
+    for (NSDictionary *rule in group) [AACElementRules() removeObjectIdenticalTo:rule];
+    AACElementSaveRules(); [tv reloadData];
 }
 @end
 
