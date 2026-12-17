@@ -25331,9 +25331,75 @@ static BOOL AACElementObjectProperty(id obj, SEL getter, SEL setter) {
 }
 static UIColor *AACElementTextColor(NSDictionary *d) {
     if ([d[@"textMode"] isEqual:@"accent"]) return gColor[AACText] ?: AACLavender();
+    if (![d[@"textMode"] isEqual:@"custom"]) return nil;
     NSString *hex=d[@"textHex"]; if (![hex isKindOfClass:NSString.class] || hex.length!=6) return nil;
     unsigned int rgb=0; if (![[NSScanner scannerWithString:hex] scanHexInt:&rgb]) return nil;
     BOOL raw=gRaw; gRaw=YES; UIColor *color=AACHexColor(rgb,1); gRaw=raw; return color;
+}
+// Some custom text views expose attributedString rather than UIKit's attributedText.
+// Only use a verified Objective-C object getter/setter and an actual NSAttributedString.
+static NSString *AACElementTextAttributeProperty(UIView *v) {
+    if (!v) return nil;
+    @try {
+        for (NSString *name in @[@"attributedText", @"attributedString"]) {
+            SEL getter=NSSelectorFromString(name);
+            NSString *setterName=[NSString stringWithFormat:@"set%@%@:",[[name substringToIndex:1] uppercaseString],[name substringFromIndex:1]];
+            if (!AACElementObjectProperty(v,getter,NSSelectorFromString(setterName))) continue;
+            id value=((id(*)(id,SEL))objc_msgSend)(v,getter);
+            if ([value isKindOfClass:NSAttributedString.class]) return name;
+            if (!value && [name isEqualToString:@"attributedText"] &&
+                ([v isKindOfClass:UILabel.class] || [v isKindOfClass:UITextView.class] || [v isKindOfClass:UITextField.class])) return name;
+        }
+    } @catch (NSException *e) {}
+    return nil;
+}
+static SEL AACElementTextAttributeSetter(NSString *name) {
+    return NSSelectorFromString([NSString stringWithFormat:@"set%@%@:",[[name substringToIndex:1] uppercaseString],[name substringFromIndex:1]]);
+}
+static BOOL AACElementCanColorText(UIView *v) {
+    if (!v) return NO;
+    if ([v isKindOfClass:UIButton.class]) return YES;
+    @try {
+        if (AACElementObjectProperty(v,@selector(textColor),@selector(setTextColor:))) {
+            id color=((id(*)(id,SEL))objc_msgSend)(v,@selector(textColor));
+            if ([color isKindOfClass:UIColor.class] || (!color &&
+                ([v isKindOfClass:UILabel.class] || [v isKindOfClass:UITextField.class] || [v isKindOfClass:UITextView.class]))) return YES;
+        }
+    } @catch (NSException *e) {}
+    return AACElementTextAttributeProperty(v)!=nil;
+}
+static UIColor *AACElementReadTextColor(UIView *v) {
+    if (!v) return UIColor.labelColor;
+    @try {
+        if ([v isKindOfClass:UIButton.class]) {
+            UIButton *button=(UIButton *)v;
+            NSAttributedString *title=[button attributedTitleForState:UIControlStateNormal];
+            id color=title.length?[title attribute:NSForegroundColorAttributeName atIndex:0 effectiveRange:NULL]:nil;
+            if ([color isKindOfClass:UIColor.class]) return color;
+            color=[button titleColorForState:UIControlStateNormal];
+            if ([color isKindOfClass:UIColor.class]) return color;
+        }
+        NSString *property=AACElementTextAttributeProperty(v);
+        if (property) {
+            NSAttributedString *a=((id(*)(id,SEL))objc_msgSend)(v,NSSelectorFromString(property));
+            id color=a.length?[a attribute:NSForegroundColorAttributeName atIndex:0 effectiveRange:NULL]:nil;
+            if ([color isKindOfClass:UIColor.class]) return color;
+        }
+        if (AACElementObjectProperty(v,@selector(textColor),@selector(setTextColor:))) {
+            id color=((id(*)(id,SEL))objc_msgSend)(v,@selector(textColor));
+            if ([color isKindOfClass:UIColor.class]) return color;
+        }
+    } @catch (NSException *e) {}
+    return UIColor.labelColor;
+}
+static NSAttributedString *AACElementColoredText(NSAttributedString *a, UIColor *color) {
+    if (![a isKindOfClass:NSAttributedString.class] || !a.length || !color) return a;
+    __block BOOL same=YES;
+    [a enumerateAttribute:NSForegroundColorAttributeName inRange:NSMakeRange(0,a.length) options:0 usingBlock:^(id value,NSRange range,BOOL *stop){ if (![value isEqual:color]) { same=NO; *stop=YES; } }];
+    if (same) return a;
+    NSMutableAttributedString *m=[a mutableCopy];
+    [m addAttribute:NSForegroundColorAttributeName value:color range:NSMakeRange(0,m.length)];
+    return m;
 }
 static void AACElementTextRestore(UIView *v, NSDictionary *o) {
     @try {
@@ -25341,25 +25407,42 @@ static void AACElementTextRestore(UIView *v, NSDictionary *o) {
             ((void(*)(id,SEL,id))objc_msgSend)(v,@selector(setTextColor:),o[@"textColor"]==NSNull.null?nil:o[@"textColor"]);
         if (o[@"titleColor"] && [v isKindOfClass:UIButton.class])
             [(UIButton *)v setTitleColor:o[@"titleColor"]==NSNull.null?nil:o[@"titleColor"] forState:UIControlStateNormal];
-        if (o[@"textAttr"] && AACElementObjectProperty(v,@selector(attributedText),@selector(setAttributedText:))) {
-            NSAttributedString *cur=((id(*)(id,SEL))objc_msgSend)(v,@selector(attributedText));
+        NSString *property=o[@"textAttrProperty"] ?: @"attributedText";
+        if (o[@"textAttr"] && AACElementObjectProperty(v,NSSelectorFromString(property),AACElementTextAttributeSetter(property))) {
+            NSAttributedString *cur=((id(*)(id,SEL))objc_msgSend)(v,NSSelectorFromString(property));
             NSAttributedString *orig=o[@"textAttr"];
             if ([cur isKindOfClass:NSAttributedString.class] && [cur.string isEqual:orig.string])
-                ((void(*)(id,SEL,id))objc_msgSend)(v,@selector(setAttributedText:),orig);
+                ((void(*)(id,SEL,id))objc_msgSend)(v,AACElementTextAttributeSetter(property),orig);
+        }
+        if (o[@"titleAttr"] && [v isKindOfClass:UIButton.class]) {
+            UIButton *b=(UIButton *)v;
+            NSAttributedString *cur=[b attributedTitleForState:UIControlStateNormal], *original=o[@"titleAttr"];
+            if ([cur.string isEqual:original.string]) [b setAttributedTitle:original forState:UIControlStateNormal];
         }
     } @catch (NSException *e) {}
 }
 static void AACElementTextApply(UIView *v, NSDictionary *d, NSMutableDictionary *o) {
     UIColor *c=AACElementTextColor(d); if (!c) return;
     @try {
-        if (AACElementObjectProperty(v,@selector(attributedText),@selector(setAttributedText:))) {
-            id original=((id(*)(id,SEL))objc_msgSend)(v,@selector(attributedText));
-            if ([original isKindOfClass:NSAttributedString.class] && [original length] && (!o[@"textAttr"] || ![[(NSAttributedString *)o[@"textAttr"] string] isEqual:[original string]])) o[@"textAttr"]=[original copy];
+        NSString *property=AACElementTextAttributeProperty(v);
+        SEL getter=property?NSSelectorFromString(property):NULL;
+        SEL setter=property?AACElementTextAttributeSetter(property):NULL;
+        if (getter) {
+            id original=((id(*)(id,SEL))objc_msgSend)(v,getter);
+            if ([original isKindOfClass:NSAttributedString.class] && [original length] &&
+                (!o[@"textAttr"] || ![o[@"textAttrProperty"] isEqual:property] || ![[(NSAttributedString *)o[@"textAttr"] string] isEqual:[original string]])) {
+                o[@"textAttr"]=[original copy]; o[@"textAttrProperty"]=property;
+            }
         }
         if ([v isKindOfClass:UIButton.class]) {
             UIButton *b=(UIButton *)v; UIColor *old=[b titleColorForState:UIControlStateNormal];
             if (!o[@"titleColor"]) o[@"titleColor"]=old ?: (id)NSNull.null;
+            NSAttributedString *title=[b attributedTitleForState:UIControlStateNormal];
+            if (title.length && (!o[@"titleAttr"] || ![[(NSAttributedString *)o[@"titleAttr"] string] isEqual:title.string])) o[@"titleAttr"]=[title copy];
             if (![old isEqual:c]) [b setTitleColor:c forState:UIControlStateNormal];
+            title=[b attributedTitleForState:UIControlStateNormal];
+            NSAttributedString *colored=AACElementColoredText(title,c);
+            if (colored!=title) [b setAttributedTitle:colored forState:UIControlStateNormal];
         }
         if (AACElementObjectProperty(v,@selector(textColor),@selector(setTextColor:))) {
             id old=((id(*)(id,SEL))objc_msgSend)(v,@selector(textColor));
@@ -25368,18 +25451,11 @@ static void AACElementTextApply(UIView *v, NSDictionary *d, NSMutableDictionary 
                 if (![old isEqual:c]) ((void(*)(id,SEL,id))objc_msgSend)(v,@selector(setTextColor:),c);
             }
         }
-        if (AACElementObjectProperty(v,@selector(attributedText),@selector(setAttributedText:))) {
-            id obj=((id(*)(id,SEL))objc_msgSend)(v,@selector(attributedText));
+        if (getter && setter) {
+            id obj=((id(*)(id,SEL))objc_msgSend)(v,getter);
             if ([obj isKindOfClass:NSAttributedString.class] && [obj length]) {
-                NSAttributedString *a=obj; __block BOOL same=YES;
-                [a enumerateAttribute:NSForegroundColorAttributeName inRange:NSMakeRange(0,a.length) options:0 usingBlock:^(id value,NSRange range,BOOL *stop){ if (![value isEqual:c]) { same=NO; *stop=YES; } }];
-                if (!same) {
-                    NSAttributedString *old=o[@"textAttr"];
-                    if (!old || ![old.string isEqual:a.string]) o[@"textAttr"]=[a copy];
-                    NSMutableAttributedString *m=[a mutableCopy];
-                    [m addAttribute:NSForegroundColorAttributeName value:c range:NSMakeRange(0,m.length)];
-                    ((void(*)(id,SEL,id))objc_msgSend)(v,@selector(setAttributedText:),m);
-                }
+                NSAttributedString *a=obj, *colored=AACElementColoredText(a,c);
+                if (colored!=a) ((void(*)(id,SEL,id))objc_msgSend)(v,setter,colored);
             }
         }
     } @catch (NSException *e) {}
@@ -25810,7 +25886,7 @@ static const void *kAACLiveInspector = &kAACLiveInspector;
 }
 @end
 
-@interface AACBgInspector : UIView <UIGestureRecognizerDelegate>
+@interface AACBgInspector : UIView <UIGestureRecognizerDelegate, UIColorPickerViewControllerDelegate, UIAdaptivePresentationControllerDelegate>
 @property(nonatomic,weak) UIWindow *gestureWindow;
 @property(nonatomic,weak) UIView *nativePickHit;
 @property(nonatomic,assign) CGPoint nativePickPoint;
@@ -25836,6 +25912,8 @@ static const void *kAACLiveInspector = &kAACLiveInspector;
 @property(nonatomic,strong) UILabel *editCaption;
 @property(nonatomic,strong) UIPanGestureRecognizer *panelDrag;
 @property(nonatomic,strong) UIButton *textButton;
+@property(nonatomic,weak) UIColorPickerViewController *textColorPicker;
+@property(nonatomic,weak) UIView *textColorTarget;
 @property(nonatomic,strong) UIScrollView *childList;
 @property(nonatomic,copy) NSArray *childItems;
 - (void)aacChildren;
@@ -26772,7 +26850,7 @@ static const void *kAACLiveInspector = &kAACLiveInspector;
     self.hexField=[self aacValueField:YES]; self.hexField.tag=100; self.hexField.text=selected?[self aacHexValue]:@"—"; self.hexField.enabled=selected; [self.editor addSubview:self.hexField];
     self.textButton=[self aacButton:@"Màu chữ" action:@selector(aacChooseText)];
     [self.editor addSubview:self.textButton]; [self aacUpdateTextButton];
-    self.textButton.enabled=selected && ([v isKindOfClass:UIButton.class] || AACElementObjectProperty(v,@selector(textColor),@selector(setTextColor:)) || AACElementObjectProperty(v,@selector(attributedText),@selector(setAttributedText:)));
+    self.textButton.enabled=selected && AACElementCanColorText(v);
     if (!self.textButton.enabled) [self.textButton setTitle:selected?@"Màu chữ · lớp chưa hỗ trợ":@"Màu chữ · —" forState:UIControlStateNormal];
     self.textButton.alpha=self.textButton.enabled?1.0:0.45;
     self.sliders=[NSMutableArray array]; self.readouts=[NSMutableArray array]; self.fields=[NSMutableArray array];
@@ -26801,18 +26879,69 @@ static const void *kAACLiveInspector = &kAACLiveInspector;
     return vc;
 }
 - (void)aacTextDialogFinished {
+    self.textColorPicker=nil; self.textColorTarget=nil;
     self.pickTap.enabled=YES; self.panel.hidden=NO; [self setNeedsLayout];
 }
+- (void)aacOpenTextColorPicker:(UIViewController *)vc API_AVAILABLE(ios(14.0)) {
+    if (!self.window || !self.editing || !AACElementCanColorText(self.picked) || !vc.viewIfLoaded.window || vc.presentedViewController) { [self aacTextDialogFinished]; return; }
+    UIColorPickerViewController *picker=[UIColorPickerViewController new];
+    picker.supportsAlpha=NO;
+    UIColor *current=AACElementTextColor(self.draft) ?: AACElementReadTextColor(self.picked);
+    picker.selectedColor=[current resolvedColorWithTraitCollection:self.picked.traitCollection];
+    picker.delegate=self;
+    self.textColorPicker=picker; self.textColorTarget=self.picked;
+    picker.presentationController.delegate=self;
+    @try { [vc presentViewController:picker animated:YES completion:nil]; }
+    @catch (NSException *e) { [self aacTextDialogFinished]; }
+}
+- (void)aacLiveTextColor:(UIColor *)color picker:(UIColorPickerViewController *)picker API_AVAILABLE(ios(14.0)) {
+    if (picker!=self.textColorPicker || !self.editing || !self.picked || self.picked!=self.textColorTarget || !self.picked.window) return;
+    CGFloat r=0,g=0,b=0,a=0;
+    if (!AACBgRGB(color,self.picked.traitCollection,&r,&g,&b,&a)) return;
+    self.draft[@"textMode"]=@"custom";
+    self.draft[@"textHex"]=[NSString stringWithFormat:@"%02X%02X%02X",(unsigned int)lround(MAX(0,MIN(1,r))*255),(unsigned int)lround(MAX(0,MIN(1,g))*255),(unsigned int)lround(MAX(0,MIN(1,b))*255)];
+    [self aacPreviewDraft]; [self aacUpdateTextButton];
+}
+- (void)colorPickerViewControllerDidSelectColor:(UIColorPickerViewController *)picker API_AVAILABLE(ios(14.0)) {
+    [self aacLiveTextColor:picker.selectedColor picker:picker];
+}
+- (void)colorPickerViewController:(UIColorPickerViewController *)picker didSelectColor:(UIColor *)color continuously:(BOOL)continuously API_AVAILABLE(ios(15.0)) {
+    [self aacLiveTextColor:color picker:picker];
+}
+- (void)colorPickerViewControllerDidFinish:(UIColorPickerViewController *)picker API_AVAILABLE(ios(14.0)) {
+    if (picker==self.textColorPicker) [self aacTextDialogFinished];
+}
+- (void)presentationControllerDidDismiss:(UIPresentationController *)presentationController {
+    if (presentationController.presentedViewController==self.textColorPicker) [self aacTextDialogFinished];
+}
 - (void)aacChooseText {
-    UIViewController *vc=[self aacTextPresenter]; if (!vc) return;
+    if (!self.editing || !AACElementCanColorText(self.picked)) return;
+    UIViewController *vc=[self aacTextPresenter]; if (!vc || vc.presentedViewController) return;
     self.pickTap.enabled=NO; if (!self.sheetVC) self.panel.hidden=YES;
     UIAlertController *a=[UIAlertController alertControllerWithTitle:@"Màu chữ" message:@"Áp dụng cho phần tử hỗ trợ màu chữ hoặc attributedText." preferredStyle:UIAlertControllerStyleAlert];
     [a addAction:[UIAlertAction actionWithTitle:@"Gốc" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
         [self.draft removeObjectForKey:@"textMode"]; [self.draft removeObjectForKey:@"textHex"];
-        AACElementRestore(self.picked); if (self.draft.count) [self aacPreviewDraft]; else AACElementUpdateNow(self.picked,YES); [self aacUpdateTextButton]; [self aacTextDialogFinished];
+        UIView *v=self.picked;
+        NSDictionary *saved=AACElementRuleFor(v);
+        AACElementRestore(v);
+        if (self.draft.count) [self aacPreviewDraft];
+        else if (AACElementAllowed(v)) {
+            // Empty draft means show the original now, even if a saved rule still exists.
+            // Keep a reversible preview marker so layout does not reapply that saved rule.
+            objc_setAssociatedObject(v,kAACElementOriginal,[NSMutableDictionary dictionary],OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            objc_setAssociatedObject(v,kAACElementActive,@{@"id":saved[@"id"] ?: @"preview",@"preview":@YES,@"values":@{}},OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            if (!gAACElementEdited) gAACElementEdited=[NSHashTable weakObjectsHashTable]; [gAACElementEdited addObject:v];
+            AACElementUpdateNow(v,YES);
+        }
+        [self aacUpdateTextButton]; [self aacTextDialogFinished];
     }]];
     [a addAction:[UIAlertAction actionWithTitle:@"Theo Accent" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){ self.draft[@"textMode"]=@"accent"; [self.draft removeObjectForKey:@"textHex"]; [self aacPreviewDraft]; [self aacUpdateTextButton]; [self aacTextDialogFinished]; }]];
-    [a addAction:[UIAlertAction actionWithTitle:@"Màu tùy chọn (HEX)" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
+    if (@available(iOS 14.0,*)) {
+        [a addAction:[UIAlertAction actionWithTitle:@"Chọn màu" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(0.35*NSEC_PER_SEC)),dispatch_get_main_queue(), ^{ [self aacOpenTextColorPicker:vc]; });
+        }]];
+    }
+    [a addAction:[UIAlertAction actionWithTitle:@"Nhập mã HEX" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
         UIAlertController *hex=[UIAlertController alertControllerWithTitle:@"Màu chữ" message:@"Nhập mã HEX 6 ký tự." preferredStyle:UIAlertControllerStyleAlert];
         [hex addTextFieldWithConfigurationHandler:^(UITextField *f){ f.text=self.draft[@"textHex"] ?: @"000000"; f.autocorrectionType=UITextAutocorrectionTypeNo; }];
         __weak UIAlertController *weakHex=hex;
@@ -29878,6 +30007,15 @@ static void Setup(UIWindow *w) {
 - (void)setAttributedText:(NSAttributedString *)t {
     if (gDepth > AAC_MAXDEPTH) { %orig; return; }
     AAC_DEPTH_SCOPE;
+    if (OnMain() && !gAACElementApplying && self.window && t.length) {
+        UIColor *forced=AACElementTextColor(((NSDictionary *)objc_getAssociatedObject(self,kAACElementActive))[@"values"]);
+        if (forced) {
+            NSMutableDictionary *o=objc_getAssociatedObject(self,kAACElementOriginal);
+            NSAttributedString *colored=AACElementColoredText(t,forced);
+            if (o && colored!=t) { o[@"textAttr"]=[t copy]; o[@"textAttrProperty"]=@"attributedText"; }
+            %orig(colored); return;
+        }
+    }
     %orig;
     if (self.window) KbLabelFix(self);
 }
