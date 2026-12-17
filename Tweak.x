@@ -25645,6 +25645,7 @@ static NSString *AACBgInspectColor(UIColor *c, UITraitCollection *tc) {
     self.titleLabel.frame=CGRectMake(3,icon+7,MAX(1,w-6),MAX(1,h-icon-10));
 }
 @end
+static const void *kAACLiveInspector = &kAACLiveInspector;
 @class AACBgInspector;
 @interface AACBgInspectorSheetVC : UIViewController <UISheetPresentationControllerDelegate>
 @property(nonatomic,weak) AACBgInspector *inspector;
@@ -25730,12 +25731,14 @@ static NSString *AACBgInspectColor(UIColor *c, UITraitCollection *tc) {
     if ((self=[super initWithFrame:f])) {
         objc_setAssociatedObject(self,kNoTouch,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         self.backgroundColor=UIColor.clearColor;
+        self.userInteractionEnabled=YES;
         self.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
         self.layer.zPosition=1000000;
         self.outline=[UIView new]; self.outline.userInteractionEnabled=NO;
         self.outline.layer.borderColor=UIColor.systemPinkColor.CGColor; self.outline.layer.borderWidth=2;
         self.outline.hidden=YES; [self addSubview:self.outline];
         self.panel=[UIView new]; self.panel.backgroundColor=AACCardColor();
+        self.panel.userInteractionEnabled=YES;
         self.panel.overrideUserInterfaceStyle=AACThemeStyle();
         objc_setAssociatedObject(self.panel,kNoTouch,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         self.panel.layer.cornerRadius=24; self.panel.clipsToBounds=YES; [self addSubview:self.panel];
@@ -25808,7 +25811,7 @@ static NSString *AACBgInspectColor(UIColor *c, UITraitCollection *tc) {
         }
         for (UIButton *b in self.buttons) [self.panel addSubview:b];
         self.pickTap=[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(aacTap:)];
-        self.pickTap.cancelsTouchesInView=YES; self.pickTap.delaysTouchesEnded=YES; self.pickTap.delegate=self;
+        self.pickTap.cancelsTouchesInView=YES; self.pickTap.delaysTouchesBegan=NO; self.pickTap.delaysTouchesEnded=YES; self.pickTap.delegate=self;
         // Vùng tiêu đề xử lý kéo thả, không cần nút Lên trên / Xuống dưới.
     }
     return self;
@@ -25816,19 +25819,33 @@ static NSString *AACBgInspectColor(UIColor *c, UITraitCollection *tc) {
 - (void)didMoveToWindow {
     [super didMoveToWindow];
     if (self.gestureWindow!=self.window) {
-        [self.gestureWindow removeGestureRecognizer:self.pickTap];
+        UIWindow *old=self.gestureWindow;
+        [old removeGestureRecognizer:self.pickTap];
+        AACWeak *previous=old ? objc_getAssociatedObject(old,kAACLiveInspector) : nil;
+        if (previous.obj==self) objc_setAssociatedObject(old,kAACLiveInspector,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         self.gestureWindow=self.window;
-        if (self.gestureWindow && self.pickTap) [self.gestureWindow addGestureRecognizer:self.pickTap];
+        if (self.gestureWindow && self.pickTap) {
+            AACWeak *ref=[AACWeak new]; ref.obj=self;
+            objc_setAssociatedObject(self.gestureWindow,kAACLiveInspector,ref,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            [self.gestureWindow addGestureRecognizer:self.pickTap];
+        }
     }
 }
 - (BOOL)pointInside:(CGPoint)p withEvent:(UIEvent *)event {
-    return self.panel.superview==self && !self.panel.hidden && CGRectContainsPoint(self.panel.frame,p);
+    if (self.panel.superview!=self || self.panel.hidden || !self.panel.userInteractionEnabled) return NO;
+    return CGRectContainsPoint(self.panel.bounds,[self convertPoint:p toView:self.panel]);
 }
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)g shouldReceiveTouch:(UITouch *)touch {
-    if (g==self.panelDrag || g==self.resizeDrag) return !self.sheetClosing && touch.window==self.panel.window;
-    if (self.sheetClosing || touch.window!=self.window || self.panel.hidden) return NO;
-    CGPoint p=[touch locationInView:self];
-    return !CGRectContainsPoint(self.panel.frame,p);
+    if (g==self.panelDrag || g==self.resizeDrag) {
+        // Chỉ bắt kéo trên header/grabber; tuyệt đối không nhận chạm của nút hoặc ô nhập.
+        for (UIView *v=touch.view; v && v!=self.panel; v=v.superview)
+            if ([v isKindOfClass:UIControl.class]) return NO;
+        return !self.sheetClosing && touch.window==self.panel.window;
+    }
+    if (g!=self.pickTap || self.sheetClosing || touch.window!=self.window || self.panel.hidden) return NO;
+    UIView *target=touch.view;
+    if (target==self || target==self.panel || [target isDescendantOfView:self.panel] || [target isDescendantOfView:self]) return NO;
+    return !CGRectContainsPoint(self.panel.bounds,[touch locationInView:self.panel]);
 }
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)g {
     if (g!=self.panelDrag && g!=self.resizeDrag) return YES;
@@ -25929,12 +25946,25 @@ static NSString *AACBgInspectColor(UIColor *c, UITraitCollection *tc) {
     self.grabArea.hidden=native;
     self.grabArea.frame=CGRectMake((pw-80)/2,0,80,19);
     self.dragGrip.frame=CGRectMake(23,6,34,4);
-    [self.panel bringSubviewToFront:self.grabArea];
     self.hint.frame=CGRectMake(margin,top+30,pw-2*margin,22);
-    for (UIButton *b in self.buttons) b.hidden=YES;
-    self.buttons[3].hidden=NO; self.buttons[3].frame=CGRectMake(pw-76,top,64,30);
-    self.buttons[2].hidden=!valid && !self.quickBlocking;
-    [self.buttons[2] setTitle:self.quickBlocking?@"Dừng chặn":@"Chọn lại" forState:UIControlStateNormal];
+    // Không ẩn rồi hiện lại UIControl trong mỗi layout: thao tác đang tracking có thể bị hủy.
+    NSUInteger mask=(1U<<3);
+    if (valid || self.quickBlocking) mask|=(1U<<2);
+    if (valid) {
+        if (self.inspectingIndependentLayer) mask|=(1U<<0)|(1U<<1);
+        else {
+            mask|=(1U<<0)|(1U<<7)|(1U<<8)|(1U<<4)|(1U<<5)|(1U<<6)|(1U<<9);
+            if (@available(iOS 14.0, *)) {} else mask|=(1U<<1);
+            if (self.editing) mask|=(1U<<10)|(1U<<11);
+        }
+    }
+    for (NSUInteger i=0;i<self.buttons.count;i++) {
+        UIButton *b=self.buttons[i]; BOOL hide=(mask&(1U<<i))==0;
+        if (b.hidden!=hide) b.hidden=hide;
+    }
+    self.buttons[3].frame=CGRectMake(pw-76,top,64,30);
+    NSString *chooseTitle=self.quickBlocking?@"Dừng chặn":@"Chọn lại";
+    if (![self.buttons[2].currentTitle isEqualToString:chooseTitle]) [self.buttons[2] setTitle:chooseTitle forState:UIControlStateNormal];
     self.buttons[2].frame=CGRectMake(8,top,72,30);
     self.panelTitle.text=self.quickBlocking?@"Chặn liên tiếp":@"Chọn phần tử";
     self.dragHeader.accessibilityLabel=self.panelTitle.text;
@@ -25944,24 +25974,25 @@ static NSString *AACBgInspectColor(UIColor *c, UITraitCollection *tc) {
     self.editor.hidden=self.inspectingIndependentLayer;
     if (self.inspectingIndependentLayer) {
         CGFloat half=MAX(1,(pw-2*margin-8)/2);
-        self.buttons[0].hidden=NO; [self.buttons[0] setTitle:@"Chọn view chứa" forState:UIControlStateNormal];
+        if (![self.buttons[0].currentTitle isEqualToString:@"Chọn view chứa"]) [self.buttons[0] setTitle:@"Chọn view chứa" forState:UIControlStateNormal];
         self.buttons[0].frame=CGRectMake(margin,ph-bottom-56,half,48);
-        self.buttons[1].hidden=NO; self.buttons[1].frame=CGRectMake(margin+half+8,ph-bottom-56,half,48);
+        self.buttons[1].frame=CGRectMake(margin+half+8,ph-bottom-56,half,48);
         self.info.frame=CGRectMake(margin,top+56,pw-2*margin,MAX(1,ph-bottom-116-top));
         self.info.hidden=NO; return;
     }
-    [self.buttons[0] setTitle:@"Lớp cha" forState:UIControlStateNormal];
+    if (![self.buttons[0].currentTitle isEqualToString:@"Lớp cha"]) [self.buttons[0] setTitle:@"Lớp cha" forState:UIControlStateNormal];
     NSDictionary *rule=AACElementRuleFor(self.picked);
     BOOL blocked=[rule[@"enabled"] boolValue] && [rule[@"values"][@"hidden"] boolValue];
-    [self.buttons[9] setTitle:blocked?@"Bỏ chặn":@"Chặn" forState:UIControlStateNormal];
+    NSString *blockTitle=blocked?@"Bỏ chặn":@"Chặn";
+    if (![self.buttons[9].currentTitle isEqualToString:blockTitle]) [self.buttons[9] setTitle:blockTitle forState:UIControlStateNormal];
     // Hai nhóm icon + chữ, co gọn khi sheet thấp; nút lưu luôn cố định.
     CGFloat gap=6, bw=MAX(1,(pw-2*margin-3*gap)/4), bh=ph<390?40:50;
     CGFloat captionH=ph<390?0:17;
     CGFloat footer=bottom+10;
     if (self.editing) {
         CGFloat saveY=ph-footer-44;
-        self.buttons[11].hidden=NO; self.buttons[11].frame=CGRectMake(margin,saveY,88,44);
-        self.buttons[10].hidden=NO; self.buttons[10].frame=CGRectMake(margin+94,saveY,MAX(1,pw-2*margin-94),44);
+        self.buttons[11].frame=CGRectMake(margin,saveY,88,44);
+        self.buttons[10].frame=CGRectMake(margin+94,saveY,MAX(1,pw-2*margin-94),44);
         footer+=52;
     }
     // Hàng 1: chọn/kiểm tra lớp. Hàng 2: thao tác trực tiếp. Hàng cuối: lưu/hủy.
@@ -25969,12 +26000,12 @@ static NSString *AACBgInspectColor(UIColor *c, UITraitCollection *tc) {
     NSUInteger navIDs[4]={0,7,8,1}; NSUInteger navCount=infoMenu?3:4;
     CGFloat nw=MAX(1,(pw-2*margin-(navCount-1)*gap)/navCount);
     for (NSUInteger i=0;i<navCount;i++) {
-        UIButton *b=self.buttons[navIDs[i]]; b.hidden=NO;
+        UIButton *b=self.buttons[navIDs[i]];
         b.frame=CGRectMake(margin+i*(nw+gap),ph-footer-2*bh-gap-captionH,nw,bh);
     }
     NSUInteger editIDs[4]={4,5,6,9};
     for (NSUInteger i=0;i<4;i++) {
-        UIButton *b=self.buttons[editIDs[i]]; b.hidden=NO;
+        UIButton *b=self.buttons[editIDs[i]];
         b.frame=CGRectMake(margin+i*(bw+gap),ph-footer-bh,bw,bh);
     }
     CGFloat navY=ph-footer-2*bh-gap-captionH;
@@ -26000,8 +26031,7 @@ static NSString *AACBgInspectColor(UIColor *c, UITraitCollection *tc) {
         self.info.frame=CGRectMake(0,pos+10,cw,MAX(100,ceil(fit.height)));
         self.editor.contentSize=CGSizeMake(cw,CGRectGetMaxY(self.info.frame)+12);
     } else self.info.frame=CGRectMake(margin,bodyTop,cw,body);
-    // Editor được thêm sau các nút; luôn đặt toolbar trên cùng để không bị vùng cuộn chặn touch.
-    for (UIButton *b in self.buttons) if (!b.hidden) [self.panel bringSubviewToFront:b];
+    // Editor luôn được chèn dưới nhóm nút ngay lúc tạo; không đổi z-order khi đang chạm.
 }
 - (void)aacPresentSheet {
     if (self.sheetClosing || !self.window || !self.picked) return;
@@ -26097,7 +26127,7 @@ static NSString *AACBgInspectColor(UIColor *c, UITraitCollection *tc) {
 }
 - (void)aacTap:(UITapGestureRecognizer *)tap {
     if (self.sheetClosing || self.panel.hidden || tap.state!=UIGestureRecognizerStateRecognized) return;
-    CGPoint p=[tap locationInView:self]; if(CGRectContainsPoint(self.panel.frame,p)) return;
+    CGPoint p=[tap locationInView:self]; if(CGRectContainsPoint(self.panel.bounds,[tap locationInView:self.panel])) return;
     UIWindow *w=self.window; if(!w) return; int budget=3000;
     UIView *v=AACBgInspectHit(w,[self convertPoint:p toView:w],self,0,&budget);
     if (!v || !AACElementAllowed(v)) { self.hint.text=@"Không thấy phần tử chỉnh được tại điểm chạm"; return; }
@@ -26199,7 +26229,7 @@ static NSString *AACBgInspectColor(UIColor *c, UITraitCollection *tc) {
     self.initial=[@{@"alpha":@(v.alpha),@"corner":@(v.layer.cornerRadius),@"border":@(v.layer.borderWidth),@"r":@(r),@"g":@(g),@"b":@(b),@"bgA":@(a)} mutableCopy];
     self.editor=[UIScrollView new]; self.editor.keyboardDismissMode=UIScrollViewKeyboardDismissModeOnDrag;
     self.editor.delaysContentTouches=NO; self.editor.canCancelContentTouches=YES; self.editor.clipsToBounds=YES;
-    [self.panel addSubview:self.editor];
+    [self.panel insertSubview:self.editor belowSubview:self.buttons.firstObject];
     self.info.scrollEnabled=NO; [self.editor addSubview:self.info];
     self.summaryLabel=[UILabel new]; self.summaryLabel.numberOfLines=2; self.summaryLabel.font=[UIFont monospacedSystemFontOfSize:11 weight:UIFontWeightMedium];
     self.summaryLabel.text=[NSString stringWithFormat:@"View: %@\nLayer: %@",NSStringFromClass(v.class),NSStringFromClass(v.layer.class)];
@@ -26320,7 +26350,7 @@ static NSString *AACBgInspectColor(UIColor *c, UITraitCollection *tc) {
     if (preview) AACElementRestore(v);
     if ([old[@"enabled"] boolValue] && (preview || active!=old)) AACElementApply(v,old);
     if (preview || ([old[@"enabled"] boolValue] && active!=old)) AACElementUpdateNow(v,YES);
-    self.editing=NO; [self.panel addSubview:self.info]; self.info.scrollEnabled=YES;
+    self.editing=NO; [self.panel insertSubview:self.info belowSubview:self.buttons.firstObject]; self.info.scrollEnabled=YES;
     [self.editor removeFromSuperview]; self.editor=nil; self.sliders=nil; self.readouts=nil; self.fields=nil;
     self.hexField=nil; self.hexLabel=nil; self.summaryLabel=nil; self.draft=nil; self.initial=nil;
     [self setNeedsLayout];
@@ -26329,11 +26359,11 @@ static NSString *AACBgInspectColor(UIColor *c, UITraitCollection *tc) {
     UIView *v=self.picked; [self aacDiscardDraft]; [self aacShow:v]; self.hint.text=@"Đã hủy thay đổi chưa lưu";
 }
 - (void)aacSaveEdit {
-    if (!self.editing || !AACElementAllowed(self.picked)) return;
+    if (!self.editing || !AACElementAllowed(self.picked)) { self.hint.text=@"Phần tử không còn khả dụng · chạm để chọn lại"; return; }
     [self.panel endEditing:YES];
     if (!self.draft.count) {
         NSDictionary *old=AACElementRuleFor(self.picked);
-        if (!old) { self.hint.text=@"Chưa có thông số thay đổi"; return; }
+        if (![old[@"enabled"] boolValue]) { [self aacDismissSheet:YES]; return; }
         AACElementRestore(self.picked); [AACElementRules() removeObjectIdenticalTo:old]; AACElementSaveRules();
         [self aacDismissSheet:YES]; return;
     }
@@ -26390,6 +26420,20 @@ static void AACBgOpenInspector(UIWindow *w) {
     [w addSubview:inspector];
 }
 
+
+// UIWindow có thể có view của app mới thêm sau inspector. zPosition chỉ đảm bảo thứ tự vẽ,
+// không đảm bảo UIKit hit-test đúng bảng nổi. Ưu tiên đúng bảng, không chặn vùng ngoài.
+static UIView *AACLiveInspectorHit(UIWindow *w, CGPoint p, UIEvent *event) {
+    AACWeak *ref=objc_getAssociatedObject(w,kAACLiveInspector);
+    AACBgInspector *inspector=(AACBgInspector *)ref.obj;
+    if (!inspector || inspector.window!=w || inspector.hidden || inspector.alpha<0.01 ||
+        !inspector.userInteractionEnabled || inspector.sheetClosing || inspector.panel.superview!=inspector ||
+        inspector.panel.hidden || !inspector.panel.userInteractionEnabled || inspector.panel.alpha<0.01) return nil;
+    UIView *panel=inspector.panel;
+    CGPoint local=[w convertPoint:p toView:panel];
+    if (!CGRectContainsPoint(panel.bounds,local)) return nil;
+    return [panel hitTest:local withEvent:event] ?: panel;
+}
 
 // Bộ lọc: cùng kho quy tắc cũ, sửa theo ID kể cả khi view chưa xuất hiện.
 static NSDictionary *AACElementRuleByID(NSString *ruleID) {
@@ -28804,7 +28848,21 @@ static void Setup(UIWindow *w) {
 }
 
 %hook UIWindow
-- (void)layoutSubviews { %orig; AACElementSchedule(self); if (gBgOn) AACBgScheduleWindow(self); }
+- (UIView *)hitTest:(CGPoint)p withEvent:(UIEvent *)event {
+    if (OnMain() && !self.hidden && self.userInteractionEnabled && self.alpha>=0.01) {
+        UIView *hit=AACLiveInspectorHit(self,p,event);
+        if (hit) return hit;
+    }
+    return %orig;
+}
+- (void)layoutSubviews {
+    %orig;
+    AACWeak *ref=objc_getAssociatedObject(self,kAACLiveInspector);
+    AACBgInspector *inspector=(AACBgInspector *)ref.obj;
+    if (inspector.superview==self && !inspector.hidden && !inspector.panel.hidden &&
+        !inspector.sheetClosing && self.subviews.lastObject!=inspector) [self bringSubviewToFront:inspector];
+    AACElementSchedule(self); if (gBgOn) AACBgScheduleWindow(self);
+}
 - (void)makeKeyAndVisible { %orig; Setup(self); if (gBgOn) AACBgScheduleWindow(self); }
 - (void)becomeKeyWindow { %orig; Setup(self); AACElementSchedule(self); if (gBgOn) AACBgScheduleWindow(self); }
 - (void)setRootViewController:(UIViewController *)vc { %orig; Setup(self); if (gBgOn) AACBgScheduleWindow(self); }
