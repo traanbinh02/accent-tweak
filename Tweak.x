@@ -25566,32 +25566,73 @@ static BOOL AACBgInspectExcluded(UIView *v, UIView *overlay) {
         objc_getAssociatedObject(v,kNoTouch) || [v isKindOfClass:AACMeshView.class] ||
         [NSStringFromClass(v.class) hasPrefix:@"AAC"];
 }
+// A UIKit navigation/tab/layout wrapper is not a useful automatic target.
+// It remains reachable explicitly through the parent/child browser.
+static BOOL AACBgInspectStructural(UIView *v) {
+    if (!v) return YES;
+    NSString *n=NSStringFromClass(v.class).lowercaseString;
+    return [n containsString:@"tabcontainerview"] || [n containsString:@"layoutcontainerview"] ||
+        [n containsString:@"transitionview"] || [n containsString:@"viewcontrollerwrapper"] ||
+        [n containsString:@"navigationtransition"];
+}
+// Match UIKit drawing order, not just the bounding box of a transparent wrapper.
+static BOOL AACBgInspectPainted(UIView *v, CGPoint point) {
+    CGColorRef bg=v.layer.backgroundColor;
+    if (bg && CGColorGetAlpha(bg)>=0.02) return YES;
+    if (v.backgroundColor && CGColorGetAlpha(v.backgroundColor.CGColor)>=0.02) return YES;
+    if (v.layer.contents || v.layer.borderWidth>0 || [v.layer isKindOfClass:CAGradientLayer.class] ||
+        [v.layer isKindOfClass:CAShapeLayer.class] || [v.layer isKindOfClass:CATextLayer.class]) return YES;
+    if ([v isKindOfClass:UIControl.class] || [v isKindOfClass:UILabel.class] ||
+        [v isKindOfClass:UIImageView.class] || [v isKindOfClass:UITextView.class]) return YES;
+    for (CALayer *l in v.layer.sublayers) {
+        if (l.hidden || l.opacity<0.02 || objc_getAssociatedObject(l,kBgOpaqueLayer) || objc_getAssociatedObject(l,kNoTouch)) continue;
+        id d=l.delegate;
+        if ([d isKindOfClass:UIView.class] && ((UIView *)d).layer==l) continue;
+        CGPoint lp=[v.layer convertPoint:point toLayer:l];
+        if (!CGRectContainsPoint(l.bounds,lp)) continue;
+        if (l.contents || (l.backgroundColor && CGColorGetAlpha(l.backgroundColor)>=0.02) ||
+            [l isKindOfClass:CAShapeLayer.class] || [l isKindOfClass:CATextLayer.class] || [l isKindOfClass:CAGradientLayer.class]) return YES;
+    }
+    return NO;
+}
 static UIView *AACBgInspectHit(UIView *v, CGPoint point, UIView *overlay, int depth, int *budget) {
     if (AACBgInspectExcluded(v,overlay) || depth>64 || *budget<=0) return nil;
     BOOL inside=CGRectContainsPoint(v.bounds,point);
-    // Never burn the budget on thousands of offscreen feed rows.
-    if (!inside) return nil;
+    if (!inside && (v.clipsToBounds || v.layer.masksToBounds || v==v.window)) return nil;
     --*budget;
     NSArray<UIView *> *children=[v.subviews sortedArrayUsingComparator:^NSComparisonResult(UIView *a, UIView *b) {
         if (a.layer.zPosition<b.layer.zPosition) return NSOrderedAscending;
         if (a.layer.zPosition>b.layer.zPosition) return NSOrderedDescending;
+        // Stable order is the original UIView sibling order for equal zPosition.
         NSUInteger ia=[v.subviews indexOfObjectIdenticalTo:a], ib=[v.subviews indexOfObjectIdenticalTo:b];
         return ia<ib?NSOrderedAscending:ia>ib?NSOrderedDescending:NSOrderedSame;
     }];
     for (UIView *sub in children.reverseObjectEnumerator) {
         if (AACBgInspectExcluded(sub,overlay)) continue;
         CGPoint local=[v convertPoint:point toView:sub];
-        if (!CGRectContainsPoint(sub.bounds,local)) continue;
+        if (!CGRectContainsPoint(sub.bounds,local)) {
+            // Small decorations can extend beyond an unclipped wrapper, but don't walk offscreen feed rows.
+            if (sub.clipsToBounds || sub.layer.masksToBounds ||
+                !CGRectContainsPoint(CGRectInset(sub.bounds,-12,-12),local)) continue;
+        }
         UIView *hit=AACBgInspectHit(sub,local,overlay,depth+1,budget);
         if (hit) return hit;
-        if (*budget<=0) return nil;
+        if (*budget<=0) break;
     }
-    if (v==v.window) return nil;
-    // Ignore empty transparent generic wrappers that do not draw anything.
-    if (v.class==UIView.class && !v.layer.contents && !v.layer.sublayers.count &&
-        (!v.layer.backgroundColor || CGColorGetAlpha(v.layer.backgroundColor)<0.02) &&
-        (!v.backgroundColor || CGColorGetAlpha(v.backgroundColor.CGColor)<0.02)) return nil;
-    return v;
+    if (!inside || v==v.window || AACBgInspectStructural(v) || !AACElementAllowed(v)) return nil;
+    if (AACBgInspectPainted(v,point)) return v;
+    NSString *name=NSStringFromClass(v.class).lowercaseString;
+    if ([name containsString:@"button"] || [name containsString:@"label"] ||
+        [name containsString:@"text"] || [name containsString:@"icon"]) return v;
+    // Transparent UIKit layout/transition/tab containers must never obscure a sibling hit.
+    if (v.subviews.count || v.class==UIView.class || [v isKindOfClass:UIScrollView.class] ||
+        [name containsString:@"container"] || [name containsString:@"transition"] ||
+        [name containsString:@"wrapper"] || [name containsString:@"layout"]) return nil;
+    // Custom feed leaves may draw through delegate/displayLayer rather than drawRect:.
+    IMP draw=class_getMethodImplementation(v.class,@selector(drawRect:));
+    if (draw!=class_getMethodImplementation(UIView.class,@selector(drawRect:))) return v;
+    // A real custom leaf with accessibility content can be selected even when its backing is clear.
+    return v.isAccessibilityElement || v.accessibilityIdentifier.length ? v : nil;
 }
 // Detect a small independently drawn layer inside a larger view. Do not silently
 // block/edit the entire parent in that case; the existing editor stores UIView rules.
@@ -25644,7 +25685,7 @@ static CALayer *AACBgInspectIndependentLayer(UIView *v, CGPoint local) {
     if ([hit.delegate isKindOfClass:UIView.class] && ((UIView *)hit.delegate).layer==hit) return nil;
     CGSize a=hit.bounds.size,b=v.bounds.size;
     if (a.width<1 || a.height<1 || b.width<1 || b.height<1) return nil;
-    if (a.width*a.height>=b.width*b.height*0.45) return nil;
+    if (a.width*a.height>=b.width*b.height*0.80) return nil;
     if ([v isKindOfClass:UILabel.class] || [v isKindOfClass:UIImageView.class] || [v isKindOfClass:UIControl.class]) return nil;
     if (!hit.contents && ![hit isKindOfClass:CAShapeLayer.class] && ![hit isKindOfClass:CATextLayer.class] &&
         ![hit isKindOfClass:CAGradientLayer.class] && (!hit.backgroundColor || CGColorGetAlpha(hit.backgroundColor)<0.02)) return nil;
@@ -25695,6 +25736,14 @@ static const void *kAACLiveInspector = &kAACLiveInspector;
 
 @interface AACBgInspector : UIView <UIGestureRecognizerDelegate>
 @property(nonatomic,weak) UIWindow *gestureWindow;
+@property(nonatomic,weak) UIView *nativePickHit;
+@property(nonatomic,assign) CGPoint nativePickPoint;
+@property(nonatomic,weak) UITouch *outsideTouch;
+@property(nonatomic,weak) UIView *outsideNative;
+@property(nonatomic,assign) CGPoint outsideStart;
+@property(nonatomic,assign) BOOL outsideMoved;
+- (void)aacPickAtWindowPoint:(CGPoint)wp native:(UIView *)native;
+- (void)aacTrackOutsideEvent:(UIEvent *)event;
 @property(nonatomic,strong) UITapGestureRecognizer *pickTap;
 @property(nonatomic,assign) BOOL panelTop;
 @property(nonatomic,assign) CGFloat panelDragOffset;
@@ -25703,6 +25752,10 @@ static const void *kAACLiveInspector = &kAACLiveInspector;
 @property(nonatomic,strong) UIView *grabArea;
 @property(nonatomic,strong) UIPanGestureRecognizer *resizeDrag;
 @property(nonatomic,assign) BOOL expanded;
+@property(nonatomic,assign) BOOL resizing;
+@property(nonatomic,assign) CGFloat resizeStartHeight;
+@property(nonatomic,assign) CGFloat resizeHeight;
+@property(nonatomic,assign) BOOL scrollResizeEligible;
 @property(nonatomic,strong) UILabel *navCaption;
 @property(nonatomic,strong) UILabel *editCaption;
 @property(nonatomic,strong) UIPanGestureRecognizer *panelDrag;
@@ -25727,6 +25780,9 @@ static const void *kAACLiveInspector = &kAACLiveInspector;
 - (void)aacDockPanelTop:(BOOL)top;
 - (void)aacDragPanel:(UIPanGestureRecognizer *)pan;
 - (void)aacResizePanel:(UIPanGestureRecognizer *)pan;
+- (void)aacScrollResize:(UIPanGestureRecognizer *)pan;
+- (CGFloat)aacSheetRoom;
+- (CGFloat)aacSheetMedium;
 - (void)aacTile:(UIButton *)b symbol:(NSString *)symbol color:(UIColor *)color;
 - (void)aacSheetDidDismiss;
 - (void)aacPresentSheet;
@@ -25815,8 +25871,10 @@ static const void *kAACLiveInspector = &kAACLiveInspector;
         self.hint.textColor=UIColor.secondaryLabelColor; self.hint.adjustsFontSizeToFitWidth=YES; self.hint.minimumScaleFactor=0.8;
         [self.panel addSubview:self.hint];
         self.info=[UITextView new]; self.info.editable=NO; self.info.selectable=YES;
+        self.info.alwaysBounceVertical=YES;
         self.info.font=[UIFont monospacedSystemFontOfSize:11 weight:UIFontWeightRegular];
         self.info.backgroundColor=UIColor.clearColor; [self.panel addSubview:self.info];
+        [self.info.panGestureRecognizer addTarget:self action:@selector(aacScrollResize:)];
         self.buttons=@[[self aacButton:@"Lớp cha" action:@selector(aacParent)],
                        [self aacButton:@"Sao chép" action:@selector(aacCopy)],
                        [self aacButton:@"Chọn lại" action:@selector(aacChooseAgain)],
@@ -25852,7 +25910,9 @@ static const void *kAACLiveInspector = &kAACLiveInspector;
             l.font=AACDescFont(17); l.textColor=UIColor.secondaryLabelColor; [self.panel addSubview:l];
         }
         for (UIButton *b in self.buttons) [self.panel addSubview:b];
-        self.pickTap=[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(aacTap:)];
+        // The tap recognizer suppresses app taps. Selection itself is driven once by
+        // the existing UIWindow sendEvent hook, independent of gesture failure dependencies.
+        self.pickTap=[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(aacSuppressAppTap:)];
         self.pickTap.cancelsTouchesInView=YES; self.pickTap.delaysTouchesBegan=NO; self.pickTap.delaysTouchesEnded=YES; self.pickTap.delegate=self;
         // Vùng tiêu đề xử lý kéo thả, không cần nút Lên trên / Xuống dưới.
     }
@@ -25899,13 +25959,13 @@ static const void *kAACLiveInspector = &kAACLiveInspector;
     // Không ép pan/scroll chờ tap; vuốt vẫn làm việc bình thường.
     if (g==self.pickTap && other!=g && [other isKindOfClass:UITapGestureRecognizer.class] && other.view &&
         other.view.window==self.window && ![other.view isDescendantOfView:self]) return YES;
-    return g==self.panelDrag && [other isKindOfClass:UIPanGestureRecognizer.class] &&
-        other.view && other.view!=self.dragHeader && [self.dragHeader isDescendantOfView:other.view];
+    return NO;
 }
 - (void)aacDockPanelTop:(BOOL)top {
     if (self.sheetClosing) return;
     [self.panel endEditing:YES]; self.panelDragOffset=0;
     self.panelTop=top; self.expanded=NO;
+    self.resizing=NO; self.scrollResizeEligible=NO; self.resizeHeight=0;
     if (self.sheetVC && top) {
         self.sheetClosing=YES;
         AACBgInspectorSheetVC *vc=self.sheetVC;
@@ -25947,26 +26007,86 @@ static const void *kAACLiveInspector = &kAACLiveInspector;
         }
     }
 }
+- (CGFloat)aacSheetRoom {
+    return MAX(100,self.bounds.size.height-self.safeAreaInsets.top-self.safeAreaInsets.bottom-12);
+}
+- (CGFloat)aacSheetMedium {
+    return MIN([self aacSheetRoom],MAX(330,self.bounds.size.height*0.57));
+}
 - (void)aacResizePanel:(UIPanGestureRecognizer *)pan {
-    if (self.sheetClosing || !self.picked || pan.state!=UIGestureRecognizerStateEnded) return;
-    CGFloat dy=[pan translationInView:self].y, vy=[pan velocityInView:self].y;
-    if (fabs(dy)<24 && fabs(vy)<350) return;
-    BOOL down=dy>24 || (fabs(dy)<24 && vy>350);
-    self.expanded=self.panelTop ? down : !down;
+    if (self.sheetClosing || !self.picked) return;
+    UIWindow *w=self.window; if (!w) return;
+    CGFloat dy=[pan translationInView:w].y, vy=[pan velocityInView:w].y;
+    CGFloat delta=self.panelTop?dy:-dy, velocity=self.panelTop?vy:-vy;
+    if (pan.state==UIGestureRecognizerStateBegan) {
+        self.resizing=YES; self.resizeStartHeight=self.panel.bounds.size.height;
+        self.resizeHeight=self.resizeStartHeight;
+        return;
+    }
+    if (!self.resizing) return;
+    if (pan.state==UIGestureRecognizerStateChanged) {
+        CGFloat target=self.resizeStartHeight+delta;
+        CGFloat maximum=[self aacSheetRoom];
+        // Stop at the safe-area bounds; keep the sheet moving with the finger.
+        self.resizeHeight=MAX(72,MIN(maximum,target));
+        [self setNeedsLayout]; [self layoutIfNeeded];
+        return;
+    }
+    if (pan.state!=UIGestureRecognizerStateEnded && pan.state!=UIGestureRecognizerStateCancelled && pan.state!=UIGestureRecognizerStateFailed) return;
+    BOOL ended=pan.state==UIGestureRecognizerStateEnded;
+    CGFloat medium=[self aacSheetMedium], large=[self aacSheetRoom];
+    CGFloat projected=self.resizeHeight+velocity*0.12;
+    BOOL wasExpanded=self.expanded;
+    // A down swipe from medium dismisses; a down swipe from large first returns to medium.
+    BOOL close=ended && !wasExpanded && (delta < -MAX(50,medium*0.14) || velocity < -550);
+    if (ended && !close) {
+        if (velocity>350 || delta>45) self.expanded=YES;
+        else if (velocity < -350 || delta < -45) self.expanded=NO;
+        else self.expanded=projected>(medium+large)*0.5;
+    }
+    self.resizing=NO; self.resizeHeight=0;
+    if (close) {
+        self.sheetClosing=YES; [self.panel endEditing:YES];
+        CGRect f=self.panel.frame; f.origin.y=self.panelTop?-f.size.height:self.bounds.size.height;
+        [UIView animateWithDuration:0.23 delay:0 options:UIViewAnimationOptionBeginFromCurrentState animations:^{ self.panel.frame=f; self.outline.alpha=0; } completion:^(BOOL finished){
+            self.sheetClosing=NO; [self aacDismissSheet:YES];
+        }];
+        return;
+    }
     [self setNeedsLayout];
-    [UIView animateWithDuration:0.23 delay:0 options:UIViewAnimationOptionBeginFromCurrentState|UIViewAnimationOptionAllowUserInteraction animations:^{ [self layoutIfNeeded]; } completion:nil];
+    [UIView animateWithDuration:0.28 delay:0 usingSpringWithDamping:0.88 initialSpringVelocity:0 options:UIViewAnimationOptionBeginFromCurrentState|UIViewAnimationOptionAllowUserInteraction animations:^{ [self layoutIfNeeded]; } completion:nil];
+}
+- (void)aacScrollResize:(UIPanGestureRecognizer *)pan {
+    UIScrollView *scroll=[pan.view isKindOfClass:UIScrollView.class]?(UIScrollView *)pan.view:nil;
+    if (!scroll || self.panelTop || self.sheetClosing || !self.picked) return;
+    if (pan.state==UIGestureRecognizerStateBegan) {
+        CGPoint v=[pan velocityInView:self];
+        BOOL atTop=scroll.contentOffset.y<=-scroll.adjustedContentInset.top+3;
+        self.scrollResizeEligible=atTop && fabs(v.y)>fabs(v.x) && (!self.expanded || v.y>0);
+        if (self.scrollResizeEligible) [self aacResizePanel:pan];
+        return;
+    }
+    if (!self.scrollResizeEligible) return;
+    if (pan.state==UIGestureRecognizerStateChanged) {
+        // While the sheet is between detents, keep its scroll content at the top.
+        [scroll setContentOffset:CGPointMake(scroll.contentOffset.x,-scroll.adjustedContentInset.top) animated:NO];
+        [self aacResizePanel:pan];
+    } else if (pan.state==UIGestureRecognizerStateEnded || pan.state==UIGestureRecognizerStateCancelled || pan.state==UIGestureRecognizerStateFailed) {
+        self.scrollResizeEligible=NO; [self aacResizePanel:pan];
+    }
 }
 // Sheet trong cùng cửa sổ app: vùng ngoài bảng vẫn nhận pan và tap chọn phần tử.
 - (void)layoutSubviews {
     [super layoutSubviews];
+    if (self.sheetClosing) return;
     CGFloat w=self.bounds.size.width, h=self.bounds.size.height;
     BOOL valid=self.picked && self.picked.window==self.window;
     self.outline.frame=valid ? [self.picked convertRect:self.picked.bounds toView:self] : CGRectZero;
     if (valid && self.inspectingIndependentLayer && self.hitLayer)
         self.outline.frame=[self.hitLayer convertRect:self.hitLayer.bounds toLayer:self.layer];
     if (self.sheetVC && self.panel.superview==self.sheetVC.view) { [self aacLayoutPanel]; return; }
-    CGFloat room=MAX(100,h-self.safeAreaInsets.top-self.safeAreaInsets.bottom-12);
-    CGFloat ph=valid ? (self.expanded?room:MIN(room,MAX(330,h*0.57))) : 90;
+    CGFloat room=[self aacSheetRoom];
+    CGFloat ph=valid ? (self.resizing?self.resizeHeight:(self.expanded?room:[self aacSheetMedium])) : 90;
     CGRect frame=self.panelTop ? CGRectMake(8,self.safeAreaInsets.top+6,MAX(1,w-16),ph) : CGRectMake(8,h-self.safeAreaInsets.bottom-ph-6,MAX(1,w-16),ph);
     if (self.panelDragOffset!=0) {
         CGFloat minY=self.safeAreaInsets.top, maxY=MAX(minY,h-CGRectGetHeight(frame));
@@ -25978,16 +26098,17 @@ static const void *kAACLiveInspector = &kAACLiveInspector;
 - (void)aacLayoutPanel {
     CGFloat pw=self.panel.bounds.size.width, ph=self.panel.bounds.size.height;
     if (pw<1 || ph<1) return;
+    if (self.resizing && ph<300) ph=300; // keep controls in place under the clipping edge during dismissal
     BOOL valid=self.picked && self.picked.window==self.window;
-    CGFloat top=MAX(19,self.panel.safeAreaInsets.top+8), bottom=self.panel.safeAreaInsets.bottom;
+    CGFloat top=MAX(28,self.panel.safeAreaInsets.top+8), bottom=self.panel.safeAreaInsets.bottom;
     CGFloat margin=14;
     BOOL native=self.sheetVC && self.panel.superview==self.sheetVC.view;
     CGFloat headerY=native?top:0;
-    self.dragHeader.frame=CGRectMake(84,headerY,MAX(1,pw-168),top+28-headerY);
-    self.panelTitle.frame=CGRectMake(0,top-headerY,self.dragHeader.bounds.size.width,28);
+    self.dragHeader.frame=CGRectMake(84,native?headerY:top,MAX(1,pw-168),28);
+    self.panelTitle.frame=CGRectMake(0,0,self.dragHeader.bounds.size.width,28);
     self.grabArea.hidden=native;
-    self.grabArea.frame=CGRectMake((pw-80)/2,0,80,19);
-    self.dragGrip.frame=CGRectMake(23,6,34,4);
+    self.grabArea.frame=CGRectMake(0,0,pw,top);
+    self.dragGrip.frame=CGRectMake((pw-36)/2,8,36,4);
     self.hint.frame=CGRectMake(margin,top+30,pw-2*margin,22);
     // Không ẩn rồi hiện lại UIControl trong mỗi layout: thao tác đang tracking có thể bị hủy.
     NSUInteger mask=(1U<<3);
@@ -26091,7 +26212,7 @@ static const void *kAACLiveInspector = &kAACLiveInspector;
 - (void)aacPresentSheet {
     if (self.sheetClosing || !self.window || !self.picked) return;
     if (self.panel.superview!=self) [self addSubview:self.panel];
-    [self bringSubviewToFront:self.panel];
+    if (self.subviews.lastObject!=self.panel) [self bringSubviewToFront:self.panel];
     [self setNeedsLayout]; [self layoutIfNeeded];
 }
 - (void)aacReleaseSheet {
@@ -26109,6 +26230,9 @@ static const void *kAACLiveInspector = &kAACLiveInspector;
 - (void)aacDismissSheet:(BOOL)close {
     if (self.sheetClosing) return;
     self.sheetClosing=YES;
+    self.resizing=NO; self.scrollResizeEligible=NO; self.resizeHeight=0;
+    self.nativePickHit=nil;
+    self.outsideTouch=nil; self.outsideNative=nil; self.outsideMoved=NO;
     [self aacCloseChildren];
     [self aacDiscardDraft];
     [self.panel endEditing:YES];
@@ -26187,12 +26311,68 @@ static const void *kAACLiveInspector = &kAACLiveInspector;
     [self aacPresentSheet];
     [self setNeedsLayout]; [self.sheetVC.view setNeedsLayout];
 }
-- (void)aacTap:(UITapGestureRecognizer *)tap {
-    if (self.sheetClosing || self.panel.hidden || tap.state!=UIGestureRecognizerStateRecognized) return;
-    CGPoint p=[tap locationInView:self]; if(CGRectContainsPoint(self.panel.bounds,[tap locationInView:self.panel])) return;
-    UIWindow *w=self.window; if(!w) return; int budget=3000;
-    UIView *v=AACBgInspectHit(w,[self convertPoint:p toView:w],self,0,&budget);
-    if (!v || !AACElementAllowed(v)) { self.hint.text=@"Không thấy phần tử chỉnh được tại điểm chạm"; return; }
+- (void)aacSuppressAppTap:(UITapGestureRecognizer *)tap { (void)tap; }
+- (void)aacTrackOutsideEvent:(UIEvent *)event {
+    UIWindow *w=self.window;
+    if (!w || self.sheetClosing || self.panel.hidden || !self.pickTap.enabled ||
+        self.panel.superview!=self || event.type!=UIEventTypeTouches) {
+        self.outsideTouch=nil; self.outsideNative=nil; return;
+    }
+    NSSet<UITouch *> *touches=[event touchesForWindow:w];
+    if (touches.count!=1) { self.outsideTouch=nil; self.outsideNative=nil; return; }
+    UITouch *t=touches.anyObject;
+    CGPoint wp=[t locationInView:w];
+    BOOL inside=CGRectContainsPoint(self.panel.bounds,[t locationInView:self.panel]);
+    if (t.phase==UITouchPhaseBegan) {
+        self.outsideTouch=nil; self.outsideNative=nil; self.outsideMoved=NO;
+        UIView *target=t.view;
+        if (inside || target==self.panel || [target isDescendantOfView:self.panel]) return;
+        self.outsideTouch=t; self.outsideStart=wp;
+        UIView *native=self.nativePickHit;
+        if (native.window==w && hypot(wp.x-self.nativePickPoint.x,wp.y-self.nativePickPoint.y)<=12)
+            self.outsideNative=native;
+        else if (target.window==w && target!=self && ![target isDescendantOfView:self]) self.outsideNative=target;
+        self.nativePickHit=nil;
+        return;
+    }
+    if (self.outsideTouch!=t) return;
+    if (inside || hypot(wp.x-self.outsideStart.x,wp.y-self.outsideStart.y)>10) self.outsideMoved=YES;
+    if (t.phase!=UITouchPhaseEnded && t.phase!=UITouchPhaseCancelled) return;
+    BOOL pick=t.phase==UITouchPhaseEnded && !self.outsideMoved && !inside;
+    UIView *native=self.outsideNative;
+    self.outsideTouch=nil; self.outsideNative=nil; self.nativePickHit=nil;
+    if (pick) [self aacPickAtWindowPoint:wp native:native];
+}
+- (void)aacPickAtWindowPoint:(CGPoint)wp native:(UIView *)native {
+    UIWindow *w=self.window;
+    if (!w || self.sheetClosing || self.panel.hidden || !self.pickTap.enabled ||
+        CGRectContainsPoint(self.panel.bounds,[w convertPoint:wp toView:self.panel])) return;
+    CGPoint p=[w convertPoint:wp toView:self]; int budget=3000;
+    UIView *v=AACBgInspectHit(w,wp,self,0,&budget);
+    // Use UIKit's original hit for actual content (not the scroll view used to route the touch).
+    // Keep a more precise painted descendant if UIKit hit a larger interactive parent.
+    if (native.window==w) {
+        for (UIView *q=native;q && q!=w;q=q.superview) {
+            if (AACBgInspectExcluded(q,self)) break;
+            if (AACBgInspectStructural(q) || [q isKindOfClass:UIScrollView.class]) break;
+            CGPoint local=[w convertPoint:wp toView:q];
+            if (!AACElementAllowed(q) || !CGRectContainsPoint(CGRectInset(q.bounds,-2,-2),local)) continue;
+            NSString *name=NSStringFromClass(q.class).lowercaseString;
+            BOOL meaningful=AACBgInspectPainted(q,local) || [name containsString:@"text"] ||
+                [name containsString:@"button"] || [name containsString:@"icon"] ||
+                [name containsString:@"label"] || q.isAccessibilityElement ||
+                (q.class!=UIView.class && !q.subviews.count);
+            if (!meaningful) continue;
+            CGFloat qa=q.bounds.size.width*q.bounds.size.height;
+            CGFloat va=v.bounds.size.width*v.bounds.size.height;
+            if (!v || (v!=q && ![v isDescendantOfView:q] &&
+                ([q isDescendantOfView:v] || qa<va*0.55))) v=q;
+            break;
+        }
+    }
+    if (!v || !AACElementAllowed(v) || AACBgInspectStructural(v)) {
+        self.hint.text=@"Không thấy phần tử tại điểm chạm · thử chạm chi tiết khác"; return;
+    }
     v=AACBgInspectButtonSurface(v);
     CALayer *independent=AACBgInspectIndependentLayer(v,[self convertPoint:p toView:v]);
     if (self.quickBlocking && independent) { self.hint.text=@"Layer riêng · dừng chặn để xem chi tiết"; return; }
@@ -26222,7 +26402,9 @@ static const void *kAACLiveInspector = &kAACLiveInspector;
         }
         self.inspectingIndependentLayer=NO; self.hitLayer=nil; [self aacShow:owner]; return;
     }
-    self.hitLayer=nil; [self aacShow:self.picked.superview];
+    UIView *parent=self.picked.superview;
+    if (!AACElementAllowed(parent)) { self.hint.text=@"Đã tới lớp cha cao nhất có thể chỉnh"; return; }
+    self.hitLayer=nil; [self aacShow:parent];
 }
 - (void)aacCloseChildren {
     [self.childList removeFromSuperview]; self.childList=nil; self.childItems=nil;
@@ -26260,7 +26442,8 @@ static const void *kAACLiveInspector = &kAACLiveInspector;
     if (!items.count) { self.hint.text=@"Phần tử không có lớp con"; return; }
     self.childItems=[items copy];
     self.childList=[UIScrollView new]; self.childList.backgroundColor=AACCardColor();
-    self.childList.delaysContentTouches=NO; self.childList.clipsToBounds=YES;
+    self.childList.delaysContentTouches=NO; self.childList.clipsToBounds=YES; self.childList.alwaysBounceVertical=YES;
+    [self.childList.panGestureRecognizer addTarget:self action:@selector(aacScrollResize:)];
     [self.panel insertSubview:self.childList belowSubview:self.buttons.firstObject];
     for (NSUInteger i=0;i<items.count;i++) {
         id item=items[i]; BOOL isView=[item isKindOfClass:UIView.class];
@@ -26366,7 +26549,8 @@ static const void *kAACLiveInspector = &kAACLiveInspector;
     CGFloat r=0,g=0,b=0,a=0; AACBgRGB(AACBgSurfaceColor(v),v.traitCollection,&r,&g,&b,&a);
     self.initial=[@{@"alpha":@(v.alpha),@"corner":@(v.layer.cornerRadius),@"border":@(v.layer.borderWidth),@"r":@(r),@"g":@(g),@"b":@(b),@"bgA":@(a)} mutableCopy];
     self.editor=[UIScrollView new]; self.editor.keyboardDismissMode=UIScrollViewKeyboardDismissModeOnDrag;
-    self.editor.delaysContentTouches=NO; self.editor.canCancelContentTouches=YES; self.editor.clipsToBounds=YES;
+    self.editor.delaysContentTouches=NO; self.editor.canCancelContentTouches=YES; self.editor.clipsToBounds=YES; self.editor.alwaysBounceVertical=YES;
+    [self.editor.panGestureRecognizer addTarget:self action:@selector(aacScrollResize:)];
     [self.panel insertSubview:self.editor belowSubview:self.buttons.firstObject];
     self.info.scrollEnabled=NO; [self.editor addSubview:self.info];
     self.summaryLabel=[UILabel new]; self.summaryLabel.numberOfLines=2; self.summaryLabel.font=[UIFont monospacedSystemFontOfSize:11 weight:UIFontWeightMedium];
@@ -26585,16 +26769,20 @@ static UIView *AACLiveInspectorSelectionHit(UIWindow *w, CGPoint p, UIEvent *eve
         !inspector.userInteractionEnabled || inspector.panel.superview!=inspector ||
         normal==inspector || [normal isDescendantOfView:inspector] ||
         CGRectContainsPoint(inspector.panel.bounds,[w convertPoint:p toView:inspector.panel])) return normal;
-    BOOL action=NO;
-    UIScrollView *scroll=nil;
-    for (UIView *v=normal; v && v!=w; v=v.superview) {
-        if ([v isKindOfClass:UIScrollView.class]) { scroll=(UIScrollView *)v; break; }
-        if (AACBgInspectButton(v)) action=YES;
-        if (@available(iOS 13.0,*)) {
-            for (id interaction in v.interactions) if ([interaction isKindOfClass:UIContextMenuInteraction.class]) { action=YES; break; }
-        }
+    UIView *target=normal;
+    if (AACBgInspectStructural(normal)) {
+        int budget=1200;
+        UIView *leaf=AACBgInspectHit(w,p,inspector,0,&budget);
+        if (leaf) target=leaf;
     }
-    if (!action) return normal;
+    inspector.nativePickHit=target;
+    inspector.nativePickPoint=p;
+    UIScrollView *scroll=nil;
+    for (UIView *v=target; v && v!=w; v=v.superview) {
+        if ([v isKindOfClass:UIScrollView.class] && ((UIScrollView *)v).scrollEnabled) { scroll=(UIScrollView *)v; break; }
+    }
+    // Do not deliver the pick to a content button or its context menu; the window tap
+    // recognizer inspects the actual visible tree at the original coordinate instead.
     return scroll ?: inspector;
 }
 
@@ -30747,6 +30935,13 @@ static void new_winSend(id self, SEL _cmd, UIEvent *event) {
         }
     } @catch (__unused id x) {}
     if (orig_winSend) orig_winSend(self, _cmd, event);
+    @try {
+        if (OnMain() && event.type==UIEventTypeTouches) {
+            AACWeak *ref=objc_getAssociatedObject(self,kAACLiveInspector);
+            AACBgInspector *inspector=(AACBgInspector *)ref.obj;
+            if (inspector.window==self) [inspector aacTrackOutsideEvent:event];
+        }
+    } @catch (__unused id x) {}
     // A horizontal drawer transition may change only transforms, not view layout.
     // Recheck once after the gesture ends, using the existing coalesced background sweep.
     if (gBgOn && OnMain() && event.type == UIEventTypeTouches && AACBgWindowCandidate((UIWindow *)self)) {
