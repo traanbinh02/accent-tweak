@@ -25322,7 +25322,69 @@ static UIView *AACElementResolve(UIWindow *w, NSArray *path) {
 static UIColor *AACElementColor(NSDictionary *d) {
     return [UIColor colorWithRed:[d[@"r"] doubleValue] green:[d[@"g"] doubleValue] blue:[d[@"b"] doubleValue] alpha:[d[@"bgA"] doubleValue]];
 }
+static BOOL AACElementObjectProperty(id obj, SEL getter, SEL setter) {
+    if (![obj respondsToSelector:getter] || ![obj respondsToSelector:setter]) return NO;
+    NSMethodSignature *g=[obj methodSignatureForSelector:getter], *s=[obj methodSignatureForSelector:setter];
+    return g && s && g.numberOfArguments==2 && g.methodReturnType[0]=='@' &&
+        s.numberOfArguments==3 && s.methodReturnType[0]=='v' && [s getArgumentTypeAtIndex:2][0]=='@';
+}
+static UIColor *AACElementTextColor(NSDictionary *d) {
+    if ([d[@"textMode"] isEqual:@"accent"]) return gColor[AACText] ?: AACLavender();
+    NSString *hex=d[@"textHex"]; if (![hex isKindOfClass:NSString.class] || hex.length!=6) return nil;
+    unsigned int rgb=0; if (![[NSScanner scannerWithString:hex] scanHexInt:&rgb]) return nil;
+    BOOL raw=gRaw; gRaw=YES; UIColor *color=AACHexColor(rgb,1); gRaw=raw; return color;
+}
+static void AACElementTextRestore(UIView *v, NSDictionary *o) {
+    @try {
+        if (o[@"textColor"] && AACElementObjectProperty(v,@selector(textColor),@selector(setTextColor:)))
+            ((void(*)(id,SEL,id))objc_msgSend)(v,@selector(setTextColor:),o[@"textColor"]==NSNull.null?nil:o[@"textColor"]);
+        if (o[@"titleColor"] && [v isKindOfClass:UIButton.class])
+            [(UIButton *)v setTitleColor:o[@"titleColor"]==NSNull.null?nil:o[@"titleColor"] forState:UIControlStateNormal];
+        if (o[@"textAttr"] && AACElementObjectProperty(v,@selector(attributedText),@selector(setAttributedText:))) {
+            NSAttributedString *cur=((id(*)(id,SEL))objc_msgSend)(v,@selector(attributedText));
+            NSAttributedString *orig=o[@"textAttr"];
+            if ([cur isKindOfClass:NSAttributedString.class] && [cur.string isEqual:orig.string])
+                ((void(*)(id,SEL,id))objc_msgSend)(v,@selector(setAttributedText:),orig);
+        }
+    } @catch (NSException *e) {}
+}
+static void AACElementTextApply(UIView *v, NSDictionary *d, NSMutableDictionary *o) {
+    UIColor *c=AACElementTextColor(d); if (!c) return;
+    @try {
+        if (AACElementObjectProperty(v,@selector(attributedText),@selector(setAttributedText:))) {
+            id original=((id(*)(id,SEL))objc_msgSend)(v,@selector(attributedText));
+            if ([original isKindOfClass:NSAttributedString.class] && [original length] && (!o[@"textAttr"] || ![[(NSAttributedString *)o[@"textAttr"] string] isEqual:[original string]])) o[@"textAttr"]=[original copy];
+        }
+        if ([v isKindOfClass:UIButton.class]) {
+            UIButton *b=(UIButton *)v; UIColor *old=[b titleColorForState:UIControlStateNormal];
+            if (!o[@"titleColor"]) o[@"titleColor"]=old ?: (id)NSNull.null;
+            if (![old isEqual:c]) [b setTitleColor:c forState:UIControlStateNormal];
+        }
+        if (AACElementObjectProperty(v,@selector(textColor),@selector(setTextColor:))) {
+            id old=((id(*)(id,SEL))objc_msgSend)(v,@selector(textColor));
+            if (!old || [old isKindOfClass:UIColor.class]) {
+                if (!o[@"textColor"]) o[@"textColor"]=old ?: (id)NSNull.null;
+                if (![old isEqual:c]) ((void(*)(id,SEL,id))objc_msgSend)(v,@selector(setTextColor:),c);
+            }
+        }
+        if (AACElementObjectProperty(v,@selector(attributedText),@selector(setAttributedText:))) {
+            id obj=((id(*)(id,SEL))objc_msgSend)(v,@selector(attributedText));
+            if ([obj isKindOfClass:NSAttributedString.class] && [obj length]) {
+                NSAttributedString *a=obj; __block BOOL same=YES;
+                [a enumerateAttribute:NSForegroundColorAttributeName inRange:NSMakeRange(0,a.length) options:0 usingBlock:^(id value,NSRange range,BOOL *stop){ if (![value isEqual:c]) { same=NO; *stop=YES; } }];
+                if (!same) {
+                    NSAttributedString *old=o[@"textAttr"];
+                    if (!old || ![old.string isEqual:a.string]) o[@"textAttr"]=[a copy];
+                    NSMutableAttributedString *m=[a mutableCopy];
+                    [m addAttribute:NSForegroundColorAttributeName value:c range:NSMakeRange(0,m.length)];
+                    ((void(*)(id,SEL,id))objc_msgSend)(v,@selector(setAttributedText:),m);
+                }
+            }
+        }
+    } @catch (NSException *e) {}
+}
 static void AACElementRestore(UIView *v) {
+    if (!v) return;
     NSDictionary *o=objc_getAssociatedObject(v,kAACElementOriginal);
     if (!o) return;
     if ([o[@"mesh"] boolValue]) AACBgManualRestore(v);
@@ -25331,6 +25393,7 @@ static void AACElementRestore(UIView *v) {
     [gAACElementEdited removeObject:v];
     BOOL prior=gBgClearing; gBgClearing=YES; BOOL ap=gAACElementApplying; gAACElementApplying=YES;
     @try {
+        AACElementTextRestore(v,o);
         if (o[@"hidden"]) v.hidden=[o[@"hidden"] boolValue];
         if (o[@"alpha"]) v.alpha=[o[@"alpha"] doubleValue];
         if (o[@"corner"]) v.layer.cornerRadius=[o[@"corner"] doubleValue];
@@ -25372,6 +25435,7 @@ static BOOL AACElementApply(UIView *v, NSDictionary *rule) {
     BOOL prior=gBgClearing; gBgClearing=YES; gAACElementApplying=YES;
     [CATransaction begin]; [CATransaction setDisableActions:YES];
     @try {
+        if (d[@"textMode"]) AACElementTextApply(v,d,o);
         if (d[@"hidden"] && v.hidden != [d[@"hidden"] boolValue]) v.hidden=[d[@"hidden"] boolValue];
         if (d[@"alpha"] && fabs(v.alpha-[d[@"alpha"] doubleValue])>0.001) v.alpha=[d[@"alpha"] doubleValue];
         if (d[@"corner"] && fabs(v.layer.cornerRadius-[d[@"corner"] doubleValue])>0.001) v.layer.cornerRadius=MAX(0,MIN(150,[d[@"corner"] doubleValue]));
@@ -25550,12 +25614,56 @@ static NSString *AACBgInspectColor(UIColor *c, UITraitCollection *tc) {
     return [NSString stringWithFormat:@"#%02X%02X%02X (alpha %.2f)", (int)lround(MAX(0,MIN(1,r))*255),
             (int)lround(MAX(0,MIN(1,g))*255), (int)lround(MAX(0,MIN(1,b))*255), a];
 }
+// Tile của Accent: SF Symbol trên, chữ dưới; không dùng chung layout của nút ngang.
+@interface AACInspectorTile : UIButton
+@property(nonatomic,assign) BOOL aacStacked;
+@property(nonatomic,copy) NSString *aacSymbol;
+@property(nonatomic,strong) UIColor *aacSymbolColor;
+- (void)aacRefreshSymbol;
+@end
+@implementation AACInspectorTile
+- (void)aacRefreshSymbol {
+    if (!self.aacSymbol.length) return;
+    UIImageSymbolConfiguration *cfg=[UIImageSymbolConfiguration configurationWithPointSize:18 weight:UIImageSymbolWeightRegular];
+    UIImage *im=[UIImage systemImageNamed:self.aacSymbol withConfiguration:cfg];
+    UIColor *c=[self.aacSymbolColor resolvedColorWithTraitCollection:self.traitCollection];
+    [self setImage:[im imageWithTintColor:c renderingMode:UIImageRenderingModeAlwaysOriginal] forState:UIControlStateNormal];
+}
+- (void)didMoveToWindow { [super didMoveToWindow]; [self aacRefreshSymbol]; }
+- (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection {
+    [super traitCollectionDidChange:previousTraitCollection];
+    if (previousTraitCollection.userInterfaceStyle!=self.traitCollection.userInterfaceStyle) [self aacRefreshSymbol];
+}
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    if (!self.aacStacked) return;
+    CGFloat w=self.bounds.size.width, h=self.bounds.size.height;
+    CGFloat icon=MIN(19,MAX(12,h*0.36));
+    self.imageView.contentMode=UIViewContentModeScaleAspectFit;
+    self.imageView.frame=CGRectMake((w-icon)/2,5,icon,icon);
+    self.titleLabel.textAlignment=NSTextAlignmentCenter;
+    self.titleLabel.frame=CGRectMake(3,icon+7,MAX(1,w-6),MAX(1,h-icon-10));
+}
+@end
 @class AACBgInspector;
 @interface AACBgInspectorSheetVC : UIViewController <UISheetPresentationControllerDelegate>
 @property(nonatomic,weak) AACBgInspector *inspector;
 @end
 
-@interface AACBgInspector : UIView
+@interface AACBgInspector : UIView <UIGestureRecognizerDelegate>
+@property(nonatomic,weak) UIWindow *gestureWindow;
+@property(nonatomic,strong) UITapGestureRecognizer *pickTap;
+@property(nonatomic,assign) BOOL panelTop;
+@property(nonatomic,assign) CGFloat panelDragOffset;
+@property(nonatomic,strong) UIView *dragHeader;
+@property(nonatomic,strong) UIView *dragGrip;
+@property(nonatomic,strong) UIView *grabArea;
+@property(nonatomic,strong) UIPanGestureRecognizer *resizeDrag;
+@property(nonatomic,assign) BOOL expanded;
+@property(nonatomic,strong) UILabel *navCaption;
+@property(nonatomic,strong) UILabel *editCaption;
+@property(nonatomic,strong) UIPanGestureRecognizer *panelDrag;
+@property(nonatomic,strong) UIButton *textButton;
 @property(nonatomic,weak) UIView *picked;
 @property(nonatomic,weak) CALayer *hitLayer;
 @property(nonatomic,assign) BOOL inspectingIndependentLayer;
@@ -25566,6 +25674,10 @@ static NSString *AACBgInspectColor(UIColor *c, UITraitCollection *tc) {
 - (BOOL)aacSetBlocked:(BOOL)blocked view:(UIView *)v;
 @property(nonatomic,strong) UILabel *panelTitle;
 - (void)aacLayoutPanel;
+- (void)aacDockPanelTop:(BOOL)top;
+- (void)aacDragPanel:(UIPanGestureRecognizer *)pan;
+- (void)aacResizePanel:(UIPanGestureRecognizer *)pan;
+- (void)aacTile:(UIButton *)b symbol:(NSString *)symbol color:(UIColor *)color;
 - (void)aacSheetDidDismiss;
 - (void)aacPresentSheet;
 - (void)aacReleaseSheet;
@@ -25594,15 +25706,25 @@ static NSString *AACBgInspectColor(UIColor *c, UITraitCollection *tc) {
 @end
 @implementation AACBgInspector
 - (UIButton *)aacButton:(NSString *)title action:(SEL)sel {
-    UIButton *b=[UIButton buttonWithType:UIButtonTypeSystem];
+    UIButton *b=[[AACInspectorTile alloc] initWithFrame:CGRectZero];
     [b setTitle:title forState:UIControlStateNormal];
-    b.titleLabel.font=[UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+    b.titleLabel.font=AACRoundedFont(18,UIFontWeightSemibold);
     b.titleLabel.adjustsFontSizeToFitWidth=YES; b.titleLabel.minimumScaleFactor=0.75;
-    b.backgroundColor=UIColor.secondarySystemGroupedBackgroundColor; b.layer.cornerRadius=11;
+    b.backgroundColor=AACChipColor(); b.layer.cornerRadius=12;
+    [b setTitleColor:UIColor.labelColor forState:UIControlStateNormal];
     b.tintColor=UIColor.labelColor;
     b.titleLabel.minimumScaleFactor=0.80;
     [b addTarget:self action:sel forControlEvents:UIControlEventTouchUpInside];
     return b;
+}
+- (void)aacTile:(UIButton *)b symbol:(NSString *)symbol color:(UIColor *)color {
+    AACInspectorTile *tile=(AACInspectorTile *)b;
+    tile.aacStacked=YES; tile.aacSymbol=symbol; tile.aacSymbolColor=color;
+    [tile aacRefreshSymbol];
+    [b setTitleColor:color forState:UIControlStateNormal];
+    b.titleLabel.font=AACRoundedFont(17,UIFontWeightSemibold);
+    b.titleLabel.numberOfLines=1;
+    [b setNeedsLayout];
 }
 - (instancetype)initWithFrame:(CGRect)f {
     if ((self=[super initWithFrame:f])) {
@@ -25613,14 +25735,31 @@ static NSString *AACBgInspectColor(UIColor *c, UITraitCollection *tc) {
         self.outline=[UIView new]; self.outline.userInteractionEnabled=NO;
         self.outline.layer.borderColor=UIColor.systemPinkColor.CGColor; self.outline.layer.borderWidth=2;
         self.outline.hidden=YES; [self addSubview:self.outline];
-        self.panel=[UIView new]; self.panel.backgroundColor=UIColor.systemGroupedBackgroundColor;
+        self.panel=[UIView new]; self.panel.backgroundColor=AACCardColor();
+        self.panel.overrideUserInterfaceStyle=AACThemeStyle();
         objc_setAssociatedObject(self.panel,kNoTouch,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         self.panel.layer.cornerRadius=24; self.panel.clipsToBounds=YES; [self addSubview:self.panel];
+        // Kéo tiêu đề để đổi vị trí; kéo grabber riêng để mở rộng bảng.
+        self.dragHeader=[UIView new]; [self.panel addSubview:self.dragHeader];
+        self.grabArea=[UIView new]; [self.panel addSubview:self.grabArea];
+        self.dragGrip=[UIView new]; self.dragGrip.backgroundColor=UIColor.tertiaryLabelColor;
+        self.dragGrip.layer.cornerRadius=2; self.dragGrip.userInteractionEnabled=NO;
+        [self.grabArea addSubview:self.dragGrip];
+        self.resizeDrag=[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(aacResizePanel:)];
+        self.resizeDrag.maximumNumberOfTouches=1; self.resizeDrag.delegate=self;
+        self.grabArea.isAccessibilityElement=YES; self.grabArea.accessibilityLabel=@"Mở rộng hoặc thu gọn bảng";
+        [self.grabArea addGestureRecognizer:self.resizeDrag];
         self.panelTitle=[UILabel new]; self.panelTitle.text=@"Chọn phần tử";
-        self.panelTitle.font=[UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
-        self.panelTitle.textAlignment=NSTextAlignmentCenter; [self.panel addSubview:self.panelTitle];
-        self.hint=[UILabel new]; self.hint.font=[UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
-        self.hint.text=@"Chạm vào phần tử trên màn hình"; self.hint.textAlignment=NSTextAlignmentCenter;
+        self.panelTitle.font=AACRoundedFont(21,UIFontWeightBold);
+        self.panelTitle.textAlignment=NSTextAlignmentCenter; [self.dragHeader addSubview:self.panelTitle];
+        self.dragHeader.isAccessibilityElement=YES;
+        self.dragHeader.accessibilityLabel=@"Chọn phần tử";
+        self.dragHeader.accessibilityHint=@"Kéo tiêu đề lên hoặc xuống để di chuyển bảng";
+        self.panelDrag=[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(aacDragPanel:)];
+        self.panelDrag.maximumNumberOfTouches=1; self.panelDrag.delegate=self;
+        [self.dragHeader addGestureRecognizer:self.panelDrag];
+        self.hint=[UILabel new]; self.hint.font=AACDescFont(17);
+        self.hint.text=@"Chạm để chọn · kéo tiêu đề để di chuyển"; self.hint.textAlignment=NSTextAlignmentCenter;
         self.hint.textColor=UIColor.secondaryLabelColor; self.hint.adjustsFontSizeToFitWidth=YES; self.hint.minimumScaleFactor=0.8;
         [self.panel addSubview:self.hint];
         self.info=[UITextView new]; self.info.editable=NO; self.info.selectable=YES;
@@ -25654,14 +25793,111 @@ static NSString *AACBgInspectColor(UIColor *c, UITraitCollection *tc) {
             infoButton.showsMenuAsPrimaryAction=YES;
             [infoButton removeTarget:self action:@selector(aacDetails) forControlEvents:UIControlEventTouchUpInside];
         }
+        [self aacTile:self.buttons[0] symbol:@"square.stack" color:UIColor.labelColor];
+        [self aacTile:self.buttons[7] symbol:@"viewfinder" color:UIColor.labelColor];
+        [self aacTile:self.buttons[8] symbol:@"info.circle" color:UIColor.labelColor];
+        [self aacTile:self.buttons[1] symbol:@"doc.on.doc" color:UIColor.labelColor];
+        [self aacTile:self.buttons[4] symbol:@"paintbrush.pointed" color:UIColor.labelColor];
+        [self aacTile:self.buttons[5] symbol:@"eraser" color:UIColor.labelColor];
+        [self aacTile:self.buttons[6] symbol:@"arrow.uturn.backward" color:UIColor.labelColor];
+        [self aacTile:self.buttons[9] symbol:@"nosign" color:UIColor.systemRedColor];
+        self.navCaption=[UILabel new]; self.navCaption.text=@"Chọn và kiểm tra";
+        self.editCaption=[UILabel new]; self.editCaption.text=@"Thao tác nhanh";
+        for (UILabel *l in @[self.navCaption,self.editCaption]) {
+            l.font=AACDescFont(17); l.textColor=UIColor.secondaryLabelColor; [self.panel addSubview:l];
+        }
         for (UIButton *b in self.buttons) [self.panel addSubview:b];
-        UITapGestureRecognizer *tap=[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(aacTap:)];
-        tap.cancelsTouchesInView=NO; [self addGestureRecognizer:tap];
+        self.pickTap=[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(aacTap:)];
+        self.pickTap.cancelsTouchesInView=YES; self.pickTap.delaysTouchesEnded=YES; self.pickTap.delegate=self;
+        // Vùng tiêu đề xử lý kéo thả, không cần nút Lên trên / Xuống dưới.
     }
     return self;
 }
-// The picker stays on the original window; the editor lives in a separate native sheet.
-// Keeping the original window intact avoids changing the application's presentation stack.
+- (void)didMoveToWindow {
+    [super didMoveToWindow];
+    if (self.gestureWindow!=self.window) {
+        [self.gestureWindow removeGestureRecognizer:self.pickTap];
+        self.gestureWindow=self.window;
+        if (self.gestureWindow && self.pickTap) [self.gestureWindow addGestureRecognizer:self.pickTap];
+    }
+}
+- (BOOL)pointInside:(CGPoint)p withEvent:(UIEvent *)event {
+    return self.panel.superview==self && !self.panel.hidden && CGRectContainsPoint(self.panel.frame,p);
+}
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)g shouldReceiveTouch:(UITouch *)touch {
+    if (g==self.panelDrag || g==self.resizeDrag) return !self.sheetClosing && touch.window==self.panel.window;
+    if (self.sheetClosing || touch.window!=self.window || self.panel.hidden) return NO;
+    CGPoint p=[touch locationInView:self];
+    return !CGRectContainsPoint(self.panel.frame,p);
+}
+- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)g {
+    if (g!=self.panelDrag && g!=self.resizeDrag) return YES;
+    CGPoint velocity=[(UIPanGestureRecognizer *)g velocityInView:self.panel.window];
+    return !self.sheetClosing && fabs(velocity.y)>fabs(velocity.x);
+}
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)g shouldBeRequiredToFailByGestureRecognizer:(UIGestureRecognizer *)other {
+    // Khi chạm ngoài bảng, ưu tiên chọn phần tử thay vì kích hoạt nút của app.
+    // Không ép pan/scroll chờ tap; vuốt vẫn làm việc bình thường.
+    if (g==self.pickTap && other!=g && [other isKindOfClass:UITapGestureRecognizer.class] && other.view &&
+        other.view.window==self.window && ![other.view isDescendantOfView:self]) return YES;
+    return g==self.panelDrag && [other isKindOfClass:UIPanGestureRecognizer.class] &&
+        other.view && other.view!=self.dragHeader && [self.dragHeader isDescendantOfView:other.view];
+}
+- (void)aacDockPanelTop:(BOOL)top {
+    if (self.sheetClosing) return;
+    [self.panel endEditing:YES]; self.panelDragOffset=0;
+    self.panelTop=top; self.expanded=NO;
+    if (self.sheetVC && top) {
+        self.sheetClosing=YES;
+        AACBgInspectorSheetVC *vc=self.sheetVC;
+        vc.inspector=nil;
+        [vc dismissViewControllerAnimated:YES completion:^{
+            [self aacReleaseSheet]; [self setNeedsLayout]; [self layoutIfNeeded];
+        }];
+        return;
+    }
+    [self setNeedsLayout];
+    [UIView animateWithDuration:0.22 delay:0 options:UIViewAnimationOptionBeginFromCurrentState|UIViewAnimationOptionAllowUserInteraction animations:^{
+        [self layoutIfNeeded];
+    } completion:^(BOOL finished){
+        if (finished && !self.panelTop && self.picked && self.window && !self.sheetClosing) [self aacPresentSheet];
+    }];
+}
+- (void)aacDragPanel:(UIPanGestureRecognizer *)pan {
+    if (self.sheetClosing) return;
+    UIWindow *w=self.dragHeader.window;
+    if (!w) return;
+    CGFloat dy=[pan translationInView:w].y;
+    CGFloat vy=[pan velocityInView:w].y;
+    if (pan.state==UIGestureRecognizerStateBegan) {
+        self.panelDragOffset=0;
+        [self.panel endEditing:YES];
+    } else if (pan.state==UIGestureRecognizerStateChanged) {
+        // Bảng trong app đi theo ngón tay, giới hạn trong safe area.
+        if (!self.sheetVC) { self.panelDragOffset=dy; [self setNeedsLayout]; [self layoutIfNeeded]; }
+    } else if (pan.state==UIGestureRecognizerStateEnded || pan.state==UIGestureRecognizerStateCancelled || pan.state==UIGestureRecognizerStateFailed) {
+        BOOL ended=pan.state==UIGestureRecognizerStateEnded;
+        BOOL up=ended && (dy<-48 || (dy<-12 && vy<-420));
+        BOOL down=ended && (dy>48 || (dy>12 && vy>420));
+        self.panelDragOffset=0;
+        if (up && !self.panelTop) [self aacDockPanelTop:YES];
+        else if (down && self.panelTop) [self aacDockPanelTop:NO];
+        else if (!self.sheetVC) {
+            [self setNeedsLayout];
+            [UIView animateWithDuration:0.18 delay:0 options:UIViewAnimationOptionBeginFromCurrentState|UIViewAnimationOptionAllowUserInteraction animations:^{ [self layoutIfNeeded]; } completion:nil];
+        }
+    }
+}
+- (void)aacResizePanel:(UIPanGestureRecognizer *)pan {
+    if (self.sheetClosing || !self.picked || pan.state!=UIGestureRecognizerStateEnded) return;
+    CGFloat dy=[pan translationInView:self].y, vy=[pan velocityInView:self].y;
+    if (fabs(dy)<24 && fabs(vy)<350) return;
+    BOOL down=dy>24 || (fabs(dy)<24 && vy>350);
+    self.expanded=self.panelTop ? down : !down;
+    [self setNeedsLayout];
+    [UIView animateWithDuration:0.23 delay:0 options:UIViewAnimationOptionBeginFromCurrentState|UIViewAnimationOptionAllowUserInteraction animations:^{ [self layoutIfNeeded]; } completion:nil];
+}
+// Sheet trong cùng cửa sổ app: vùng ngoài bảng vẫn nhận pan và tap chọn phần tử.
 - (void)layoutSubviews {
     [super layoutSubviews];
     CGFloat w=self.bounds.size.width, h=self.bounds.size.height;
@@ -25670,18 +25906,30 @@ static NSString *AACBgInspectColor(UIColor *c, UITraitCollection *tc) {
     if (valid && self.inspectingIndependentLayer && self.hitLayer)
         self.outline.frame=[self.hitLayer convertRect:self.hitLayer.bounds toLayer:self.layer];
     if (self.sheetVC && self.panel.superview==self.sheetVC.view) { [self aacLayoutPanel]; return; }
-    CGFloat room=MAX(100,h-self.safeAreaInsets.top-self.safeAreaInsets.bottom);
-    CGFloat ph=valid ? MIN(room,MAX(280,h*0.55)) : 90;
-    self.panel.frame=CGRectMake(0,h-self.safeAreaInsets.bottom-ph,w,ph+self.safeAreaInsets.bottom);
+    CGFloat room=MAX(100,h-self.safeAreaInsets.top-self.safeAreaInsets.bottom-12);
+    CGFloat ph=valid ? (self.expanded?room:MIN(room,MAX(330,h*0.57))) : 90;
+    CGRect frame=self.panelTop ? CGRectMake(8,self.safeAreaInsets.top+6,MAX(1,w-16),ph) : CGRectMake(8,h-self.safeAreaInsets.bottom-ph-6,MAX(1,w-16),ph);
+    if (self.panelDragOffset!=0) {
+        CGFloat minY=self.safeAreaInsets.top, maxY=MAX(minY,h-CGRectGetHeight(frame));
+        frame.origin.y=MAX(minY,MIN(maxY,frame.origin.y+self.panelDragOffset));
+    }
+    self.panel.frame=frame;
     [self aacLayoutPanel];
 }
 - (void)aacLayoutPanel {
     CGFloat pw=self.panel.bounds.size.width, ph=self.panel.bounds.size.height;
     if (pw<1 || ph<1) return;
     BOOL valid=self.picked && self.picked.window==self.window;
-    CGFloat top=MAX(14,self.panel.safeAreaInsets.top+8), bottom=self.panel.safeAreaInsets.bottom;
-    CGFloat margin=16;
-    self.panelTitle.frame=CGRectMake(84,top,MAX(1,pw-168),28);
+    CGFloat top=MAX(19,self.panel.safeAreaInsets.top+8), bottom=self.panel.safeAreaInsets.bottom;
+    CGFloat margin=14;
+    BOOL native=self.sheetVC && self.panel.superview==self.sheetVC.view;
+    CGFloat headerY=native?top:0;
+    self.dragHeader.frame=CGRectMake(84,headerY,MAX(1,pw-168),top+28-headerY);
+    self.panelTitle.frame=CGRectMake(0,top-headerY,self.dragHeader.bounds.size.width,28);
+    self.grabArea.hidden=native;
+    self.grabArea.frame=CGRectMake((pw-80)/2,0,80,19);
+    self.dragGrip.frame=CGRectMake(23,6,34,4);
+    [self.panel bringSubviewToFront:self.grabArea];
     self.hint.frame=CGRectMake(margin,top+30,pw-2*margin,22);
     for (UIButton *b in self.buttons) b.hidden=YES;
     self.buttons[3].hidden=NO; self.buttons[3].frame=CGRectMake(pw-76,top,64,30);
@@ -25689,22 +25937,26 @@ static NSString *AACBgInspectColor(UIColor *c, UITraitCollection *tc) {
     [self.buttons[2] setTitle:self.quickBlocking?@"Dừng chặn":@"Chọn lại" forState:UIControlStateNormal];
     self.buttons[2].frame=CGRectMake(8,top,72,30);
     self.panelTitle.text=self.quickBlocking?@"Chặn liên tiếp":@"Chọn phần tử";
+    self.dragHeader.accessibilityLabel=self.panelTitle.text;
     self.info.hidden=!valid;
-    if (!valid) { self.info.frame=CGRectZero; return; }
+    self.navCaption.hidden=YES; self.editCaption.hidden=YES;
+    if (!valid) { self.info.frame=CGRectZero; self.editor.hidden=YES; return; }
+    self.editor.hidden=self.inspectingIndependentLayer;
     if (self.inspectingIndependentLayer) {
         CGFloat half=MAX(1,(pw-2*margin-8)/2);
         self.buttons[0].hidden=NO; [self.buttons[0] setTitle:@"Chọn view chứa" forState:UIControlStateNormal];
-        self.buttons[0].frame=CGRectMake(margin,ph-bottom-46,half,36);
-        self.buttons[1].hidden=NO; self.buttons[1].frame=CGRectMake(margin+half+8,ph-bottom-46,half,36);
-        self.info.frame=CGRectMake(margin,top+56,pw-2*margin,MAX(1,ph-bottom-102-top));
+        self.buttons[0].frame=CGRectMake(margin,ph-bottom-56,half,48);
+        self.buttons[1].hidden=NO; self.buttons[1].frame=CGRectMake(margin+half+8,ph-bottom-56,half,48);
+        self.info.frame=CGRectMake(margin,top+56,pw-2*margin,MAX(1,ph-bottom-116-top));
         self.info.hidden=NO; return;
     }
     [self.buttons[0] setTitle:@"Lớp cha" forState:UIControlStateNormal];
     NSDictionary *rule=AACElementRuleFor(self.picked);
     BOOL blocked=[rule[@"enabled"] boolValue] && [rule[@"values"][@"hidden"] boolValue];
     [self.buttons[9] setTitle:blocked?@"Bỏ chặn":@"Chặn" forState:UIControlStateNormal];
-    // Two compact action rows; the primary save action stays visible while scrolling.
-    CGFloat gap=6, bw=MAX(1,(pw-2*margin-3*gap)/4), bh=36;
+    // Hai nhóm icon + chữ, co gọn khi sheet thấp; nút lưu luôn cố định.
+    CGFloat gap=6, bw=MAX(1,(pw-2*margin-3*gap)/4), bh=ph<390?40:50;
+    CGFloat captionH=ph<390?0:17;
     CGFloat footer=bottom+10;
     if (self.editing) {
         CGFloat saveY=ph-footer-44;
@@ -25718,21 +25970,26 @@ static NSString *AACBgInspectColor(UIColor *c, UITraitCollection *tc) {
     CGFloat nw=MAX(1,(pw-2*margin-(navCount-1)*gap)/navCount);
     for (NSUInteger i=0;i<navCount;i++) {
         UIButton *b=self.buttons[navIDs[i]]; b.hidden=NO;
-        b.frame=CGRectMake(margin+i*(nw+gap),ph-footer-2*bh-gap,nw,bh);
+        b.frame=CGRectMake(margin+i*(nw+gap),ph-footer-2*bh-gap-captionH,nw,bh);
     }
     NSUInteger editIDs[4]={4,5,6,9};
     for (NSUInteger i=0;i<4;i++) {
         UIButton *b=self.buttons[editIDs[i]]; b.hidden=NO;
         b.frame=CGRectMake(margin+i*(bw+gap),ph-footer-bh,bw,bh);
     }
-    CGFloat bodyTop=top+56, body=MAX(1,ph-footer-2*bh-gap-8-bodyTop);
+    CGFloat navY=ph-footer-2*bh-gap-captionH;
+    self.navCaption.hidden=captionH==0; self.editCaption.hidden=captionH==0;
+    self.navCaption.frame=CGRectMake(margin,navY-captionH,pw-2*margin,captionH);
+    self.editCaption.frame=CGRectMake(margin,ph-footer-bh-captionH,pw-2*margin,captionH);
+    CGFloat bodyTop=top+56, body=MAX(1,navY-captionH-8-bodyTop);
     CGFloat cw=MAX(1,pw-2*margin);
     if (self.editing) {
         self.editor.frame=CGRectMake(margin,bodyTop,cw,body);
         self.summaryLabel.frame=CGRectMake(6,2,MAX(1,cw-12),42);
         self.hexLabel.frame=CGRectMake(6,48,MAX(1,cw-120),34);
         self.hexField.frame=CGRectMake(cw-110,48,104,34);
-        CGFloat pos=90;
+        self.textButton.frame=CGRectMake(6,90,MAX(1,cw-12),34);
+        CGFloat pos=132;
         for (NSUInteger i=0;i<self.sliders.count;i++) {
             self.readouts[i].frame=CGRectMake(6,pos,MAX(1,cw-100),25);
             self.fields[i].frame=CGRectMake(cw-88,pos,82,30);
@@ -25747,37 +26004,10 @@ static NSString *AACBgInspectColor(UIColor *c, UITraitCollection *tc) {
     for (UIButton *b in self.buttons) if (!b.hidden) [self.panel bringSubviewToFront:b];
 }
 - (void)aacPresentSheet {
-    if (self.sheetVC || self.sheetClosing || !self.window.windowScene) return;
-    if (@available(iOS 15.0, *)) {
-        UIWindow *appWindow=self.window;
-        AACPanelWindow *win=[[AACPanelWindow alloc] initWithWindowScene:appWindow.windowScene];
-        win.windowLevel=UIWindowLevelAlert+1;
-        win.backgroundColor=UIColor.clearColor;
-        AACPanelHostVC *host=[AACPanelHostVC new]; host.aacHostTop=appWindow.rootViewController;
-        win.rootViewController=host;
-        objc_setAssociatedObject(win,kNoTouch,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        AACBgInspectorSheetVC *vc=[AACBgInspectorSheetVC new]; vc.inspector=self;
-        vc.modalPresentationStyle=UIModalPresentationPageSheet;
-        vc.overrideUserInterfaceStyle=AACThemeStyle();
-        self.sheetWindow=win; self.sheetVC=vc;
-        [vc loadViewIfNeeded];
-        self.panel.layer.cornerRadius=0;
-        [vc.view addSubview:self.panel];
-        UISheetPresentationController *sheet=vc.sheetPresentationController;
-        sheet.detents=@[[UISheetPresentationControllerDetent mediumDetent],[UISheetPresentationControllerDetent largeDetent]];
-        sheet.selectedDetentIdentifier=UISheetPresentationControllerDetentIdentifierMedium;
-        sheet.largestUndimmedDetentIdentifier=UISheetPresentationControllerDetentIdentifierMedium;
-        sheet.prefersGrabberVisible=YES;
-        sheet.prefersScrollingExpandsWhenScrolledToEdge=YES;
-        sheet.preferredCornerRadius=26;
-        sheet.delegate=vc;
-        @try {
-            [win makeKeyAndVisible];
-            [host presentViewController:vc animated:YES completion:^{ [vc.view setNeedsLayout]; [vc.view layoutIfNeeded]; }];
-        } @catch (NSException *e) {
-            [self aacReleaseSheet]; // fall back to the in-window editor if presentation fails
-        }
-    }
+    if (self.sheetClosing || !self.window || !self.picked) return;
+    if (self.panel.superview!=self) [self addSubview:self.panel];
+    [self bringSubviewToFront:self.panel];
+    [self setNeedsLayout]; [self layoutIfNeeded];
 }
 - (void)aacReleaseSheet {
     UIWindow *win=self.sheetWindow; UIWindow *appWindow=self.window;
@@ -25802,8 +26032,8 @@ static NSString *AACBgInspectColor(UIColor *c, UITraitCollection *tc) {
         [self aacReleaseSheet];
         if (appWindow) AACElementRefresh(appWindow);
         if (close) [self removeFromSuperview];
-        else { self.picked=nil; self.hitLayer=nil; self.inspectingIndependentLayer=NO; self.outline.hidden=YES;
-            self.hint.text=self.quickBlocking?@"Đã chặn · chạm phần tử tiếp theo":@"Chạm vào phần tử trên màn hình"; [self setNeedsLayout]; }
+        else { self.picked=nil; self.hitLayer=nil; self.inspectingIndependentLayer=NO; self.expanded=NO; self.outline.hidden=YES;
+            self.hint.text=self.quickBlocking?@"Đã chặn · chạm phần tử tiếp theo":@"Chạm để chọn · kéo tiêu đề để di chuyển"; [self setNeedsLayout]; }
     };
     if (vc.presentingViewController) [vc dismissViewControllerAnimated:YES completion:finish];
     else finish();
@@ -25861,18 +26091,20 @@ static NSString *AACBgInspectColor(UIColor *c, UITraitCollection *tc) {
     if (saved) [report appendFormat:@"\nSaved rule: %@ · %@\n",[saved[@"enabled"] boolValue]?@"ON":@"OFF",saved[@"values"]];
     self.info.text=report;
     if (!self.editing && AACElementAllowed(v) && !self.inspectingIndependentLayer) [self aacEdit];
-    self.hint.text=self.inspectingIndependentLayer ? @"Layer riêng · chưa hỗ trợ chỉnh trực tiếp" : (self.editing ? @"Chỉnh trực tiếp · Lưu để áp dụng lại" : @"Lớp được bảo vệ · chọn phần tử khác");
+    self.hint.text=self.inspectingIndependentLayer ? @"Layer riêng · chưa hỗ trợ chỉnh trực tiếp" : (self.editing ? @"Chạm ngoài bảng để chọn tiếp" : @"Lớp được bảo vệ · chọn phần tử khác");
     [self aacPresentSheet];
     [self setNeedsLayout]; [self.sheetVC.view setNeedsLayout];
 }
 - (void)aacTap:(UITapGestureRecognizer *)tap {
-    if (self.sheetVC || self.sheetClosing) return;
+    if (self.sheetClosing || self.panel.hidden || tap.state!=UIGestureRecognizerStateRecognized) return;
     CGPoint p=[tap locationInView:self]; if(CGRectContainsPoint(self.panel.frame,p)) return;
     UIWindow *w=self.window; if(!w) return; int budget=3000;
     UIView *v=AACBgInspectHit(w,[self convertPoint:p toView:w],self,0,&budget);
     if (!v || !AACElementAllowed(v)) { self.hint.text=@"Không thấy phần tử chỉnh được tại điểm chạm"; return; }
     CALayer *independent=AACBgInspectIndependentLayer(v,[self convertPoint:p toView:v]);
     if (self.quickBlocking && independent) { self.hint.text=@"Layer riêng · dừng chặn để xem chi tiết"; return; }
+    // Hủy preview của phần tử cũ trước khi đổi đích; không ghi rule nhầm.
+    if (self.editing && (self.picked!=v || self.inspectingIndependentLayer!=(independent!=nil))) [self aacDiscardDraft];
     self.inspectingIndependentLayer=(independent!=nil);
     if (self.quickBlocking) {
         if ([self aacSetBlocked:YES view:v]) {
@@ -25898,6 +26130,7 @@ static NSString *AACBgInspectColor(UIColor *c, UITraitCollection *tc) {
         UIColor *c=AACBgOrigOf(p) ?: AACBgSurfaceColor(p);
         if (AACBgManualAllowed(p) && (AACBgPageColor(c,p.traitCollection) ||
             AACBgTextPatchColor(c,p) || objc_getAssociatedObject(p,kBgOpaqueBacking))) {
+            self.inspectingIndependentLayer=NO; self.hitLayer=nil;
             [self aacShow:p]; self.hint.text=@"Đã tìm lớp có nền · thử Tô nền hoặc Trong suốt"; return;
         }
     }
@@ -25974,6 +26207,10 @@ static NSString *AACBgInspectColor(UIColor *c, UITraitCollection *tc) {
     self.hexLabel=[UILabel new]; self.hexLabel.font=[UIFont systemFontOfSize:12 weight:UIFontWeightMedium]; self.hexLabel.text=@"Màu nền (HEX)";
     [self.editor addSubview:self.hexLabel];
     self.hexField=[self aacValueField:YES]; self.hexField.tag=100; self.hexField.text=[self aacHexValue]; [self.editor addSubview:self.hexField];
+    self.textButton=[self aacButton:@"Màu chữ" action:@selector(aacChooseText)];
+    [self.editor addSubview:self.textButton]; [self aacUpdateTextButton];
+    self.textButton.enabled=[v isKindOfClass:UIButton.class] || AACElementObjectProperty(v,@selector(textColor),@selector(setTextColor:)) || AACElementObjectProperty(v,@selector(attributedText),@selector(setAttributedText:));
+    if (!self.textButton.enabled) [self.textButton setTitle:@"Màu chữ · lớp chưa hỗ trợ" forState:UIControlStateNormal];
     self.sliders=[NSMutableArray array]; self.readouts=[NSMutableArray array]; self.fields=[NSMutableArray array];
     NSArray *keys=[self aacKeys];
     NSArray *titles=@[@"Độ đục phần tử",@"Độ đục nền",@"Đỏ (R)",@"Lục (G)",@"Lam (B)",@"Bo góc (pt)",@"Độ dày viền (pt)"];
@@ -25986,8 +26223,46 @@ static NSString *AACBgInspectColor(UIColor *c, UITraitCollection *tc) {
         [self.editor addSubview:l]; [self.editor addSubview:sl]; [self.editor addSubview:f];
         [self.sliders addObject:sl]; [self.readouts addObject:l]; [self.fields addObject:f];
     }
-    self.hint.text=@"Chỉnh trực tiếp · Lưu để áp dụng lại"; [self setNeedsLayout]; [self.sheetVC.view setNeedsLayout];
+    self.hint.text=@"Chạm ngoài bảng để chọn tiếp"; [self setNeedsLayout]; [self.sheetVC.view setNeedsLayout];
     [self aacLayoutPanel];
+}
+- (void)aacUpdateTextButton {
+    NSString *mode=self.draft[@"textMode"];
+    NSString *label=[mode isEqual:@"accent"]?@"Accent":[mode isEqual:@"custom"]?[NSString stringWithFormat:@"#%@",self.draft[@"textHex"] ?: @"000000"]:@"Gốc";
+    [self.textButton setTitle:[@"Màu chữ · " stringByAppendingString:label] forState:UIControlStateNormal];
+}
+- (UIViewController *)aacTextPresenter {
+    if (self.sheetVC) return self.sheetVC;
+    UIViewController *vc=self.window.rootViewController;
+    while (vc.presentedViewController) vc=vc.presentedViewController;
+    return vc;
+}
+- (void)aacTextDialogFinished {
+    self.pickTap.enabled=YES; self.panel.hidden=NO; [self setNeedsLayout];
+}
+- (void)aacChooseText {
+    UIViewController *vc=[self aacTextPresenter]; if (!vc) return;
+    self.pickTap.enabled=NO; if (!self.sheetVC) self.panel.hidden=YES;
+    UIAlertController *a=[UIAlertController alertControllerWithTitle:@"Màu chữ" message:@"Áp dụng cho phần tử hỗ trợ màu chữ hoặc attributedText." preferredStyle:UIAlertControllerStyleAlert];
+    [a addAction:[UIAlertAction actionWithTitle:@"Gốc" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
+        [self.draft removeObjectForKey:@"textMode"]; [self.draft removeObjectForKey:@"textHex"];
+        AACElementRestore(self.picked); if (self.draft.count) [self aacPreviewDraft]; else AACElementUpdateNow(self.picked,YES); [self aacUpdateTextButton]; [self aacTextDialogFinished];
+    }]];
+    [a addAction:[UIAlertAction actionWithTitle:@"Theo Accent" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){ self.draft[@"textMode"]=@"accent"; [self.draft removeObjectForKey:@"textHex"]; [self aacPreviewDraft]; [self aacUpdateTextButton]; [self aacTextDialogFinished]; }]];
+    [a addAction:[UIAlertAction actionWithTitle:@"Màu tùy chọn (HEX)" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
+        UIAlertController *hex=[UIAlertController alertControllerWithTitle:@"Màu chữ" message:@"Nhập mã HEX 6 ký tự." preferredStyle:UIAlertControllerStyleAlert];
+        [hex addTextFieldWithConfigurationHandler:^(UITextField *f){ f.text=self.draft[@"textHex"] ?: @"000000"; f.autocorrectionType=UITextAutocorrectionTypeNo; }];
+        __weak UIAlertController *weakHex=hex;
+        [hex addAction:[UIAlertAction actionWithTitle:@"Hủy" style:UIAlertActionStyleCancel handler:^(UIAlertAction *action){ [self aacTextDialogFinished]; }]];
+        [hex addAction:[UIAlertAction actionWithTitle:@"Áp dụng" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a2){
+            NSString *t=[weakHex.textFields.firstObject.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]; if ([t hasPrefix:@"#"]) t=[t substringFromIndex:1];
+            if (t.length!=6 || [t rangeOfCharacterFromSet:[[NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdefABCDEF"] invertedSet]].location!=NSNotFound) { self.hint.text=@"Mã HEX không hợp lệ"; [self aacTextDialogFinished]; return; }
+            self.draft[@"textMode"]=@"custom"; self.draft[@"textHex"]=t.uppercaseString; [self aacPreviewDraft]; [self aacUpdateTextButton]; [self aacTextDialogFinished];
+        }]];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(0.35*NSEC_PER_SEC)),dispatch_get_main_queue(), ^{ if (!vc.presentedViewController) [vc presentViewController:hex animated:YES completion:nil]; else [self aacTextDialogFinished]; });
+    }]];
+    [a addAction:[UIAlertAction actionWithTitle:@"Hủy" style:UIAlertActionStyleCancel handler:^(UIAlertAction *action){ [self aacTextDialogFinished]; }]];
+    [vc presentViewController:a animated:YES completion:nil];
 }
 - (void)aacPreviewDraft {
     if (!self.editing || !self.picked || !self.draft.count) return;
@@ -26056,7 +26331,12 @@ static NSString *AACBgInspectColor(UIColor *c, UITraitCollection *tc) {
 - (void)aacSaveEdit {
     if (!self.editing || !AACElementAllowed(self.picked)) return;
     [self.panel endEditing:YES];
-    if (!self.draft.count) { self.hint.text=@"Chưa có thông số thay đổi"; return; }
+    if (!self.draft.count) {
+        NSDictionary *old=AACElementRuleFor(self.picked);
+        if (!old) { self.hint.text=@"Chưa có thông số thay đổi"; return; }
+        AACElementRestore(self.picked); [AACElementRules() removeObjectIdenticalTo:old]; AACElementSaveRules();
+        [self aacDismissSheet:YES]; return;
+    }
     if (!AACElementStore(self.picked,self.draft)) { self.hint.text=@"Không lưu được · tối đa 100 quy tắc"; return; }
     // Chỉ đóng sau khi lưu thành công; aacDiscardDraft giữ nguyên rule vừa lưu.
     [self aacDismissSheet:YES];
@@ -26167,10 +26447,10 @@ static NSString *AACElementSavedHex(NSDictionary *d) {
     self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemSave target:self action:@selector(aacSaveFilter)];
     self.tableView.rowHeight=UITableViewAutomaticDimension; self.tableView.estimatedRowHeight=52;
 }
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return 3; }
-- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)section { return section==0?1:section==1?3:3; }
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return 4; }
+- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)section { return section==0?1:section==1?3:section==2?3:1; }
 - (NSString *)tableView:(UITableView *)tv titleForHeaderInSection:(NSInteger)section {
-    return section==0?@"Phần tử":section==1?@"Màu nền":@"Thông số";
+    return section==0?@"Phần tử":section==1?@"Màu nền":section==2?@"Thông số":@"Màu chữ";
 }
 - (NSString *)tableView:(UITableView *)tv titleForFooterInSection:(NSInteger)section {
     if (section==0) return AACElementRuleByID(self.ruleID)[@"name"];
@@ -26189,6 +26469,11 @@ static NSString *AACElementSavedHex(NSDictionary *d) {
         UISwitch *sw=[UISwitch new]; sw.on=[self.draft[@"hidden"] boolValue];
         [sw addTarget:self action:@selector(aacBlockChanged:) forControlEvents:UIControlEventValueChanged];
         c.accessoryView=sw; c.selectionStyle=UITableViewCellSelectionStyleNone; return c;
+    }
+    if (ip.section==3) {
+        c.textLabel.text=@"Màu chữ"; NSString *mode=self.draft[@"textMode"];
+        c.detailTextLabel.text=[mode isEqual:@"accent"]?@"Accent":[mode isEqual:@"custom"]?[NSString stringWithFormat:@"#%@",self.draft[@"textHex"] ?: @"000000"]:@"Gốc";
+        c.accessoryType=UITableViewCellAccessoryDisclosureIndicator; return c;
     }
     NSString *key=nil;
     if (ip.section==1) {
@@ -26262,6 +26547,18 @@ static NSString *AACElementSavedHex(NSDictionary *d) {
 - (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
     [tv deselectRowAtIndexPath:ip animated:YES];
     if (ip.section==0) return;
+    if (ip.section==3) {
+        UIAlertController *a=[UIAlertController alertControllerWithTitle:@"Màu chữ" message:@"Chọn kiểu màu hoặc nhập HEX 6 ký tự." preferredStyle:UIAlertControllerStyleAlert];
+        [a addTextFieldWithConfigurationHandler:^(UITextField *f){ f.text=self.draft[@"textHex"] ?: @"000000"; }];
+        __weak UIAlertController *wa=a;
+        for (NSString *mode in @[@"Gốc",@"Theo Accent",@"Màu HEX"]) [a addAction:[UIAlertAction actionWithTitle:mode style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
+            if ([mode isEqual:@"Gốc"]) { [self.draft removeObjectForKey:@"textMode"]; [self.draft removeObjectForKey:@"textHex"]; }
+            else if ([mode isEqual:@"Theo Accent"]) { self.draft[@"textMode"]=@"accent"; [self.draft removeObjectForKey:@"textHex"]; }
+            else { NSString *t=wa.textFields.firstObject.text; if ([t hasPrefix:@"#"]) t=[t substringFromIndex:1]; if (t.length!=6 || [t rangeOfCharacterFromSet:[[NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdefABCDEF"] invertedSet]].location!=NSNotFound) return; self.draft[@"textMode"]=@"custom"; self.draft[@"textHex"]=t.uppercaseString; }
+            [self.tableView reloadData];
+        }]];
+        [a addAction:[UIAlertAction actionWithTitle:@"Hủy" style:UIAlertActionStyleCancel handler:nil]]; [self presentViewController:a animated:YES completion:nil]; return;
+    }
     if (ip.section==1) {
         if (ip.row==0) [self aacChooseBackground];
         else [self aacEditValue:ip.row==1?@"hex":@"bgA" title:ip.row==1?@"Màu HEX":@"Độ đục nền" max:1];
@@ -26400,6 +26697,103 @@ static NSString *AACElementSavedHex(NSDictionary *d) {
     NSArray<NSDictionary *> *group=groups[ip.row];
     for (NSDictionary *rule in group) [AACElementRules() removeObjectIdenticalTo:rule];
     AACElementSaveRules(); [tv reloadData];
+}
+@end
+
+// ---- Tuỳ chọn: inspector, bộ lọc, sao lưu JSON theo bundle.
+static BOOL AACElementImportHex(id value) {
+    return [value isKindOfClass:NSString.class] && [value length]==6 && [value rangeOfCharacterFromSet:[[NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdefABCDEF"] invertedSet]].location==NSNotFound;
+}
+static NSDictionary *AACElementImportedRule(id obj) {
+    if (![obj isKindOfClass:NSDictionary.class]) return nil;
+    NSArray *path=obj[@"path"]; NSDictionary *values=obj[@"values"];
+    if (![path isKindOfClass:NSArray.class] || !path.count || path.count>64 || ![values isKindOfClass:NSDictionary.class]) return nil;
+    NSMutableArray *parts=[NSMutableArray array];
+    for (id part in path) {
+        if (![part isKindOfClass:NSDictionary.class] || ![part[@"class"] isKindOfClass:NSString.class] || ![part[@"class"] length] || [part[@"class"] length]>256 || ![part[@"index"] isKindOfClass:NSNumber.class]) return nil;
+        double i=[part[@"index"] doubleValue]; if (!isfinite(i) || i<0 || i>100000 || floor(i)!=i) return nil;
+        NSMutableDictionary *p=[@{@"class":part[@"class"],@"index":@((NSUInteger)i)} mutableCopy];
+        if ([part[@"aid"] isKindOfClass:NSString.class] && [part[@"aid"] length]<=512) p[@"aid"]=part[@"aid"];
+        [parts addObject:p];
+    }
+    NSMutableDictionary *d=[NSMutableDictionary dictionary];
+    for (NSString *key in @[@"alpha",@"bgA",@"r",@"g",@"b",@"corner",@"border"]) if (values[key]) {
+        if (![values[key] isKindOfClass:NSNumber.class]) return nil; double x=[values[key] doubleValue];
+        double max=[key isEqual:@"corner"]?150:[key isEqual:@"border"]?12:1;
+        if (!isfinite(x) || x<0 || x>max) return nil; d[key]=@(x);
+    }
+    for (NSString *key in @[@"hidden",@"mesh"]) if ([values[key] isKindOfClass:NSNumber.class] && [values[key] boolValue]) d[key]=@YES;
+    if ([values[@"textMode"] isEqual:@"accent"]) d[@"textMode"]=@"accent";
+    else if ([values[@"textMode"] isEqual:@"custom"] && AACElementImportHex(values[@"textHex"])) { d[@"textMode"]=@"custom"; d[@"textHex"]=[values[@"textHex"] uppercaseString]; }
+    if (!d.count) return nil;
+    return @{@"id":NSUUID.UUID.UUIDString,@"path":parts,@"name":parts.lastObject[@"class"],@"values":d,@"enabled":@([obj[@"enabled"] isKindOfClass:NSNumber.class] && [obj[@"enabled"] boolValue])};
+}
+@interface AACOptionsVC : AACBaseTableVC <UIDocumentPickerDelegate>
+@end
+@implementation AACOptionsVC
+- (instancetype)init { return [super initWithStyle:UITableViewStyleInsetGrouped]; }
+- (void)viewDidLoad { [super viewDidLoad]; self.title=AACL(@"Tuỳ chọn"); self.tableView.rowHeight=52; }
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return 2; }
+- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)section { return 2; }
+- (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
+    UITableViewCell *c=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+    NSUInteger i=ip.section*2+ip.row;
+    c.textLabel.text=@[AACL(@"Chọn phần tử"),AACL(@"Bộ lọc"),@"Xuất bộ lọc",@"Nhập bộ lọc"][i];
+    c.imageView.image=AACIconSquare(@[@"scope",@"line.3.horizontal.decrease.circle",@"square.and.arrow.up",@"square.and.arrow.down"][i],@[UIColor.systemPurpleColor,UIColor.systemTealColor,UIColor.systemBlueColor,UIColor.systemGreenColor][i]);
+    c.accessoryView=AACChevronAccessory(nil); return c;
+}
+- (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
+    [tv deselectRowAtIndexPath:ip animated:YES];
+    if (ip.section==0) { if (ip.row==0) [self aacChooseElement]; else [self aacSavedElements]; }
+    else if (ip.row==0) [self aacExport]; else [self aacImport];
+}
+- (void)aacNotice:(NSString *)message {
+    UIAlertController *a=[UIAlertController alertControllerWithTitle:@"Bộ lọc" message:message preferredStyle:UIAlertControllerStyleAlert];
+    [a addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]]; [self presentViewController:a animated:YES completion:nil];
+}
+- (void)aacExport {
+    NSDictionary *payload=@{@"version":@1,@"bundle":NSBundle.mainBundle.bundleIdentifier ?: @"",@"rules":[AACElementRules() copy]};
+    NSData *data=[NSJSONSerialization dataWithJSONObject:payload options:NSJSONWritingPrettyPrinted error:nil];
+    NSURL *url=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"Accent-Filters-%@.json",NSUUID.UUID.UUIDString]]];
+    if (!data || ![data writeToURL:url atomically:YES]) { [self aacNotice:@"Không thể xuất file."]; return; }
+    UIActivityViewController *a=[[UIActivityViewController alloc] initWithActivityItems:@[url] applicationActivities:nil];
+    a.popoverPresentationController.sourceView=self.view; a.popoverPresentationController.sourceRect=CGRectMake(CGRectGetMidX(self.view.bounds),CGRectGetMidY(self.view.bounds),1,1);
+    a.completionWithItemsHandler=^(UIActivityType type,BOOL done,NSArray *items,NSError *error){ [NSFileManager.defaultManager removeItemAtURL:url error:nil]; };
+    [self presentViewController:a animated:YES completion:nil];
+}
+- (void)aacImport {
+    UIDocumentPickerViewController *p=[[UIDocumentPickerViewController alloc] initWithDocumentTypes:@[@"public.json"] inMode:UIDocumentPickerModeImport];
+    p.delegate=self; p.allowsMultipleSelection=NO; [self presentViewController:p animated:YES completion:nil];
+}
+- (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    NSURL *url=urls.firstObject; if (!url) return;
+    BOOL access=[url startAccessingSecurityScopedResource]; NSNumber *size=nil; [url getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
+    NSData *data=size && size.unsignedLongLongValue<=2*1024*1024 ? [NSData dataWithContentsOfURL:url] : nil;
+    if (access) [url stopAccessingSecurityScopedResource];
+    id payload=data?[NSJSONSerialization JSONObjectWithData:data options:0 error:nil]:nil;
+    if (![payload isKindOfClass:NSDictionary.class] || ![payload[@"version"] isEqual:@1] || ![payload[@"bundle"] isEqual:(NSBundle.mainBundle.bundleIdentifier ?: @"")] || ![payload[@"rules"] isKindOfClass:NSArray.class] || [payload[@"rules"] count]>100) { [self aacNotice:@"File không hợp lệ hoặc không thuộc ứng dụng này."]; return; }
+    NSMutableArray *incoming=[NSMutableArray array];
+    for (id item in payload[@"rules"]) { NSDictionary *r=AACElementImportedRule(item); if (!r) { [self aacNotice:@"File chứa quy tắc không hợp lệ."]; return; } [incoming addObject:r]; }
+    NSMutableArray *merged=[AACElementRules() mutableCopy];
+    for (NSDictionary *r in incoming.reverseObjectEnumerator) {
+        NSUInteger index=[merged indexOfObjectPassingTest:^BOOL(NSDictionary *old,NSUInteger idx,BOOL *stop){ return [old[@"path"] isEqual:r[@"path"]]; }];
+        if (index!=NSNotFound) [merged removeObjectAtIndex:index]; [merged insertObject:r atIndex:0];
+    }
+    if (merged.count>100) { [self aacNotice:@"Vượt quá 100 quy tắc. Hãy xóa bớt bộ lọc trước khi nhập."]; return; }
+    [AACElementRules() setArray:merged]; AACElementSaveRules(); [self aacNotice:[NSString stringWithFormat:@"Đã nhập %lu quy tắc.",(unsigned long)incoming.count]];
+}
+- (void)aacSavedElements {
+    AACElementRulesVC *vc=[AACElementRulesVC new]; __weak AACOptionsVC *weakSelf=self;
+    vc.addAction=^{ [weakSelf aacChooseElement]; }; [self.navigationController pushViewController:vc animated:YES];
+}
+- (void)aacChooseElement {
+    UIWindow *w = gPanelPrevKey;
+    if (!w) w = TopVC().viewIfLoaded.window;
+    if (!w || !AACBgWindowCandidate(w)) return;
+    [self.navigationController dismissViewControllerAnimated:YES completion:^{
+        ClosePanelWindow();
+        AACBgOpenInspector(w);
+    }];
 }
 @end
 
@@ -26811,19 +27205,6 @@ static NSString *AACElementSavedHex(NSDictionary *d) {
         [card addSubview:r];
         cy += 52;
     }
-    NSArray *actions = @[
-        @[AACL(@"Chọn phần tử"), @"scope", UIColor.systemPurpleColor, NSStringFromSelector(@selector(aacChooseElement))],
-        @[AACL(@"Bộ lọc"), @"line.3.horizontal.decrease.circle", UIColor.systemTealColor, NSStringFromSelector(@selector(aacSavedElements))]
-    ];
-    for (NSArray *item in actions) {
-        UIView *sep = [[UIView alloc] initWithFrame:CGRectMake(56, cy, cw - 56, 0.5)];
-        sep.backgroundColor = [UIColor.labelColor colorWithAlphaComponent:0.1];
-        [card addSubview:sep];
-        UIView *r = [self aacActionRow:item[0] sym:item[1] color:item[2] action:NSSelectorFromString(item[3]) width:cw];
-        r.frame = CGRectMake(0, cy, cw, 52);
-        [card addSubview:r];
-        cy += 52;
-    }
     UIView *grainSep = [[UIView alloc] initWithFrame:CGRectMake(56, cy, cw - 56, 0.5)];
     grainSep.backgroundColor = [UIColor.labelColor colorWithAlphaComponent:0.1];
     [card addSubview:grainSep];
@@ -26866,19 +27247,6 @@ static NSString *AACElementSavedHex(NSDictionary *d) {
     AACBgApplyAll();
 }
 
-- (void)aacSavedElements {
-    AACElementRulesVC *vc=[AACElementRulesVC new]; __weak AACBgVC *weakSelf=self;
-    vc.addAction=^{ [weakSelf aacChooseElement]; }; [self.navigationController pushViewController:vc animated:YES];
-}
-- (void)aacChooseElement {
-    UIWindow *w = gPanelPrevKey;
-    if (!w) w = TopVC().viewIfLoaded.window;
-    if (!w || !AACBgWindowCandidate(w)) return;
-    [self.navigationController dismissViewControllerAnimated:YES completion:^{
-        ClosePanelWindow();
-        AACBgOpenInspector(w);
-    }];
-}
 - (void)aacOn:(UISwitch *)s { gBgOn = s.isOn; [self aacChanged]; }
 - (void)aacCells:(UISwitch *)s { gBgCells = s.isOn; [self aacChanged]; }
 - (void)aacGrainOn:(UISwitch *)s { gBgGrain = s.isOn; [self aacChanged]; [self aacBuild]; }
@@ -27397,12 +27765,12 @@ static NSInteger gFooterZoo = -1;
     if (self.aacPage == 0) return (s >= 0 && s < 4) ? home[s] : 6;
     return self.aacPage - 1;
 }
-static const NSInteger kAACHomeSecs[9] = {0, 12, 1, 2, 9, 3, 8, 5, 10};
+static const NSInteger kAACHomeSecs[10] = {13, 0, 12, 1, 2, 9, 3, 8, 5, 10};
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return self.aacPage == 0 ? 4 : 1; }
 - (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)sec {
     NSInteger s = [self aacRealSec:sec];
-    if (s == 6) return 9;
+    if (s == 6) return 10;
     if (s == 8 && self.aacPage == 0) return 4;
     if (s == 11) return 1;
     if (s == 7) return 1;
@@ -27455,6 +27823,7 @@ static const NSInteger kAACHomeSecs[9] = {0, 12, 1, 2, 9, 3, 8, 5, 10};
             case 9: title = AACL(@"Cách mở Accent"); sym = @"wand.and.stars"; col = [UIColor colorWithRed:0.98 green:0.70 blue:0.16 alpha:1]; break;
             case 8: title = AACL(@"Hiển thị chạm"); sym = @"hand.tap.fill"; col = [UIColor colorWithRed:0.16 green:0.70 blue:0.76 alpha:1]; val = [NSUserDefaults.standardUserDefaults boolForKey:kTouchOnKey] ? AACL(@"Bật") : nil; break;
             case 12: title = AACL(@"Màu nền"); sym = @"drop.fill"; col = [UIColor colorWithRed:0.95 green:0.55 blue:0.70 alpha:1]; val = [NSUserDefaults.standardUserDefaults boolForKey:kBgOnKey] ? AACL(@"Bật") : nil; break;
+            case 13: title = AACL(@"Tuỳ chọn"); sym = @"slider.horizontal.3"; col = UIColor.systemTealColor; break;
             case 10: title = AACL(@"Thú cưng"); sym = @"pawprint.fill"; petIcon = YES; col = [UIColor colorWithRed:0.96 green:0.42 blue:0.62 alpha:1]; badge = AACL(@"Mới"); val = AACPetSpeciesName(AACPetCurrent().sp); break;
             default: title = AACL(@"Dịch ngôn ngữ app, dylib ngoài"); sym = @"character.bubble.fill"; col = [UIColor colorWithRed:0.45 green:0.40 blue:0.92 alpha:1]; break;
         }
@@ -27606,6 +27975,7 @@ static const NSInteger kAACHomeSecs[9] = {0, 12, 1, 2, 9, 3, 8, 5, 10};
     if (sec == 6 && kAACHomeSecs[ip.row] == 8) { [self.navigationController pushViewController:[AACTouchVC new] animated:YES]; return; }
     if (sec == 6 && kAACHomeSecs[ip.row] == 9) { [self.navigationController pushViewController:[AACTriggerVC new] animated:YES]; return; }
     if (sec == 6 && kAACHomeSecs[ip.row] == 12) { [self.navigationController pushViewController:[AACBgVC new] animated:YES]; return; }
+    if (sec == 6 && kAACHomeSecs[ip.row] == 13) { [self.navigationController pushViewController:[AACOptionsVC new] animated:YES]; return; }
     if (sec == 6 && kAACHomeSecs[ip.row] == 10) { [self.navigationController pushViewController:[AACEggGameVC new] animated:YES]; return; }
     if (sec == 6) {
         AACSettingsVC *vc = [AACSettingsVC new];
@@ -28823,6 +29193,11 @@ static void Setup(UIWindow *w) {
 
 %hook UILabel
 - (void)setTextColor:(UIColor *)c {
+    if (gAACElementApplying && OnMain()) { %orig; return; }
+    if (OnMain() && self.window) {
+        UIColor *forced=AACElementTextColor(((NSDictionary *)objc_getAssociatedObject(self,kAACElementActive))[@"values"]);
+        if (forced) { NSMutableDictionary *o=objc_getAssociatedObject(self,kAACElementOriginal); if (o && ![c isEqual:forced]) o[@"textColor"]=c ?: (id)NSNull.null; %orig(forced); return; }
+    }
     if (gDepth > AAC_MAXDEPTH) { %orig; return; }
     AAC_DEPTH_SCOPE;
     UIColor *n = gMaster ? ColorRemap(c, AACText, NULL) : nil;
@@ -28878,6 +29253,11 @@ static void Setup(UIWindow *w) {
     }
 }
 - (void)setTitleColor:(UIColor *)c forState:(UIControlState)st {
+    if (gAACElementApplying && OnMain()) { %orig; return; }
+    if (OnMain() && self.window && st==UIControlStateNormal) {
+        UIColor *forced=AACElementTextColor(((NSDictionary *)objc_getAssociatedObject(self,kAACElementActive))[@"values"]);
+        if (forced) { NSMutableDictionary *o=objc_getAssociatedObject(self,kAACElementOriginal); if (o && ![c isEqual:forced]) o[@"titleColor"]=c ?: (id)NSNull.null; %orig(forced,st); return; }
+    }
     if (gDepth > AAC_MAXDEPTH) { %orig; return; }
     AAC_DEPTH_SCOPE;
     UIColor *n = gMaster ? ColorRemap(c, AACText, NULL) : nil;
